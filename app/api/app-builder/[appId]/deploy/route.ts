@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createVercelProject } from "@/src/lib/vercelProjectCreation";
 import { createHash } from "crypto";
-import { getAdminDb } from "../../../_lib/auth";
+import { getAdminAuth, getAdminDb } from "../../../_lib/auth";
 import { requireSessionAndMaybeCsrf } from "../../../_lib/route-guard";
 import { assertAppBuilderScope } from "../../../_lib/appBuilderScope";
 import { upsertVercelProjectEnvVar } from "../../../_lib/vercel-env";
@@ -11,7 +11,7 @@ import { loadVercelIntegration } from "../../../_lib/vercel-integration";
 import { refreshTierFromStripeForUid } from "../../../_lib/billing";
 import { canDownloadProject, loadProjectFileBytes } from "../../../_lib/projectDownload";
 import { hydrateAppBuilderFiles } from "../../../_lib/htmlStorage";
-import { captureCriticalEvent } from "@/lib/observability";
+import { captureAuditEvent, captureCriticalEvent } from "@/lib/observability";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -182,6 +182,49 @@ function reportDeployFailure(params: {
         },
     }).catch((err) => {
         console.warn("[app-builder/deploy] failed to report deploy failure to Slack", err);
+    });
+}
+
+function reportDeploySuccess(params: {
+    uid: string;
+    appId: string;
+    appName: string;
+    deploymentUrl: string;
+    deploymentId: string | null;
+    vercelProjectId: string | null;
+    vercelProjectName: string | null;
+}) {
+    void (async () => {
+        let email = "";
+        try {
+            const authUser = await getAdminAuth().getUser(params.uid);
+            email = typeof authUser?.email === "string" ? authUser.email.trim() : "";
+        } catch {
+            // Fall back to the uid alone; the Slack message must never block the deploy.
+        }
+        const who = email || params.uid;
+        await captureAuditEvent({
+            source: "internal",
+            severity: "info",
+            alwaysNotifySlack: true,
+            statusCode: 200,
+            route: "/api/app-builder/[appId]/deploy",
+            method: "POST",
+            action: "app_builder_deploy_succeeded",
+            userId: params.uid,
+            message: `✅ Deployed "${params.appName}" (${params.appId}) for ${who} · <${params.deploymentUrl}|View live site>`,
+            url: params.deploymentUrl,
+            extra: {
+                appId: params.appId,
+                appName: params.appName,
+                vercelProjectId: params.vercelProjectId,
+                vercelProjectName: params.vercelProjectName,
+                deploymentId: params.deploymentId,
+                url: params.deploymentUrl,
+            },
+        });
+    })().catch((err) => {
+        console.warn("[app-builder/deploy] failed to report deploy success to Slack", err);
     });
 }
 
@@ -866,6 +909,16 @@ export async function POST(
             lastExportedAt: new Date(),
             isDeployed: true,
             updatedAt: new Date(),
+        });
+
+        reportDeploySuccess({
+            uid,
+            appId,
+            appName,
+            deploymentUrl,
+            deploymentId: (deployJson as any)?.id || null,
+            vercelProjectId,
+            vercelProjectName,
         });
 
         return NextResponse.json({

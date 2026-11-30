@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAdminDb } from "@/app/api/_lib/auth";
+import { getAdminAuth, getAdminDb } from "@/app/api/_lib/auth";
+import { captureAuditEvent } from "@/lib/observability";
 import { requireSessionAndMaybeCsrf } from "@/app/api/_lib/route-guard";
 import { assertAppBuilderScope } from "@/app/api/_lib/appBuilderScope";
 import { refreshTierFromStripeForUid } from "@/app/api/_lib/billing";
@@ -8,6 +9,48 @@ import { buildProjectDownload, canDownloadProject, isExportableProjectPath } fro
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
+
+function reportDownloadSuccess(params: {
+    uid: string;
+    appId: string;
+    appName: string;
+    zipBytes: number;
+    zipFileName: string;
+}) {
+    void (async () => {
+        let email = "";
+        try {
+            const authUser = await getAdminAuth().getUser(params.uid);
+            email = typeof authUser?.email === "string" ? authUser.email.trim() : "";
+        } catch {
+            // Fall back to the uid alone; the Slack message must never block the download.
+        }
+        const who = email || params.uid;
+        const size =
+            params.zipBytes >= 1024 * 1024
+                ? `${(params.zipBytes / (1024 * 1024)).toFixed(1)} MB`
+                : `${Math.max(1, Math.round(params.zipBytes / 1024))} KB`;
+        await captureAuditEvent({
+            source: "internal",
+            severity: "info",
+            alwaysNotifySlack: true,
+            statusCode: 200,
+            route: "/api/app-builder/[appId]/download",
+            method: "POST",
+            action: "app_builder_download_succeeded",
+            userId: params.uid,
+            message: `⬇️ Downloaded code for "${params.appName}" (${params.appId}) by ${who} (${size} ZIP)`,
+            extra: {
+                appId: params.appId,
+                appName: params.appName,
+                zipBytes: params.zipBytes,
+                zipFileName: params.zipFileName,
+            },
+        });
+    })().catch((err) => {
+        console.warn("[project-download] failed to report download success to Slack", err);
+    });
+}
 
 export async function POST(req: NextRequest, { params }: any) {
     return requireSessionAndMaybeCsrf(req, async ({ uid, req: authedReq }) => {
@@ -48,6 +91,13 @@ export async function POST(req: NextRequest, { params }: any) {
         const app = snap.data();
         const archive = await buildProjectDownload({ db, uid, appId, app, currentFile });
         const name = String(app?.name || "project").replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 80) || "project";
+        reportDownloadSuccess({
+            uid,
+            appId,
+            appName: String(app?.name || "project"),
+            zipBytes: archive.byteLength,
+            zipFileName: `${name}.zip`,
+        });
         return new NextResponse(Buffer.from(archive), { headers: {
             "Content-Type": "application/zip",
             "Content-Disposition": `attachment; filename="${name}.zip"`,

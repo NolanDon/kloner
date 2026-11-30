@@ -1,9 +1,9 @@
 // src/app/api/user-deploy/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { getAdminDb } from "../_lib/auth";
+import { getAdminAuth, getAdminDb } from "../_lib/auth";
 import { requireSessionAndMaybeCsrf } from "../_lib/route-guard";
 import { refreshTierFromStripeForUid } from "../_lib/billing";
-import { captureCriticalEvent } from "@/lib/observability";
+import { captureAuditEvent, captureCriticalEvent } from "@/lib/observability";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,6 +40,51 @@ function reportUserDeployFailure(params: {
         },
     }).catch((err) => {
         console.warn("[user-deploy] failed to report deploy failure to Slack", err);
+    });
+}
+
+function reportUserDeploySuccess(params: {
+    uid: string;
+    projectName: string;
+    renderId?: string | null;
+    url: string | null;
+    deploymentUrl?: string | null;
+    vercelProjectId?: string | null;
+    vercelProjectName?: string | null;
+}) {
+    void (async () => {
+        let email = "";
+        try {
+            const authUser = await getAdminAuth().getUser(params.uid);
+            email = typeof authUser?.email === "string" ? authUser.email.trim() : "";
+        } catch {
+            // Fall back to the uid alone; the Slack message must never block the deploy.
+        }
+        const who = email || params.uid;
+        const renderLabel = params.renderId ? ` (render ${params.renderId})` : "";
+        const link = params.url ? ` · <${params.url}|View live site>` : "";
+        await captureAuditEvent({
+            source: "internal",
+            severity: "info",
+            alwaysNotifySlack: true,
+            statusCode: 200,
+            route: "/api/user-deploy",
+            method: "POST",
+            action: "user_deploy_succeeded",
+            userId: params.uid,
+            message: `✅ Deployed "${params.projectName}"${renderLabel} for ${who}${link}`,
+            service: "next-api",
+            url: params.url || undefined,
+            extra: {
+                renderId: params.renderId || null,
+                vercelProjectId: params.vercelProjectId || null,
+                vercelProjectName: params.vercelProjectName || null,
+                deploymentUrl: params.deploymentUrl || null,
+                url: params.url,
+            },
+        });
+    })().catch((err) => {
+        console.warn("[user-deploy] failed to report deploy success to Slack", err);
     });
 }
 
@@ -519,6 +564,16 @@ export async function POST(req: NextRequest) {
                     { merge: true }
                 );
             }
+
+            reportUserDeploySuccess({
+                uid,
+                projectName: vercelProjectName || resolvedName,
+                renderId: renderId || null,
+                url,
+                deploymentUrl,
+                vercelProjectId,
+                vercelProjectName,
+            });
 
             return NextResponse.json({
                 ok: true,
