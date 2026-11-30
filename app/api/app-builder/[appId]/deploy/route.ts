@@ -429,12 +429,35 @@ export async function POST(
             });
 
             if (!projectRes.ok) {
+                const vercelErrorMessage = (projectJson as any)?.error?.message || "Failed to create Vercel project";
+                const vercelErrorCode = (projectJson as any)?.error?.code;
+                const vercelAuthRejected =
+                    projectRes.status === 403 ||
+                    vercelErrorCode === "forbidden" ||
+                    /not authorized/i.test(String(vercelErrorMessage));
+                if (vercelAuthRejected) {
+                    const message = "Your saved Vercel connection is no longer valid. Reconnect Vercel from Settings, then retry the deployment.";
+                    reportDeployFailure({
+                        uid,
+                        appId,
+                        appName,
+                        vercelProjectId,
+                        vercelProjectName,
+                        vercelTeamId,
+                        statusCode: 409,
+                        code: "VERCEL_RECONNECT_REQUIRED",
+                        message,
+                        extra: { phase: "create_vercel_project", vercelStatus: projectRes.status, vercelError: vercelErrorMessage },
+                    });
+                    return NextResponse.json(
+                        { ok: false, error: message, code: "VERCEL_RECONNECT_REQUIRED" },
+                        { status: 409 },
+                    );
+                }
                 return NextResponse.json(
                     {
                         ok: false,
-                        error:
-                            (projectJson as any)?.error?.message ||
-                            "Failed to create Vercel project",
+                        error: vercelErrorMessage,
                     },
                     { status: 400 }
                 );
@@ -757,6 +780,38 @@ export async function POST(
                         bodyLimitBytes,
                     },
                     { status: 413 },
+                );
+            }
+
+            const deployVercelErrorCode = (deployJson as any)?.error?.code;
+            const deployVercelAuthRejected =
+                deployRes.status === 403 ||
+                deployVercelErrorCode === "forbidden" ||
+                /not authorized/i.test(String(errorMessage));
+            if (deployVercelAuthRejected) {
+                const message = "Your saved Vercel connection is no longer valid. Reconnect Vercel from Settings, then retry the deployment.";
+                reportDeployFailure({
+                    uid,
+                    appId,
+                    appName,
+                    vercelProjectId,
+                    vercelProjectName,
+                    vercelTeamId,
+                    statusCode: 409,
+                    code: "VERCEL_RECONNECT_REQUIRED",
+                    message,
+                    extra: {
+                        deployBodyBytes,
+                        bodyLimitBytes,
+                        fileCount: deploymentFiles.length,
+                        phase: "create_deployment_response",
+                        vercelStatus: deployRes.status,
+                        vercelError: errorMessage,
+                    },
+                });
+                return NextResponse.json(
+                    { ok: false, error: message, code: "VERCEL_RECONNECT_REQUIRED" },
+                    { status: 409 },
                 );
             }
 
