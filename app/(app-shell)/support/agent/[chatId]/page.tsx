@@ -96,6 +96,8 @@ export default function AgentChatPage() {
     const [messages, setMessages] = useState<Message[]>([]);
     const [loadingChat, setLoadingChat] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [loadTimedOut, setLoadTimedOut] = useState(false);
+    const [retryKey, setRetryKey] = useState(0);
 
     const [input, setInput] = useState("");
     const [sending, setSending] = useState(false);
@@ -105,6 +107,10 @@ export default function AgentChatPage() {
     const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
     // Auth + claim
+    // NOTE: no forced token refresh here. getIdTokenResult(user, true) hits the
+    // network on every thread open and, when that refresh stalls, this page sat
+    // on "Loading conversation…" forever with no way out. The cached token
+    // already carries the claims; a refresh is not needed to open a thread.
     useEffect(() => {
         const unsub = onAuthStateChanged(auth, async (user) => {
             if (!user) {
@@ -115,13 +121,15 @@ export default function AgentChatPage() {
             }
 
             try {
-                const tokenResult = await getIdTokenResult(user, true);
-                const isSupportAgent = !!tokenResult.claims.supportAgent;
+                const tokenResult = await getIdTokenResult(user);
+                const claims = tokenResult.claims as any;
+                // Match the console gate (support/agent/page.tsx): supportAgent OR admin.
+                const isSupportAgent = !!claims.supportAgent || !!claims.admin;
 
                 if (!isSupportAgent) {
                     setAgent(null);
                     setLoadingAuth(false);
-                    setError("You do not have supportAgent access.");
+                    setError("You do not have support access.");
                     return;
                 }
 
@@ -140,7 +148,7 @@ export default function AgentChatPage() {
         });
 
         return () => unsub();
-    }, []);
+    }, [retryKey]);
 
     // Scroll to bottom on new messages
     useEffect(() => {
@@ -225,7 +233,27 @@ export default function AgentChatPage() {
             unsubMeta();
             unsubMsgs();
         };
-    }, [agent, chatId]);
+    }, [agent, chatId, retryKey]);
+
+    // Never sit on "Loading conversation…" forever: if auth or the chat
+    // listeners stall (slow token refresh, offline, denied read), show a
+    // retry instead of spinning indefinitely.
+    useEffect(() => {
+        if (!loadingAuth && !loadingChat) return;
+        const t = setTimeout(() => setLoadTimedOut(true), 12000);
+        return () => clearTimeout(t);
+    }, [loadingAuth, loadingChat]);
+
+    function handleRetryLoad() {
+        setRetryKey((k) => k + 1);
+        setAgent(null);
+        setMeta(null);
+        setMessages([]);
+        setError(null);
+        setLoadTimedOut(false);
+        setLoadingAuth(true);
+        setLoadingChat(true);
+    }
 
     async function handleAssignToMe() {
         if (!agent || !chatId) return;
@@ -341,6 +369,21 @@ export default function AgentChatPage() {
         return (
             <div className="flex h-screen items-center justify-center text-sm text-neutral-500">
                 Missing chatId
+            </div>
+        );
+    }
+
+    if (loadTimedOut && (loadingAuth || loadingChat)) {
+        return (
+            <div className="flex h-screen flex-col items-center justify-center gap-3 text-sm text-neutral-500">
+                <div>Couldn&apos;t load this conversation. It took too long to respond.</div>
+                <button
+                    type="button"
+                    onClick={handleRetryLoad}
+                    className="rounded-full bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+                >
+                    Retry
+                </button>
             </div>
         );
     }
