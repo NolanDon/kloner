@@ -49,6 +49,7 @@ const VERCEL_INTEGRATION_SLUG =
     process.env.NEXT_PUBLIC_VERCEL_INTEGRATION_SLUG || "kloner";
 const APP_BUILDER_PENDING_SHARE_KEY = "kloner_vercel_pending_app_share";
 const APP_BUILDER_PENDING_AI_IMAGES_KEY = "kloner_vercel_pending_ai_images";
+const APP_BUILDER_PENDING_EDITOR_DEPLOY_KEY = "kloner_vercel_pending_editor_deploy";
 
 type PreviewIssueFixDecision = {
     eligible: boolean;
@@ -289,6 +290,14 @@ function buildDeployIssueFromApp(appData: Partial<AppData> | null | undefined): 
     if (state !== "error" && !errorMessage) return null;
 
     const detail = errorMessage || "Vercel reported a deployment failure.";
+    if (errorCode === "VERCEL_RECONNECT_REQUIRED" || /no longer valid/i.test(detail)) {
+        return {
+            title: "Vercel connection expired",
+            detail: "Your saved Vercel connection is no longer valid. Reconnect it here, then retry the deployment.",
+            fingerprint: `deploy:${deploymentId || "unknown"}:${errorStamp}:vercel-reconnect-required`,
+            fixAction: "reconnect_vercel",
+        };
+    }
     if (/Vercel is not connected yet|Vercel is not connected|not connected for this user/i.test(detail)) {
         return {
             title: "Vercel not connected",
@@ -2671,6 +2680,7 @@ export default function AppBuilderEditor({
     const [previewOpenToken, setPreviewOpenToken] = useState(0);
     const [vercelConnectOpen, setVercelConnectOpen] = useState(false);
     const [vercelConnectOpening, setVercelConnectOpening] = useState(false);
+    const [isVercelReconnecting, setIsVercelReconnecting] = useState(false);
     const [vercelConnectFlow, setVercelConnectFlow] = useState<VercelOAuthFlow>("preview");
     const [generationEver, setGenerationEver] = useState(false);
     const previewIssueFixRequestCooldownRef = useRef<{ fingerprint: string; until: number } | null>(null);
@@ -3039,8 +3049,79 @@ export default function AppBuilderEditor({
         setDeployBannerFromRoute((current) => (current?.kind === "success" ? null : current));
     }, [deployBannerFromApp]);
 
+    // Reconnect after a deploy failed with 409 VERCEL_RECONNECT_REQUIRED: drop
+    // the dead connection, then run the same OAuth start the other flows use,
+    // with the return path set to this editor so the deploy can be retried
+    // where it was started. A failed disconnect never blocks the reconnect:
+    // a successful OAuth grant overwrites the stored integration anyway.
+    const startVercelOAuthForReconnect = useCallback(() => {
+        if (!VERCEL_INTEGRATION_SLUG) {
+            console.error("Missing NEXT_PUBLIC_VERCEL_INTEGRATION_SLUG");
+            void showAlert("Could not start the Vercel reconnect. Try again.", "Vercel");
+            return;
+        }
+        if (isVercelReconnecting) return;
+        setIsVercelReconnecting(true);
+
+        void (async () => {
+            try {
+                const csrf = await ensureSessionAndCsrf().catch(() => null);
+                await fetch("/api/vercel/disconnect", {
+                    method: "POST",
+                    headers: csrfHeaders(csrf),
+                    credentials: "include",
+                }).catch(() => null);
+
+                const bytes = new Uint8Array(16);
+                crypto.getRandomValues(bytes);
+                const state = Array.from(bytes)
+                    .map((b) => b.toString(16).padStart(2, "0"))
+                    .join("");
+
+                // Remember we were mid-deploy so the editor can retry it on return.
+                try {
+                    localStorage.setItem(
+                        APP_BUILDER_PENDING_EDITOR_DEPLOY_KEY,
+                        JSON.stringify({ appId, startedAt: Date.now() }),
+                    );
+                } catch {
+                    // ignore
+                }
+
+                localStorage.setItem("kloner_vercel_latest_csrf", state);
+
+                document.cookie = [
+                    `vercel_oauth_state=${state}`,
+                    "Path=/",
+                    "Max-Age=600",
+                    "SameSite=Lax",
+                ].join("; ");
+
+                const returnTo = buildCurrentVercelOAuthReturnPath();
+                document.cookie = [
+                    `vercel_oauth_return=${encodeURIComponent(returnTo)}`,
+                    "Path=/",
+                    "Max-Age=600",
+                    "SameSite=Lax",
+                ].join("; ");
+
+                const link = `https://vercel.com/integrations/${VERCEL_INTEGRATION_SLUG}/new?state=${state}`;
+                window.location.assign(link);
+            } catch (e) {
+                console.error("Failed to start Vercel reconnect", e);
+                setIsVercelReconnecting(false);
+                void showAlert("Could not start the Vercel reconnect. Try again.", "Vercel");
+            }
+        })();
+    }, [appId, buildCurrentVercelOAuthReturnPath, isVercelReconnecting, showAlert]);
+
     const handleDeployBannerFixRequest = useCallback(() => {
         if (!effectiveDeployBanner || effectiveDeployBanner.kind !== "error") return;
+
+        if (effectiveDeployBanner.fixAction === "reconnect_vercel") {
+            startVercelOAuthForReconnect();
+            return;
+        }
 
         if (effectiveDeployBanner.fixAction === "connect_vercel") {
             void ensureFreshVercelConnectionRef.current?.("preview");
@@ -3059,7 +3140,7 @@ export default function AppBuilderEditor({
                 fingerprint: effectiveDeployBanner.fingerprint,
             },
         });
-    }, [appId, effectiveDeployBanner, handleCompileErrorFixRequest]);
+    }, [appId, effectiveDeployBanner, handleCompileErrorFixRequest, startVercelOAuthForReconnect]);
 
     useEffect(() => {
         if (!effectiveDeployBanner) {
@@ -6815,6 +6896,10 @@ export default function AppBuilderEditor({
 
         setIsDeploying(true);
 
+        // Hoisted so the catch below can tell a dead Vercel connection (409
+        // VERCEL_RECONNECT_REQUIRED) apart from a generic deploy failure.
+        let deployErrorCode = "";
+
         try {
             // Ensure Vercel is connected before attempting either deploy.
             if (!(await ensureFreshVercelConnection("preview"))) {
@@ -6833,8 +6918,9 @@ export default function AppBuilderEditor({
             };
 
             let { res, data } = await doDeploy();
+            deployErrorCode = String((data as any)?.code || "").trim();
 
-            const code = String((data as any)?.code || "").trim();
+            const code = deployErrorCode;
             const isScopeProblem = code === "MISSING_APP_SCOPE" || code === "INVALID_APP_SCOPE";
 
             if ((!res.ok || !data?.ok) && isScopeProblem) {
@@ -6844,6 +6930,7 @@ export default function AppBuilderEditor({
                 }).catch(() => null);
 
                 ({ res, data } = await doDeploy());
+                deployErrorCode = String((data as any)?.code || "").trim();
             }
 
             if (!res.ok || !data?.ok) {
@@ -6880,21 +6967,32 @@ export default function AppBuilderEditor({
             return true;
         } catch (err: any) {
             const errorMessage = err?.message || "Deploy failed.";
+            const isReconnectRequired = deployErrorCode === "VERCEL_RECONNECT_REQUIRED";
             const isVercelConnectIssue = /Vercel is not connected yet|Vercel is not connected|not connected for this user/i.test(errorMessage);
             setDeployBannerFromRoute({
                 kind: "error",
-                title: isVercelConnectIssue ? "Vercel not connected" : "Deployment failed",
-                detail: isVercelConnectIssue
-                    ? "Connect Vercel before deploying from this editor."
-                    : errorMessage,
-                fingerprint: isVercelConnectIssue
-                    ? `deploy-route:${appId}:vercel-not-connected`
-                    : `deploy-route:${appId}:${errorMessage.slice(0, 160)}`,
-                fixAction: isVercelConnectIssue
-                    ? "connect_vercel"
-                    : /413|body too large|request entity too large/i.test(errorMessage)
-                    ? "reduce_deploy_payload"
-                    : "deploy_issue_fix",
+                title: isReconnectRequired
+                    ? "Vercel connection expired"
+                    : isVercelConnectIssue
+                        ? "Vercel not connected"
+                        : "Deployment failed",
+                detail: isReconnectRequired
+                    ? "Your saved Vercel connection is no longer valid. Reconnect it here, then retry the deployment."
+                    : isVercelConnectIssue
+                        ? "Connect Vercel before deploying from this editor."
+                        : errorMessage,
+                fingerprint: isReconnectRequired
+                    ? `deploy-route:${appId}:vercel-reconnect-required`
+                    : isVercelConnectIssue
+                        ? `deploy-route:${appId}:vercel-not-connected`
+                        : `deploy-route:${appId}:${errorMessage.slice(0, 160)}`,
+                fixAction: isReconnectRequired
+                    ? "reconnect_vercel"
+                    : isVercelConnectIssue
+                        ? "connect_vercel"
+                        : /413|body too large|request entity too large/i.test(errorMessage)
+                            ? "reduce_deploy_payload"
+                            : "deploy_issue_fix",
             });
             return false;
         } finally {
@@ -7143,6 +7241,37 @@ export default function AppBuilderEditor({
 
         setViewMode("images");
     }, [isVercelConnected, appId, app, isPreviewBootReady, loading]);
+
+    // If we just came back from a Vercel reconnect started by a failed deploy,
+    // retry the deploy we were attempting. The user already confirmed this
+    // deploy once; only the dead token blocked it.
+    useEffect(() => {
+        if (!isVercelConnected) return;
+        if (!appId) return;
+        if (!app || loading) return;
+        if (!isPreviewBootReady) return;
+
+        let pending: any = null;
+        try {
+            const raw = localStorage.getItem(APP_BUILDER_PENDING_EDITOR_DEPLOY_KEY);
+            if (raw) pending = JSON.parse(raw);
+        } catch {
+            pending = null;
+        }
+
+        if (!pending || pending.appId !== appId) return;
+
+        const startedAt = Number(pending?.startedAt || 0);
+        const MAX_AGE_MS = 15 * 60 * 1000;
+        try {
+            localStorage.removeItem(APP_BUILDER_PENDING_EDITOR_DEPLOY_KEY);
+        } catch {
+            // ignore
+        }
+        if (!startedAt || !Number.isFinite(startedAt) || Date.now() - startedAt > MAX_AGE_MS) return;
+
+        void runVercelDeployLive();
+    }, [isVercelConnected, appId, app, isPreviewBootReady, loading, runVercelDeployLive]);
 
     useEffect(() => {
         if (!isVercelConnected) {
@@ -8467,13 +8596,18 @@ export default function AppBuilderEditor({
                                         </div>
                                     </div>
                                     <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-                                        {effectiveDeployBanner?.kind === "error" && effectiveDeployBanner.fixAction && (effectiveDeployBanner.fixAction === "connect_vercel" || isAdmin) ? (
+                                        {effectiveDeployBanner?.kind === "error" && effectiveDeployBanner.fixAction && (effectiveDeployBanner.fixAction === "connect_vercel" || effectiveDeployBanner.fixAction === "reconnect_vercel" || isAdmin) ? (
                                             <button
                                                 type="button"
                                                 onClick={handleDeployBannerFixRequest}
-                                                className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-[#FF8D21] px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#D96E11] sm:w-auto"
+                                                disabled={effectiveDeployBanner.fixAction === "reconnect_vercel" && isVercelReconnecting}
+                                                className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-[#FF8D21] px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#D96E11] sm:w-auto disabled:opacity-60"
                                             >
-                                                {effectiveDeployBanner.fixAction === "connect_vercel" ? "Connect Vercel" : "Fix with AI"}
+                                                {effectiveDeployBanner.fixAction === "connect_vercel"
+                                                    ? "Connect Vercel"
+                                                    : effectiveDeployBanner.fixAction === "reconnect_vercel"
+                                                        ? (isVercelReconnecting ? "Reconnecting…" : "Reconnect Vercel")
+                                                        : "Fix with AI"}
                                             </button>
                                         ) : null}
                                         {effectiveDeployBanner?.liveUrl ? (

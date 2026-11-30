@@ -124,6 +124,31 @@ function inferReturnPathFromLocalStorage(): string | null {
         if (pendingDeploy) {
             return "/dashboard/view?appVercel=connected&flow=appDeploy";
         }
+
+        // Reconnect started from a failed deploy inside the app builder: go
+        // back to that editor. The editor sees the marker and retries the
+        // deploy itself, so leave the marker in place for it to consume.
+        const pendingEditorDeploy = window.localStorage.getItem("kloner_vercel_pending_editor_deploy");
+        if (pendingEditorDeploy) {
+            try {
+                const parsed = JSON.parse(pendingEditorDeploy) as any;
+                const appId = typeof parsed?.appId === "string" ? parsed.appId.trim() : "";
+                const startedAt = Number(parsed?.startedAt || 0);
+                const MAX_AGE_MS = 15 * 60 * 1000;
+                if (startedAt && Number.isFinite(startedAt) && Date.now() - startedAt > MAX_AGE_MS) {
+                    try {
+                        window.localStorage.removeItem("kloner_vercel_pending_editor_deploy");
+                    } catch {
+                        // ignore
+                    }
+                    return null;
+                }
+                if (appId) return `/app-builder/${encodeURIComponent(appId)}`;
+            } catch {
+                // fall through to the default return
+            }
+            return null;
+        }
     } catch {
         // ignore
     }

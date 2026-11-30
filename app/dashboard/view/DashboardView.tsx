@@ -4703,6 +4703,7 @@ export default function PreviewPage(): JSX.Element {
     const [appDeployWizardBusy, setAppDeployWizardBusy] = useState(false);
     const [appDeployWizardConnecting, setAppDeployWizardConnecting] = useState(false);
     const [appDeployWizardError, setAppDeployWizardError] = useState<string | null>(null);
+    const [appDeployWizardErrorCode, setAppDeployWizardErrorCode] = useState<string | null>(null);
     const [appDeployWizardAppId, setAppDeployWizardAppId] = useState<string | null>(null);
     const [appDeployWizardAppName, setAppDeployWizardAppName] = useState<string>("");
     const [appDeployWizardLiveUrl, setAppDeployWizardLiveUrl] = useState<string | null>(null);
@@ -5687,6 +5688,7 @@ export default function PreviewPage(): JSX.Element {
         setAppDeployWizardBusy(false);
         setAppDeployWizardConnecting(false);
         setAppDeployWizardError(null);
+        setAppDeployWizardErrorCode(null);
         setAppDeployWizardLiveUrl(null);
         setAppDeployWizardAppId(null);
         setAppDeployWizardAppName("");
@@ -5837,6 +5839,7 @@ export default function PreviewPage(): JSX.Element {
 
         setAppDeployWizardBusy(true);
         setAppDeployWizardError(null);
+        setAppDeployWizardErrorCode(null);
         setAppDeployWizardLiveUrl(null);
         setAppBuilderDeployIssue(null);
         const deployAttemptStartedAt = Date.now();
@@ -5892,7 +5895,10 @@ export default function PreviewPage(): JSX.Element {
                 const code = String((data as any)?.code || "").trim();
                 const deployBodyBytes = typeof (data as any)?.deployBodyBytes === "number" ? (data as any).deployBodyBytes : null;
                 const bodyLimitBytes = typeof (data as any)?.bodyLimitBytes === "number" ? (data as any).bodyLimitBytes : null;
-                const friendlyMsg = code === "VERCEL_DEPLOY_BODY_TOO_LARGE"
+                const isReconnectRequired = code === "VERCEL_RECONNECT_REQUIRED";
+                const friendlyMsg = isReconnectRequired
+                    ? "Your saved Vercel connection is no longer valid. Reconnect it here, then retry the deployment."
+                    : code === "VERCEL_DEPLOY_BODY_TOO_LARGE"
                     ? "This deployment is too large for Vercel's request-body limit. The hydrated file payload exceeds 10mb, so the app needs to be reduced or split before it can be deployed."
                     : /don't have permission to create the project/i.test(rawMsg)
                         ? "This Vercel account or team cannot create a new project here. Fix the account or team, then retry the deploy."
@@ -5909,12 +5915,21 @@ export default function PreviewPage(): JSX.Element {
                 setAppDeployWizardRetryCount(nextRetryCount);
                 setAppDeployWizardRetryLockedUntil(Date.now() + nextRetryDelay);
                 setAppBuilderDeployIssue({
-                    title: code === "VERCEL_DEPLOY_BODY_TOO_LARGE" ? "Deployment payload too large" : "Deployment failed",
+                    title: isReconnectRequired
+                        ? "Vercel connection expired"
+                        : code === "VERCEL_DEPLOY_BODY_TOO_LARGE"
+                            ? "Deployment payload too large"
+                            : "Deployment failed",
                     detail: friendlyMsg,
                     fingerprint: `deploy:${code || res.status}:${String(deployBodyBytes || "")}:${String(bodyLimitBytes || "")}:${friendlyMsg.slice(0, 120)}`,
-                    fixAction: code === "VERCEL_DEPLOY_BODY_TOO_LARGE" ? "reduce_deploy_payload" : "deploy_issue_fix",
+                    fixAction: isReconnectRequired
+                        ? "reconnect_vercel"
+                        : code === "VERCEL_DEPLOY_BODY_TOO_LARGE"
+                            ? "reduce_deploy_payload"
+                            : "deploy_issue_fix",
                 });
                 setAppDeployWizardError(friendlyMsg);
+                setAppDeployWizardErrorCode(isReconnectRequired ? code : null);
                 return;
             }
 
@@ -12997,6 +13012,28 @@ export default function PreviewPage(): JSX.Element {
         }
     }
 
+    // Reconnect after a deploy failed with 409 VERCEL_RECONNECT_REQUIRED: drop
+    // the dead connection, then run the normal wizard connect, which returns
+    // to this wizard and auto-retries the deploy. A failed disconnect never
+    // blocks the reconnect: a successful OAuth grant overwrites the doc.
+    async function handleReconnectVercelForAppDeployWizard() {
+        if (appDeployWizardConnecting) return;
+        setAppDeployWizardConnecting(true);
+        try {
+            const csrf = await ensureSessionAndCsrf().catch(() => null);
+            await fetch("/api/vercel/disconnect", {
+                method: "POST",
+                headers: {
+                    ...(csrf ? { "x-csrf": csrf } : {}),
+                },
+                credentials: "include",
+            }).catch(() => null);
+        } catch {
+            // ignore; the reconnect proceeds anyway
+        }
+        await handleConnectVercelForAppDeployWizard();
+    }
+
     // ───────── on OAuth callback (?vercel=connected) restore *legacy* wizard state ─────────
 
     useEffect(() => {
@@ -13104,6 +13141,7 @@ export default function PreviewPage(): JSX.Element {
                     setAppDeployWizardAppId(nextAppId);
                     setAppDeployWizardAppName(nextAppName);
                     setAppDeployWizardError(null);
+                    setAppDeployWizardErrorCode(null);
                     setAppDeployWizardBusy(false);
                     setAppDeployWizardConnecting(false);
                     setAppDeployWizardLiveUrl(null);
@@ -15278,23 +15316,38 @@ export default function PreviewPage(): JSX.Element {
                                                     </button>
 
                                                         {appDeployWizardError ? (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    if (appDeployWizardUpgradeRequiredError) {
-                                                                        openAppDeployUpgradePaywall();
-                                                                        return;
-                                                                    }
+                                                            appDeployWizardErrorCode === "VERCEL_RECONNECT_REQUIRED" ? (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        void handleReconnectVercelForAppDeployWizard();
+                                                                    }}
+                                                                    disabled={appDeployWizardBusy || appDeployWizardConnecting}
+                                                                    className="rounded-full px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+                                                                    style={{ backgroundColor: ACCENT }}
+                                                                >
+                                                                    {appDeployWizardConnecting ? "Reconnecting…" : "Reconnect Vercel"}
+                                                                </button>
+                                                            ) : (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        if (appDeployWizardUpgradeRequiredError) {
+                                                                            openAppDeployUpgradePaywall();
+                                                                            return;
+                                                                        }
 
-                                                                    setAppDeployWizardError(null);
-                                                                    void deployAppLive({ force: true });
-                                                                }}
-                                                                disabled={appDeployWizardBusy || (!appDeployWizardUpgradeRequiredError && Date.now() < appDeployWizardRetryLockedUntil)}
-                                                                className="rounded-full px-3 py-1.5 text-xs font-semibold text-white"
-                                                                style={{ backgroundColor: ACCENT }}
-                                                            >
-                                                                {appDeployWizardUpgradeRequiredError ? "Upgrade" : "Retry deploy"}
-                                                            </button>
+                                                                        setAppDeployWizardError(null);
+                                                                        setAppDeployWizardErrorCode(null);
+                                                                        void deployAppLive({ force: true });
+                                                                    }}
+                                                                    disabled={appDeployWizardBusy || (!appDeployWizardUpgradeRequiredError && Date.now() < appDeployWizardRetryLockedUntil)}
+                                                                    className="rounded-full px-3 py-1.5 text-xs font-semibold text-white"
+                                                                    style={{ backgroundColor: ACCENT }}
+                                                                >
+                                                                    {appDeployWizardUpgradeRequiredError ? "Upgrade" : "Retry deploy"}
+                                                                </button>
+                                                            )
                                                         ) : appDeployWizardLiveUrl ? (
                                                         <a
                                                             href={appDeployWizardLiveUrl}
