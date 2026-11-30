@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import Editor from "@monaco-editor/react";
 import Image from "next/image";
-import { Folder, File, Upload, Download, X, RefreshCw, MessageSquare, Code, Check, RotateCcw, Database, Rocket, Monitor, SlidersHorizontal, Images, Send, Pencil, Loader2, Share2, ExternalLink, Copy, ChevronDown, ChevronRight, AlertTriangle, Search, Paintbrush, MoreVertical } from "lucide-react";
+import { Folder, File, Upload, Download, X, RefreshCw, MessageSquare, Code, Check, RotateCcw, Database, Rocket, Monitor, SlidersHorizontal, Images, Info, Send, Pencil, Loader2, Share2, ExternalLink, Copy, ChevronDown, ChevronRight, AlertTriangle, Search, Paintbrush, MoreVertical } from "lucide-react";
 import AppBuilderEditorAgentChat from "./AppBuilderEditorAgentChat";
 import AppBuilderEditorAgentChatV3 from "./AppBuilderEditorAgentChatV3";
 import { AppBuilderEditorTour } from "./AppBuilderEditorTour";
@@ -3865,6 +3865,59 @@ export default function AppBuilderEditor({
     const [showShareSuccess, setShowShareSuccess] = useState(false);
     const deployUrlShortLabel = useMemo(() => formatDeployUrlShortLabel(lastDeployLiveUrl), [lastDeployLiveUrl]);
     const sharePreviewUrlShortLabel = useMemo(() => formatDeployUrlShortLabel(lastSharePreviewUrl), [lastSharePreviewUrl]);
+
+    const [siteIsPublic, setSiteIsPublic] = useState<boolean | null>(null);
+    const [sitePublicLoading, setSitePublicLoading] = useState(false);
+    const [sitePublicSaving, setSitePublicSaving] = useState(false);
+    const [sitePublicError, setSitePublicError] = useState<string | null>(null);
+
+    const loadSitePublicState = useCallback(async () => {
+        if (!appId) return;
+        setSitePublicLoading(true);
+        setSitePublicError(null);
+        try {
+            const res = await fetch(`/api/app-builder/${appId}/vercel/protection`, { method: "GET", credentials: "include" });
+            const data = await res.json().catch(() => ({} as any));
+            if (!res.ok || !data?.ok) throw new Error((data as any)?.error || `Could not read the site visibility (HTTP ${res.status}).`);
+            setSiteIsPublic(typeof (data as any)?.isPublic === "boolean" ? (data as any).isPublic : null);
+        } catch (err: any) {
+            setSiteIsPublic(null);
+            setSitePublicError(err?.message || "Could not read the site visibility.");
+        } finally {
+            setSitePublicLoading(false);
+        }
+    }, [appId]);
+
+    useEffect(() => {
+        if (!lastDeployLiveUrl) { setSiteIsPublic(null); setSitePublicError(null); return; }
+        void loadSitePublicState();
+    }, [lastDeployLiveUrl, loadSitePublicState]);
+
+    const handleSitePublicToggle = useCallback(async () => {
+        if (siteIsPublic === null || sitePublicSaving || sitePublicLoading) return;
+        const nextIsPublic = !siteIsPublic;
+        const previousIsPublic = siteIsPublic;
+        setSitePublicSaving(true);
+        setSitePublicError(null);
+        setSiteIsPublic(nextIsPublic);
+        try {
+            const csrf = await ensureSessionAndCsrf().catch(() => null);
+            const res = await fetch(`/api/app-builder/${appId}/vercel/protection`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json", ...(csrfHeaders(csrf) || {}) },
+                credentials: "include",
+                body: JSON.stringify({ isPublic: nextIsPublic }),
+            });
+            const data = await res.json().catch(() => ({} as any));
+            if (!res.ok || !data?.ok) throw new Error((data as any)?.error || `Could not change the site visibility (HTTP ${res.status}).`);
+            setSiteIsPublic(typeof (data as any)?.isPublic === "boolean" ? (data as any).isPublic : nextIsPublic);
+        } catch (err: any) {
+            setSiteIsPublic(previousIsPublic);
+            setSitePublicError(err?.message || "Could not change the site visibility.");
+        } finally {
+            setSitePublicSaving(false);
+        }
+    }, [appId, siteIsPublic, sitePublicSaving, sitePublicLoading]);
 
     const openShareSuccessModal = useCallback((shareUrl: string) => {
         const content = (
@@ -8629,6 +8682,35 @@ export default function AppBuilderEditor({
                                         </button>
                                     </div>
                                 </div>
+                            </div>
+                        ) : null}
+
+                        {lastDeployLiveUrl ? (
+                            <div className="border-b border-neutral-200 bg-white px-4 py-3">
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                                    <span className="text-sm font-semibold text-neutral-900">Public site</span>
+                                    <button
+                                        type="button"
+                                        role="switch"
+                                        aria-checked={siteIsPublic === true}
+                                        aria-label="Public site"
+                                        disabled={siteIsPublic === null || sitePublicLoading || sitePublicSaving}
+                                        onClick={() => void handleSitePublicToggle()}
+                                        title="On means anyone with the link can open your site. Off means only people on your Vercel team can open it."
+                                        className="inline-flex shrink-0 items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF8D21] disabled:opacity-60"
+                                    >
+                                        <span className={`darkmode-switch-track inline-flex h-6 w-11 shrink-0 items-center rounded-full p-[3px] ${siteIsPublic === true ? "is-on" : ""}`} aria-hidden="true">
+                                            <span className={`darkmode-switch-thumb flex h-[18px] w-[18px] items-center justify-center rounded-full shadow-sm transition-transform ${siteIsPublic === true ? "translate-x-[20px]" : "translate-x-0"}`} />
+                                        </span>
+                                    </button>
+                                    <span className="text-sm font-medium text-neutral-700">
+                                        {sitePublicLoading ? "Checking…" : sitePublicSaving ? "Saving…" : siteIsPublic === true ? "Public" : siteIsPublic === false ? "Private" : "Unknown"}
+                                    </span>
+                                    <span className="inline-flex items-center text-neutral-400" title="On means anyone with the link can open your site. Off means only people on your Vercel team can open it.">
+                                        <Info className="h-4 w-4" />
+                                    </span>
+                                </div>
+                                {sitePublicError ? (<p className="mt-2 text-xs text-red-600">{sitePublicError}</p>) : null}
                             </div>
                         ) : null}
 
