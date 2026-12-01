@@ -74,7 +74,36 @@ function getClientIp(req: NextRequest): string | undefined {
     return ip || undefined;
 }
 
-function classifyCaller(req: NextRequest, isAuthorized: boolean, source: string): string {
+// Per-IP rate limit: at most 30 ingest requests per IP per minute. The
+// endpoint accepts unauthenticated frontend reports, so without this a
+// single IP could flood #errors without limit. In-memory per serverless
+// instance: best effort, not a distributed limit.
+const INGEST_RATE_LIMIT_WINDOW_MS = 60_000;
+const INGEST_RATE_LIMIT_MAX_REQUESTS = 30;
+const ingestRateLimitByIp = new Map<string, { windowStart: number; count: number }>();
+
+function isIngestRateLimited(ip: string | undefined): boolean {
+    const key = ip || "unknown";
+    const now = Date.now();
+    const entry = ingestRateLimitByIp.get(key);
+    if (!entry || now - entry.windowStart >= INGEST_RATE_LIMIT_WINDOW_MS) {
+        ingestRateLimitByIp.set(key, { windowStart: now, count: 1 });
+        if (ingestRateLimitByIp.size > 5000) {
+            for (const [storedIp, stored] of ingestRateLimitByIp) {
+                if (now - stored.windowStart >= INGEST_RATE_LIMIT_WINDOW_MS) ingestRateLimitByIp.delete(storedIp);
+            }
+        }
+        return false;
+    }
+    entry.count += 1;
+    return entry.count > INGEST_RATE_LIMIT_MAX_REQUESTS;
+}
+
+// Classify the caller from the token and the request headers only. The
+// client-supplied source field is NEVER trusted here: an unauthenticated
+// caller could set source=frontend and make a forged report look like a
+// real browser report.
+function classifyCaller(req: NextRequest, isAuthorized: boolean): string {
     const userAgent = (req.headers.get("user-agent") || "").toLowerCase();
     const origin = (req.headers.get("origin") || "").trim();
     const referer = (req.headers.get("referer") || "").trim();
@@ -82,7 +111,6 @@ function classifyCaller(req: NextRequest, isAuthorized: boolean, source: string)
     const scriptUa = /curl|wget|python-requests|go-http-client|postmanruntime|okhttp|httpie/.test(userAgent);
 
     if (isAuthorized) return browserContext ? "tokenized-browser" : "tokenized-api";
-    if ((source || "").toLowerCase() === "frontend") return "frontend-browser";
     if (scriptUa && !browserContext) return "anonymous-script";
     if (browserContext) return "browser-anonymous";
     return "unknown";
@@ -96,7 +124,12 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: false, error: "Invalid JSON payload" }, { status: 400 });
     }
 
-    if (!isAuthorized(req) && !allowUnauthFrontendIngest(req, payload?.source)) {
+    if (isIngestRateLimited(getClientIp(req))) {
+        return NextResponse.json({ ok: false, error: "Too many requests" }, { status: 429 });
+    }
+
+    const authorized = isAuthorized(req);
+    if (!authorized && !allowUnauthFrontendIngest(req, payload?.source)) {
         return unauthorized();
     }
 
@@ -107,7 +140,7 @@ export async function POST(req: NextRequest) {
 
     const results: Array<{ delivered: boolean; eventId?: string | null; reason?: string }> = [];
     const requestContext = {
-        callerType: classifyCaller(req, isAuthorized(req), String(payload?.source || "")),
+        callerType: classifyCaller(req, authorized),
         userAgent: (req.headers.get("user-agent") || "").trim() || undefined,
         origin: (req.headers.get("origin") || "").trim() || undefined,
         referer: (req.headers.get("referer") || "").trim() || undefined,
@@ -130,7 +163,17 @@ export async function POST(req: NextRequest) {
                   : "error";
 
         const message = cleanString(item?.message, 1000) || "Backend error event";
-        const source = cleanString(item?.source, 50)?.toLowerCase() === "fly" ? "fly" : cleanString(item?.source, 50)?.toLowerCase() === "frontend" ? "frontend" : "internal";
+        // Unauthenticated callers are only admitted as frontend reports, so
+        // their source is forced to frontend: a forged source=fly must not
+        // make the report look like a backend report.
+        const rawSource = cleanString(item?.source, 50)?.toLowerCase();
+        const source = !authorized
+            ? "frontend"
+            : rawSource === "fly"
+              ? "fly"
+              : rawSource === "frontend"
+                ? "frontend"
+                : "internal";
 
         // Debug linkage: the client attaches its Mixpanel distinct_id and
         // session replay id/url (lib/mixpanel.ts getMixpanelDebugContext) so
@@ -165,6 +208,9 @@ export async function POST(req: NextRequest) {
             extra: {
                 ...itemExtra,
                 requestContext,
+                // Mark unauthenticated reports so the Slack alert says so:
+                // a forged report must never look like a trusted one.
+                unauthenticatedReport: !authorized,
             },
         });
 

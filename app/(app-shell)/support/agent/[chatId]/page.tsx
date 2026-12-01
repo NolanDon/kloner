@@ -107,10 +107,11 @@ export default function AgentChatPage() {
     const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
     // Auth + claim
-    // NOTE: no forced token refresh here. getIdTokenResult(user, true) hits the
-    // network on every thread open and, when that refresh stalls, this page sat
-    // on "Loading conversation…" forever with no way out. The cached token
-    // already carries the claims; a refresh is not needed to open a thread.
+    // Force a fresh token here so a revoked support claim stops working as
+    // soon as the thread opens, instead of working until the cached token
+    // expires (up to an hour). The cost is a network round trip on every
+    // thread open; a slow refresh delays the thread instead of opening it
+    // on stale claims.
     useEffect(() => {
         const unsub = onAuthStateChanged(auth, async (user) => {
             if (!user) {
@@ -121,7 +122,7 @@ export default function AgentChatPage() {
             }
 
             try {
-                const tokenResult = await getIdTokenResult(user);
+                const tokenResult = await getIdTokenResult(user, true);
                 const claims = tokenResult.claims as any;
                 // Match the console gate (support/agent/page.tsx): supportAgent OR admin.
                 const isSupportAgent = !!claims.supportAgent || !!claims.admin;

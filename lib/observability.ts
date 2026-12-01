@@ -61,9 +61,9 @@ export type ObservabilityEvent = {
     distinctId?: string;
     // $mp_replay_id for the user's current Mixpanel session recording.
     sessionReplayId?: string;
-    // Direct replay link. When absent, one is built from sessionReplayId
-    // (see buildMixpanelReplayUrl); that is the exact URL the Mixpanel JS
-    // SDK returns from get_session_replay_url().
+    // Direct replay link. Accepted from callers for backward compatibility
+    // but NEVER trusted: sanitizeEvent ignores it and always builds the link
+    // server-side from sessionReplayId (see buildMixpanelReplayUrl).
     sessionReplayUrl?: string;
     // Deployed commit SHA. When absent, it is read from the Vercel env.
     commitSha?: string;
@@ -146,16 +146,30 @@ function getMixpanelProjectToken(): string {
     return (process.env.NEXT_PUBLIC_MIXPANEL_TOKEN || "").trim();
 }
 
+// A real Mixpanel $mp_replay_id is an opaque id (a UUID from the Mixpanel
+// SDK, or a short id of the same shape). Only accept ids made of letters,
+// digits, "_" and "-", 8 to 128 chars long: anything else (a URL, markup,
+// a query string) is not an id and must never become a link.
+function isPlausibleMixpanelReplayId(value?: string | null): boolean {
+    const id = (value || "").trim();
+    if (id.length < 8 || id.length > 128) return false;
+    return /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id);
+}
+
 // Build the direct session-replay link in exactly the format the Mixpanel JS
 // SDK returns from get_session_replay_url() (mixpanel-js
 // src/recorder-manager.js):
 //   https://mixpanel.com/projects/replay-redirect?replay_id=<id>&distinct_id=<id>&token=<project token>
 // The token (not the numeric project id) is what the redirect needs to
 // resolve the project. Returns "" when there is no replay id or no token.
+// The replay id must look like a real Mixpanel id: a client-supplied id
+// that does not match is rejected, so a forged id can never smuggle a
+// different URL into the link.
 export function buildMixpanelReplayUrl(replayId?: string | null, distinctId?: string | null): string {
     const id = (replayId || "").trim();
     const token = getMixpanelProjectToken();
     if (!id || !token) return "";
+    if (!isPlausibleMixpanelReplayId(id)) return "";
     const params = new URLSearchParams({
         replay_id: id,
         token,
@@ -456,6 +470,9 @@ function compactUrlScanSlackText(event: StoredEvent): string {
 
 function toSlackBlocks(event: StoredEvent, eventId: string) {
     const route = event.route || event.page || "n/a";
+    // Reports that arrived without a token are marked in the alert, so a
+    // forged report never looks like a trusted one.
+    const unauthenticatedReport = Boolean((event.extra as any)?.unauthenticatedReport);
     const user = event.userId || (event.extra?.identityStatus ? `unverified (${event.extra.identityStatus})` : "anonymous");
     const reqId = event.requestId || "n/a";
     const status = typeof event.statusCode === "number" ? String(event.statusCode) : "n/a";
@@ -492,6 +509,7 @@ function toSlackBlocks(event: StoredEvent, eventId: string) {
         `*Service:* ${event.service || "n/a"}`,
         `*Commit:* ${event.commitSha ? (buildGithubCommitUrl(event.commitSha) ? `<${buildGithubCommitUrl(event.commitSha)}|${cleanContextValue(event.commitSha.slice(0, 12), 12)}>` : cleanContextValue(event.commitSha.slice(0, 12), 12)) : "n/a"}`,
         `*Time:* ${event.occurredAt}`,
+        ...(unauthenticatedReport ? [`*Auth:* unauthenticated report (no token)`] : []),
     ].join(" | ");
 
 
@@ -526,7 +544,11 @@ function toSlackBlocks(event: StoredEvent, eventId: string) {
         : "";
 
     const stack = truncate(normalizeMultiline(event.stack), MAX_STACK_CHARS);
-    const message = truncate(asOneLine(withAlertLabel(event, event.message)), MAX_MESSAGE_CHARS);
+    // Escape the message before it goes into any mrkdwn block: the message
+    // is caller-controlled text, and an unescaped "<https://evil.example|text>"
+    // would render as a clickable link in Slack. cleanContextValue escapes
+    // <, > and & (the same escaping the context fields already use).
+    const message = cleanContextValue(truncate(asOneLine(withAlertLabel(event, event.message)), MAX_MESSAGE_CHARS), MAX_MESSAGE_CHARS);
     const dashboardUrl = buildDashboardUrl(eventId);
 
     // Debug links: the direct session-replay link is the fastest way to see
@@ -586,7 +608,9 @@ function toSlackBlocks(event: StoredEvent, eventId: string) {
             type: "section",
             text: {
                 type: "mrkdwn",
-                text: truncate(`*URL:* ${event.url}`, MAX_TEXT_CHARS),
+                // Escape the URL the same way as the message: it is
+                // caller-controlled text, not a link.
+                text: truncate(`*URL:* ${cleanContextValue(event.url, 1000)}`, MAX_TEXT_CHARS),
             },
         });
     }
@@ -665,15 +689,40 @@ function toSlackBlocks(event: StoredEvent, eventId: string) {
     return blocks;
 }
 
+// Cap on Slack deliveries per minute, across all callers. The events are
+// still stored in Firestore when the cap is hit; only the Slack post is
+// skipped, so a flood of forged or failing reports cannot bury a real
+// incident under a wall of alerts. In-memory per serverless instance:
+// best effort, not a distributed limit.
+const MAX_SLACK_DELIVERIES_PER_MINUTE = 20;
+let slackDeliveryWindowStartMs = 0;
+let slackDeliveriesInWindow = 0;
+
+function slackDeliveryBudgetAvailable(): boolean {
+    const now = Date.now();
+    if (now - slackDeliveryWindowStartMs >= 60_000) {
+        slackDeliveryWindowStartMs = now;
+        slackDeliveriesInWindow = 0;
+    }
+    if (slackDeliveriesInWindow >= MAX_SLACK_DELIVERIES_PER_MINUTE) return false;
+    slackDeliveriesInWindow += 1;
+    return true;
+}
+
 async function postToSlack(event: StoredEvent, eventId: string) {
     const webhookUrl = getSlackWebhookUrl();
     if (!webhookUrl) return;
     if (shouldSuppressSlackWebhook(event)) return;
+    if (!slackDeliveryBudgetAvailable()) return;
 
+    // The fallback text is rendered by Slack too, so the message is escaped
+    // here as well, and unauthenticated reports are marked up front.
+    const unauthenticatedReport = Boolean((event.extra as any)?.unauthenticatedReport);
+    const fallbackMessage = cleanContextValue(event.message, MAX_MESSAGE_CHARS);
     const body: Record<string, unknown> = {
         text: event.action?.startsWith("url_scan_")
             ? compactUrlScanSlackText(event)
-            : withAlertLabel(event, `${event.severity.toUpperCase()}${typeof event.statusCode === "number" ? ` (${event.statusCode})` : ""} ${event.message}`),
+            : withAlertLabel(event, `${unauthenticatedReport ? "[UNAUTHENTICATED] " : ""}${event.severity.toUpperCase()}${typeof event.statusCode === "number" ? ` (${event.statusCode})` : ""} ${fallbackMessage}`),
         unfurl_links: false,
         unfurl_media: false,
     };
@@ -741,12 +790,16 @@ async function storeEvent(event: StoredEvent): Promise<string> {
 
 function sanitizeEvent(event: ObservabilityEvent): StoredEvent {
     const distinctId = (event.distinctId || "").trim() || (event.userId || "").trim() || undefined;
-    // A direct replay link: prefer one the client already built (it is the
-    // exact URL the Mixpanel SDK returns), otherwise build it from the
-    // session replay id + distinct id + project token.
+    // A direct replay link is always built server-side from the session
+    // replay id + distinct id + project token. A client-supplied
+    // sessionReplayUrl is NEVER used: it is attacker-controlled text that
+    // used to be rendered verbatim as a Slack link and button. An id that
+    // does not look like a real Mixpanel id produces no link at all.
+    const replayId = isPlausibleMixpanelReplayId(event.sessionReplayId)
+        ? (event.sessionReplayId as string).trim()
+        : undefined;
     const sessionReplayUrl =
-        (event.sessionReplayUrl || "").trim() ||
-        buildMixpanelReplayUrl(event.sessionReplayId, distinctId) ||
+        buildMixpanelReplayUrl(replayId, distinctId) ||
         undefined;
     return {
         ...event,
@@ -757,7 +810,7 @@ function sanitizeEvent(event: ObservabilityEvent): StoredEvent {
         environment: event.environment || envName(),
         service: event.service || "app",
         distinctId,
-        sessionReplayId: (event.sessionReplayId || "").trim() || undefined,
+        sessionReplayId: replayId,
         sessionReplayUrl,
         commitSha: (event.commitSha || "").trim() || getDeployedCommitSha() || undefined,
         createdAt: new Date(),

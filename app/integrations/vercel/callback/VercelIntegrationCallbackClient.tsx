@@ -61,8 +61,11 @@ function inferReturnPathFromLocalStorage(): string | null {
                     return null;
                 }
 
-                if (appId && returnTo) return returnTo;
-                if (returnTo) return returnTo;
+                // The stored return path is untrusted input, same as the
+                // cookie: run it through safeReturnPath so a bad value can
+                // never send the user to an outside site.
+                if (appId && returnTo) return safeReturnPath(returnTo) || "/dashboard/view";
+                if (returnTo) return safeReturnPath(returnTo) || "/dashboard/view";
                 return "/dashboard/view";
             } catch {
                 return "/dashboard/view";
@@ -114,7 +117,10 @@ function inferReturnPathFromLocalStorage(): string | null {
             try {
                 const parsed = JSON.parse(pendingAiImages) as any;
                 const returnTo = typeof parsed?.returnTo === "string" ? parsed.returnTo.trim() : "";
-                if (returnTo) return returnTo;
+                // The stored return path is untrusted input, same as the
+                // cookie: run it through safeReturnPath so a bad value can
+                // never send the user to an outside site.
+                if (returnTo) return safeReturnPath(returnTo) || "/dashboard/view?vercel=connected&flow=images";
             } catch {
                 return "/dashboard/view?vercel=connected&flow=images";
             }
