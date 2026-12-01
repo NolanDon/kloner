@@ -2,6 +2,33 @@ import { createHash } from "crypto";
 import { redactDiagnosticUrl } from "./diagnostic-url";
 import { getAdminDb } from "@/app/api/_lib/auth";
 
+// ---------------------------------------------------------------------------
+// DEBUGGING RUNBOOK — Slack alert -> session replay -> code
+// (full version: docs/observability-debug-runbook.md)
+//
+// Every error/critical alert carries the four things needed to debug it:
+//   1. Distinct ID — the Mixpanel distinct_id. The frontend identifies
+//      Mixpanel with the Firebase uid (components/MixpanelClient.tsx), so
+//      the alert's User IS the distinct_id. Paste it into the Mixpanel
+//      Session Replay feed search (it searches by user ID) or the Users page.
+//   2. Replay link — a direct link to the user's session replay, built in
+//      exactly the format the Mixpanel JS SDK returns from
+//      get_session_replay_url():
+//        https://mixpanel.com/projects/replay-redirect?replay_id=...&distinct_id=...&token=...
+//      The client captures its $mp_replay_id and sends it with error reports
+//      (lib/mixpanel.ts getMixpanelDebugContext) and on API calls via the
+//      x-mixpanel-replay-id header, which route-guard forwards here. When no
+//      replay was captured for the session, the alert says so and gives the
+//      distinct_id + time to search the replay feed with instead.
+//   3. Request ID — the correlation ID shared by the frontend, the backend
+//      and this alert. The client generates one per API call
+//      (x-request-id, lib/mixpanel.ts createApiDebugHeaders) and the backend
+//      adopts it; the API error response also returns it as reqId.
+//   4. Commit SHA — the deployed Vercel commit (VERCEL_GIT_COMMIT_SHA) with
+//      a link to that exact commit on GitHub, so the alert maps to the code
+//      that was actually running when the error happened.
+// ---------------------------------------------------------------------------
+
 export type ObservabilitySeverity = "critical" | "error" | "warning" | "info";
 
 type ExtraData = Record<string, unknown>;
@@ -28,6 +55,18 @@ export type ObservabilityEvent = {
     tags?: string[];
     extra?: ExtraData;
     occurredAt?: string;
+    // Debug linkage (see runbook above). distinctId is the Mixpanel
+    // distinct_id; it defaults to userId because the frontend identifies
+    // Mixpanel with the Firebase uid.
+    distinctId?: string;
+    // $mp_replay_id for the user's current Mixpanel session recording.
+    sessionReplayId?: string;
+    // Direct replay link. When absent, one is built from sessionReplayId
+    // (see buildMixpanelReplayUrl); that is the exact URL the Mixpanel JS
+    // SDK returns from get_session_replay_url().
+    sessionReplayUrl?: string;
+    // Deployed commit SHA. When absent, it is read from the Vercel env.
+    commitSha?: string;
 };
 
 type StoredEvent = ObservabilityEvent & {
@@ -98,6 +137,52 @@ function getSlackChannel() {
 function getProjectLabel(event?: Pick<ObservabilityEvent, "source" | "component">) {
     if (event?.source === "fly" || event?.component === "fly-backend") return "kloner-backend";
     return (process.env.OBS_PROJECT_NAME || "kloner").trim();
+}
+
+// The Mixpanel project token (NEXT_PUBLIC_MIXPANEL_TOKEN). This is a public
+// token: it is already shipped to every browser in the client bundle, so
+// using it in a Slack replay link exposes nothing new.
+function getMixpanelProjectToken(): string {
+    return (process.env.NEXT_PUBLIC_MIXPANEL_TOKEN || "").trim();
+}
+
+// Build the direct session-replay link in exactly the format the Mixpanel JS
+// SDK returns from get_session_replay_url() (mixpanel-js
+// src/recorder-manager.js):
+//   https://mixpanel.com/projects/replay-redirect?replay_id=<id>&distinct_id=<id>&token=<project token>
+// The token (not the numeric project id) is what the redirect needs to
+// resolve the project. Returns "" when there is no replay id or no token.
+export function buildMixpanelReplayUrl(replayId?: string | null, distinctId?: string | null): string {
+    const id = (replayId || "").trim();
+    const token = getMixpanelProjectToken();
+    if (!id || !token) return "";
+    const params = new URLSearchParams({
+        replay_id: id,
+        token,
+    });
+    const distinct = (distinctId || "").trim();
+    if (distinct) params.set("distinct_id", distinct);
+    return `https://mixpanel.com/projects/replay-redirect?${params.toString()}`;
+}
+
+// The commit that is actually deployed. Vercel injects VERCEL_GIT_COMMIT_SHA
+// into the runtime env of serverless functions; NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA
+// is accepted as a fallback for environments that set it explicitly.
+function getDeployedCommitSha(): string {
+    return (
+        (process.env.VERCEL_GIT_COMMIT_SHA || "").trim() ||
+        (process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA || "").trim()
+    );
+}
+
+function getGithubRepoUrl(): string {
+    return (process.env.OBS_GITHUB_REPO_URL || "https://github.com/NolanDon/kloner").trim().replace(/\/+$/, "");
+}
+
+function buildGithubCommitUrl(sha: string): string {
+    const base = getGithubRepoUrl();
+    if (!base || !sha) return "";
+    return `${base}/commit/${encodeURIComponent(sha)}`;
 }
 
 function buildSlackDedupeId(event: Pick<StoredEvent, "source" | "action" | "statusCode" | "userId" | "requestId" | "url" | "page" | "message" | "errorName" | "extra">): string {
@@ -401,11 +486,14 @@ function toSlackBlocks(event: StoredEvent, eventId: string) {
         `*Method:* ${event.method || "n/a"}`,
         `*Status:* ${status}`,
         `*User:* ${user}`,
+        `*Distinct ID:* ${event.distinctId || event.userId || "n/a"}`,
         `*Req ID:* ${reqId}`,
         `*Env:* ${env}`,
         `*Service:* ${event.service || "n/a"}`,
+        `*Commit:* ${event.commitSha ? (buildGithubCommitUrl(event.commitSha) ? `<${buildGithubCommitUrl(event.commitSha)}|${cleanContextValue(event.commitSha.slice(0, 12), 12)}>` : cleanContextValue(event.commitSha.slice(0, 12), 12)) : "n/a"}`,
         `*Time:* ${event.occurredAt}`,
     ].join(" | ");
+
 
     const extra = (event.extra && typeof event.extra === "object") ? event.extra : {};
     const verboseSlackDetails = shouldIncludeVerboseSlackDetails();
@@ -440,6 +528,21 @@ function toSlackBlocks(event: StoredEvent, eventId: string) {
     const stack = truncate(normalizeMultiline(event.stack), MAX_STACK_CHARS);
     const message = truncate(asOneLine(withAlertLabel(event, event.message)), MAX_MESSAGE_CHARS);
     const dashboardUrl = buildDashboardUrl(eventId);
+
+    // Debug links: the direct session-replay link is the fastest way to see
+    // what the user did. When no replay was captured for the session, say so
+    // and give the distinct_id + time so the replay can be found by searching
+    // the Mixpanel Session Replay feed by user ID around that time.
+    const replayUrl = event.sessionReplayUrl || "";
+    const replayLine = replayUrl
+        ? `*Replay:* <${replayUrl}|Watch session replay>`
+        : event.distinctId
+            ? `*Replay:* not captured for this session — search Mixpanel Session Replay by distinct ID \`${cleanContextValue(event.distinctId, 80)}\` around ${event.occurredAt || "this time"}`
+            : `*Replay:* not captured for this session (no distinct ID)`;
+    const debugLinks = [
+        replayLine,
+        `*Event:* ${dashboardUrl ? `<${dashboardUrl}|Open in dashboard>` : "n/a"}`,
+    ].join("\n");
 
     const blocks: any[] = [
         {
@@ -526,19 +629,37 @@ function toSlackBlocks(event: StoredEvent, eventId: string) {
         links.push(`<${dashboardUrl}|Open in dashboard>`);
     }
 
-    if (links.length) {
+    // The debug-links section always renders when there is something to
+    // point at: a replay link, a distinct_id to search by, or the dashboard
+    // event. It is the part of the alert that gets the maintainer to the
+    // replay, so it is not gated on the dashboard URL existing.
+    if (replayUrl || event.distinctId || dashboardUrl) {
         blocks.push({
-            type: "actions",
-            elements: links.map((link) => ({
-                type: "button",
-                text: {
-                    type: "plain_text",
-                    text: "View Event",
-                    emoji: true,
-                },
-                url: link.match(/<(.*?)\|/)?.[1] || "",
-            })),
+            type: "section",
+            text: {
+                type: "mrkdwn",
+                text: truncate(debugLinks, MAX_TEXT_CHARS),
+            },
         });
+    }
+
+    if (links.length || replayUrl) {
+        const elements: any[] = [];
+        if (dashboardUrl) {
+            elements.push({
+                type: "button",
+                text: { type: "plain_text", text: "View Event", emoji: true },
+                url: dashboardUrl,
+            });
+        }
+        if (replayUrl) {
+            elements.push({
+                type: "button",
+                text: { type: "plain_text", text: "Watch replay", emoji: true },
+                url: replayUrl,
+            });
+        }
+        blocks.push({ type: "actions", elements });
     }
 
     return blocks;
@@ -619,6 +740,14 @@ async function storeEvent(event: StoredEvent): Promise<string> {
 }
 
 function sanitizeEvent(event: ObservabilityEvent): StoredEvent {
+    const distinctId = (event.distinctId || "").trim() || (event.userId || "").trim() || undefined;
+    // A direct replay link: prefer one the client already built (it is the
+    // exact URL the Mixpanel SDK returns), otherwise build it from the
+    // session replay id + distinct id + project token.
+    const sessionReplayUrl =
+        (event.sessionReplayUrl || "").trim() ||
+        buildMixpanelReplayUrl(event.sessionReplayId, distinctId) ||
+        undefined;
     return {
         ...event,
         url: event.url ? redactDiagnosticUrl(event.url) : undefined,
@@ -627,6 +756,10 @@ function sanitizeEvent(event: ObservabilityEvent): StoredEvent {
         occurredAt: toIsoDate(event.occurredAt),
         environment: event.environment || envName(),
         service: event.service || "app",
+        distinctId,
+        sessionReplayId: (event.sessionReplayId || "").trim() || undefined,
+        sessionReplayUrl,
+        commitSha: (event.commitSha || "").trim() || getDeployedCommitSha() || undefined,
         createdAt: new Date(),
         fingerprint: buildSlackDedupeId({
             source: event.source,
@@ -730,6 +863,10 @@ export async function captureException(params: {
     url?: string;
     service?: string;
     extra?: ExtraData;
+    distinctId?: string;
+    sessionReplayId?: string;
+    sessionReplayUrl?: string;
+    commitSha?: string;
 }) {
     const err = params.error instanceof Error ? params.error : new Error(String(params.error || "Unknown error"));
     const status = params.statusCode || 500;
@@ -751,5 +888,9 @@ export async function captureException(params: {
         url: params.url,
         service: params.service,
         extra: params.extra,
+        distinctId: params.distinctId,
+        sessionReplayId: params.sessionReplayId,
+        sessionReplayUrl: params.sessionReplayUrl,
+        commitSha: params.commitSha,
     });
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { getMixpanelDebugContext } from "@/lib/mixpanel";
 
 export default function DashboardViewError({
     error,
@@ -10,6 +11,7 @@ export default function DashboardViewError({
     reset: () => void;
 }) {
     useEffect(() => {
+        const debug = getMixpanelDebugContext();
         const body = {
             source: "frontend",
             severity: "error",
@@ -21,6 +23,11 @@ export default function DashboardViewError({
             stack: error?.stack || "",
             url: typeof window !== "undefined" ? window.location.href : "",
             service: "next-frontend",
+            // Debug linkage: lets the Slack alert link straight to this
+            // user's Mixpanel session replay (see lib/observability.ts).
+            distinctId: debug.distinctId,
+            sessionReplayId: debug.replayId,
+            sessionReplayUrl: debug.replayUrl,
             extra: {
                 digest: error?.digest || null,
             },

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { redactDiagnosticUrl } from "@/lib/diagnostic-url";
+import { getMixpanelDebugContext } from "@/lib/mixpanel";
 
 const ACCENT = "#FF8D21";
 
@@ -181,6 +182,7 @@ export function VercelIntegrationCallbackClient() {
         reportedErrorKeyRef.current = dedupeKey;
 
         const severity = reason === "state" || reason === "auth" ? "error" : "critical";
+        const debug = getMixpanelDebugContext();
         const payload = {
             source: "frontend" as const,
             severity,
@@ -191,6 +193,13 @@ export function VercelIntegrationCallbackClient() {
             message: "vercel_oauth_callback_failed",
             errorName: "VercelOAuthCallbackFailed",
             service: "vercel-oauth-callback",
+            // Debug linkage: lets the Slack alert link straight to this
+            // user's Mixpanel session replay (see lib/observability.ts).
+            distinctId: debug.distinctId,
+            sessionReplayId: debug.replayId,
+            sessionReplayUrl: debug.replayUrl,
+            // The backend already logged this failure under this id.
+            requestId: searchParams.get("requestId") || null,
             extra: {
                 status,
                 reason: reason || null,

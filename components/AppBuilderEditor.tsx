@@ -17,6 +17,7 @@ import WebContainerRunner from "./WebContainerRunner";
 import EditorColorSchemes from "./EditorColorSchemes";
 import { WorkspaceAgentLoader } from "./WorkspaceAgentActivity";
 import { bootstrapServerSession, ensureSessionAndCsrf, resetAuthClientCaches } from "@/lib/auth-client";
+import { createApiDebugHeaders, getMixpanelDebugContext } from "@/lib/mixpanel";
 import { shouldBypassEditorNavigationGuard } from "@/lib/editorNavigation";
 import { useVercelIntegration } from "@/src/hooks/useVercelIntegration";
 import { auth, db, storage } from "@/lib/firebase";
@@ -365,6 +366,11 @@ type ObservabilityFrontendIngestPayload = {
     stack?: string;
     url?: string;
     service?: string;
+    // Debug linkage: lets the Slack alert link straight to this user's
+    // Mixpanel session replay (see lib/observability.ts).
+    distinctId?: string | null;
+    sessionReplayId?: string | null;
+    sessionReplayUrl?: string | null;
     extra?: Record<string, unknown>;
 };
 
@@ -3567,6 +3573,7 @@ export default function AppBuilderEditor({
         if (generationFailureLogKeyRef.current === dedupeKey) return;
         generationFailureLogKeyRef.current = dedupeKey;
 
+        const debug = getMixpanelDebugContext();
         const payload: ObservabilityFrontendIngestPayload = {
             source: "frontend",
             severity: "error",
@@ -3576,6 +3583,9 @@ export default function AppBuilderEditor({
             message: "html_preview_hydration_failed",
             errorName: "HtmlPreviewHydrationFailed",
             service: "app-builder-editor",
+            distinctId: debug.distinctId,
+            sessionReplayId: debug.replayId,
+            sessionReplayUrl: debug.replayUrl,
             extra: {
                 errorCode: activeGeneration.errorCode || null,
                 requestId: generationFailureUi.requestId || null,
@@ -6830,10 +6840,14 @@ export default function AppBuilderEditor({
                 deployPaywallEventAppIdRef.current = appId;
                 void (async () => {
                     const csrf = await ensureSessionAndCsrf().catch(() => null);
+                    // Debug linkage: same correlation id + replay id as the
+                    // deploy call below, so a paywall-check failure alerts
+                    // with the same links (see lib/mixpanel.ts).
+                    const debugHeaders = createApiDebugHeaders();
                     const response = await fetch(`/api/app-builder/${encodeURIComponent(appId)}/deploy-paywall`, {
                         method: "POST",
                         credentials: "include",
-                        headers: { "content-type": "application/json", ...(csrf ? { "x-csrf": csrf } : {}) },
+                        headers: { "content-type": "application/json", ...(csrf ? { "x-csrf": csrf } : {}), ...debugHeaders.headers },
                         cache: "no-store",
                         body: JSON.stringify({}),
                     });
@@ -6961,9 +6975,14 @@ export default function AppBuilderEditor({
 
             const csrf = await ensureSessionAndCsrf().catch(() => null);
             const doDeploy = async () => {
+                // Debug linkage: the x-request-id is the correlation id the
+                // backend adopts (and returns as reqId in error responses),
+                // and x-mixpanel-replay-id lets the Slack alert for a deploy
+                // failure link straight to this user's session replay.
+                const debugHeaders = createApiDebugHeaders();
                 const res = await fetch(`/api/app-builder/${appId}/deploy`, {
                     method: "POST",
-                    headers: csrfHeaders(csrf),
+                    headers: { ...csrfHeaders(csrf), ...debugHeaders.headers },
                     credentials: "include",
                 });
                 const data = await res.json().catch(() => ({} as any));

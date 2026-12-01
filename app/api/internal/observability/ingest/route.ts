@@ -132,6 +132,15 @@ export async function POST(req: NextRequest) {
         const message = cleanString(item?.message, 1000) || "Backend error event";
         const source = cleanString(item?.source, 50)?.toLowerCase() === "fly" ? "fly" : cleanString(item?.source, 50)?.toLowerCase() === "frontend" ? "frontend" : "internal";
 
+        // Debug linkage: the client attaches its Mixpanel distinct_id and
+        // session replay id/url (lib/mixpanel.ts getMixpanelDebugContext) so
+        // the Slack alert can link straight to the user's session replay.
+        // Accepted top-level or inside extra.
+        const itemExtra = (typeof item?.extra === "object" && item.extra ? item.extra : {}) as Record<string, unknown>;
+        const sessionReplayUrl = cleanString(item?.sessionReplayUrl ?? itemExtra.sessionReplayUrl, 1000);
+        const sessionReplayId = cleanString(item?.sessionReplayId ?? itemExtra.sessionReplayId, 200);
+        const distinctId = cleanString(item?.distinctId ?? itemExtra.distinctId, 200);
+
         const result = await captureCriticalEvent({
             source,
             severity,
@@ -150,8 +159,11 @@ export async function POST(req: NextRequest) {
             tags: cleanTags(item?.tags),
             environment: cleanString(item?.environment, 100),
             occurredAt: cleanString(item?.occurredAt, 100),
+            distinctId,
+            sessionReplayId,
+            sessionReplayUrl,
             extra: {
-                ...(typeof item?.extra === "object" && item.extra ? item.extra : {}),
+                ...itemExtra,
                 requestContext,
             },
         });

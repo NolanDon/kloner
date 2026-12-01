@@ -200,3 +200,72 @@ export function getMixpanelSessionReplayUrl(): string | null {
         return null;
     }
 }
+
+// The distinct_id Mixpanel uses for this browser. The app identifies Mixpanel
+// with the Firebase uid (see components/MixpanelClient.tsx), so this is the
+// uid whenever the user is signed in.
+export function getMixpanelDistinctId(): string | null {
+    if (!ensureMixpanelInitialized()) return null;
+    try {
+        const id = (mixpanel as any).get_distinct_id?.();
+        return typeof id === "string" && id.trim() ? id.trim() : null;
+    } catch {
+        return null;
+    }
+}
+
+// The $mp_replay_id of the current session recording, or null when no replay
+// is in progress (recording disabled, sampled out, or not started yet).
+export function getMixpanelReplayId(): string | null {
+    const props = getMixpanelSessionRecordingProperties();
+    const id = (props as Record<string, unknown>)["$mp_replay_id"];
+    return typeof id === "string" && id.trim() ? id.trim() : null;
+}
+
+export type MixpanelDebugContext = {
+    distinctId: string | null;
+    replayId: string | null;
+    replayUrl: string | null;
+};
+
+// Everything a frontend error report needs so the Slack alert can link
+// straight to this user's session replay: the distinct_id, the replay id,
+// and the direct replay URL (the exact URL the Mixpanel SDK returns from
+// get_session_replay_url()). Attach these fields to the observability ingest
+// payload whenever the frontend reports an error.
+export function getMixpanelDebugContext(): MixpanelDebugContext {
+    return {
+        distinctId: getMixpanelDistinctId(),
+        replayId: getMixpanelReplayId(),
+        replayUrl: getMixpanelSessionReplayUrl(),
+    };
+}
+
+function newCorrelationId(): string {
+    try {
+        if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+            return (crypto as Crypto).randomUUID();
+        }
+    } catch {
+        // fall through
+    }
+    return `req_${Date.now().toString(36)}_${Math.random().toString(16).slice(2, 10)}`;
+}
+
+// Headers to attach to API calls so the backend error alert carries the same
+// correlation ID and the same session replay as the frontend.
+//   - x-request-id: a fresh correlation id. The backend route-guard adopts it
+//     as the request id (and returns it as reqId in error responses), so the
+//     frontend error report, the backend alert and the Slack alert all share
+//     one id.
+//   - x-mixpanel-replay-id: the current $mp_replay_id, so a server-side
+//     failure for this request links to the exact session replay.
+// Returns the requestId too, so the caller can include it in its own error
+// report if the call fails.
+export function createApiDebugHeaders(): { headers: Record<string, string>; requestId: string } {
+    const requestId = newCorrelationId();
+    const headers: Record<string, string> = { "x-request-id": requestId };
+    const replayId = getMixpanelReplayId();
+    if (replayId) headers["x-mixpanel-replay-id"] = replayId;
+    return { headers, requestId };
+}

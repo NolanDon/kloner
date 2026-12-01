@@ -369,3 +369,101 @@ test('preview payload-limit errors are delivered to Slack', async () => {
         global.fetch = originalFetch;
     }
 });
+
+test('alert links the session replay, distinct id and deployed commit', async () => {
+    const originalFetch = global.fetch;
+    const originalToken = process.env.NEXT_PUBLIC_MIXPANEL_TOKEN;
+    const originalSha = process.env.VERCEL_GIT_COMMIT_SHA;
+    process.env.SLACK_ERROR_WEBHOOK_URL = 'https://hooks.slack.test/services/a/b/c';
+    process.env.NEXT_PUBLIC_MIXPANEL_TOKEN = 'test-project-token';
+    process.env.VERCEL_GIT_COMMIT_SHA = '87a6e1486b01d8440cf6027871bae6a6b5620fbd';
+    global.fetch = jest.fn(async () => ({ ok: true, status: 200, text: async () => 'ok' })) as any;
+    try {
+        const { captureCriticalEvent } = await import('./observability');
+        await captureCriticalEvent({
+            source: 'vercel',
+            severity: 'error',
+            statusCode: 400,
+            route: '/api/app-builder/draftapp_1/deploy',
+            method: 'POST',
+            action: 'api.post',
+            userId: 'AqGfSbbkONYsCqHqbv9Jf7YtzSL2',
+            requestId: 'req_deploy_400',
+            sessionReplayId: 'replay_019abc',
+            message: 'API responded with status 400 | error=Not authorized',
+        });
+
+        const body = JSON.parse(String((global.fetch as jest.Mock).mock.calls[0][1].body));
+        const bodyText = JSON.stringify(body);
+        // Direct replay link in the exact format the Mixpanel SDK returns.
+        expect(bodyText).toContain('https://mixpanel.com/projects/replay-redirect?');
+        expect(bodyText).toContain('replay_id=replay_019abc');
+        expect(bodyText).toContain('distinct_id=AqGfSbbkONYsCqHqbv9Jf7YtzSL2');
+        expect(bodyText).toContain('token=test-project-token');
+        expect(bodyText).toContain('*Distinct ID:* AqGfSbbkONYsCqHqbv9Jf7YtzSL2');
+        expect(bodyText).toContain('*Req ID:* req_deploy_400');
+        // Deployed commit, linked to the exact code.
+        expect(bodyText).toContain('github.com/NolanDon/kloner/commit/87a6e1486b01d8440cf6027871bae6a6b5620fbd');
+        const replayButton = body.blocks
+            .filter((b: any) => b.type === 'actions')
+            .flatMap((b: any) => b.elements)
+            .find((el: any) => el.text?.text === 'Watch replay');
+        expect(replayButton).toBeDefined();
+        expect(replayButton.url).toContain('mixpanel.com/projects/replay-redirect');
+    } finally {
+        global.fetch = originalFetch;
+        if (originalToken === undefined) delete process.env.NEXT_PUBLIC_MIXPANEL_TOKEN;
+        else process.env.NEXT_PUBLIC_MIXPANEL_TOKEN = originalToken;
+        if (originalSha === undefined) delete process.env.VERCEL_GIT_COMMIT_SHA;
+        else process.env.VERCEL_GIT_COMMIT_SHA = originalSha;
+    }
+});
+
+test('alert without a replay says how to find it instead of faking a link', async () => {
+    const originalFetch = global.fetch;
+    const originalToken = process.env.NEXT_PUBLIC_MIXPANEL_TOKEN;
+    process.env.SLACK_ERROR_WEBHOOK_URL = 'https://hooks.slack.test/services/a/b/c';
+    delete process.env.NEXT_PUBLIC_MIXPANEL_TOKEN;
+    global.fetch = jest.fn(async () => ({ ok: true, status: 200, text: async () => 'ok' })) as any;
+    try {
+        const { captureCriticalEvent } = await import('./observability');
+        await captureCriticalEvent({
+            source: 'vercel',
+            severity: 'error',
+            statusCode: 500,
+            route: '/api/app-builder/draftapp_1/deploy',
+            method: 'POST',
+            action: 'api.post',
+            userId: 'AqGfSbbkONYsCqHqbv9Jf7YtzSL2',
+            requestId: 'req_no_replay',
+            message: 'Internal server error',
+        });
+
+        const body = JSON.parse(String((global.fetch as jest.Mock).mock.calls[0][1].body));
+        const bodyText = JSON.stringify(body);
+        expect(bodyText).not.toContain('replay-redirect');
+        expect(bodyText).toContain('not captured for this session');
+        expect(bodyText).toContain('AqGfSbbkONYsCqHqbv9Jf7YtzSL2');
+        expect(bodyText).not.toContain('Watch replay');
+    } finally {
+        global.fetch = originalFetch;
+        if (originalToken === undefined) delete process.env.NEXT_PUBLIC_MIXPANEL_TOKEN;
+        else process.env.NEXT_PUBLIC_MIXPANEL_TOKEN = originalToken;
+    }
+});
+
+test('buildMixpanelReplayUrl matches the Mixpanel SDK redirect format', async () => {
+    const originalToken = process.env.NEXT_PUBLIC_MIXPANEL_TOKEN;
+    process.env.NEXT_PUBLIC_MIXPANEL_TOKEN = 'test-project-token';
+    try {
+        const { buildMixpanelReplayUrl } = await import('./observability');
+        expect(buildMixpanelReplayUrl('replay_1', 'uid_1')).toBe(
+            'https://mixpanel.com/projects/replay-redirect?replay_id=replay_1&token=test-project-token&distinct_id=uid_1',
+        );
+        expect(buildMixpanelReplayUrl('', 'uid_1')).toBe('');
+        expect(buildMixpanelReplayUrl(undefined, 'uid_1')).toBe('');
+    } finally {
+        if (originalToken === undefined) delete process.env.NEXT_PUBLIC_MIXPANEL_TOKEN;
+        else process.env.NEXT_PUBLIC_MIXPANEL_TOKEN = originalToken;
+    }
+});

@@ -15,6 +15,17 @@ function getReqId(req: NextRequest): string {
     );
 }
 
+// The Mixpanel $mp_replay_id for the user's current session recording, sent
+// by the frontend on API calls (lib/mixpanel.ts createApiDebugHeaders).
+// Lets the Slack alert link to the exact session replay for this request.
+// The uid is the Mixpanel distinct_id (the frontend identifies with the
+// Firebase uid), so the alert can also be found by distinct_id + time when
+// no replay was captured.
+function getSessionReplayId(req: NextRequest): string | undefined {
+    const id = (req.headers.get("x-mixpanel-replay-id") || "").trim();
+    return id || undefined;
+}
+
 function toPublicAuthError(err: any): {
     status: number;
     code: string;
@@ -205,6 +216,7 @@ export async function requireSessionAndMaybeCsrf(
                 action: `api.${req.method.toLowerCase()}`,
                 userId: uid,
                 requestId: getReqId(req),
+                sessionReplayId: getSessionReplayId(req),
                 message: messageParts.join(" | "),
                 url: req.url,
                 service: "next-api",
@@ -246,6 +258,7 @@ export async function requireSessionAndMaybeCsrf(
                     action: isAppScope ? "api.app_scope_error" : `api.${req.method.toLowerCase()}`,
                     userId: uid,
                     requestId: reqId,
+                    sessionReplayId: getSessionReplayId(req),
                     message: isAppScope ? `${mapped.logMessage} (${mapped.code})` : mapped.logMessage,
                     url: req.url,
                     service: "next-api",
@@ -284,6 +297,7 @@ export async function requireSessionAndMaybeCsrf(
             action: `api.${req.method.toLowerCase()}`,
             userId: uid,
             requestId: reqId,
+            sessionReplayId: getSessionReplayId(req),
             method: req.method,
             statusCode: 500,
             url: req.url,
