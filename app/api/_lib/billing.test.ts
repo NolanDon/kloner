@@ -299,6 +299,59 @@ describe("billing tier logic", () => {
         expect(stored.stripeStatus).toBe("past_due");
     });
 
+    it("effectiveTierFromStripeSubscription: incomplete with a future period end maps to free", async () => {
+        const { db } = createFirestoreMock({});
+        installFirebaseAdminMock(db);
+
+        // Stripe isn't needed for effectiveTierFromStripeSubscription, but billing.ts imports it at module load.
+        jest.doMock("@/lib/stripe", () => ({
+            __esModule: true,
+            getStripe: () => ({ subscriptions: { list: async () => ({ data: [] }) } }),
+        }));
+
+        const mod = await import("./billing");
+        const nowSec = Math.floor(Date.now() / 1000);
+        const futurePeriodEnd = nowSec + 30 * 24 * 3600;
+
+        // Regression test (SEC-2026-12-01-02): an incomplete subscription is
+        // a payment that never completed (for example a 3D Secure check that
+        // is still open), so even with a future period end it gets no paid
+        // access. Before the fix, incomplete sat in the payment-failure
+        // grace set and mapped to the paid tier.
+        expect(
+            mod.effectiveTierFromStripeSubscription({
+                mappedTier: "pro",
+                status: "incomplete",
+                currentPeriodEnd: futurePeriodEnd,
+                trialEnd: null,
+                cancelAtPeriodEnd: false,
+                created: nowSec - 3600,
+            }),
+        ).toBe("free");
+        expect(
+            mod.effectiveTierFromStripeSubscription({
+                mappedTier: "pro",
+                status: "incomplete_expired",
+                currentPeriodEnd: futurePeriodEnd,
+                trialEnd: null,
+                cancelAtPeriodEnd: false,
+                created: nowSec - 3600,
+            }),
+        ).toBe("free");
+
+        // The grace window still applies to customers who already paid once.
+        expect(
+            mod.effectiveTierFromStripeSubscription({
+                mappedTier: "pro",
+                status: "past_due",
+                currentPeriodEnd: nowSec - 60,
+                trialEnd: null,
+                cancelAtPeriodEnd: false,
+                created: nowSec - 3600,
+            }),
+        ).toBe("pro");
+    });
+
     it("refreshTierFromStripeForUid: downgrades after payment-failure grace expires", async () => {
         const { db, docs } = createFirestoreMock({
             "kloner_users/uid_grace_expired": {

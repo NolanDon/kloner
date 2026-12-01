@@ -470,7 +470,14 @@ export function effectiveTierFromStripeSubscription(params: {
     if (cancelAtPeriodEnd === true) return "free";
     if (normalized === "active" || normalized === "trialing") return mappedTier;
 
-    const graceStatuses = new Set(["past_due", "unpaid", "incomplete"]);
+    // Payment failed after the customer already paid once: keep paid access
+    // for a short grace window so a retrying card does not cut them off at
+    // once. "incomplete" is NOT a grace state: the first payment never
+    // completed (for example a 3D Secure check that is still open), so there
+    // is no paid access until the payment actually completes.
+    if (normalized === "incomplete" || normalized === "incomplete_expired") return "free";
+
+    const graceStatuses = new Set(["past_due", "unpaid"]);
     if (!graceStatuses.has(normalized)) return "free";
 
     const nowSec = Math.floor(nowMs / 1000);

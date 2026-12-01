@@ -442,9 +442,10 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
             cancel_at_period_end: false,
             // "allow_incomplete" lets Stripe hold the subscription while the
             // card's extra check (3D Secure) is completed, instead of
-            // failing the whole upgrade outright. The subscription stays
-            // past_due / incomplete — no paid access — until the payment
-            // actually completes.
+            // failing the whole upgrade outright. An incomplete subscription
+            // gets no paid access until the payment actually completes (see
+            // effectiveTierFromStripeSubscription); past_due / unpaid keep
+            // paid access during the payment-failure grace window.
             payment_behavior: "allow_incomplete",
             proration_behavior: "none",
             expand: ["latest_invoice.payment_intent"],
@@ -555,8 +556,9 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
             cancel_at_period_end: false,
             // Same as the trial upgrade above: let Stripe hold the
             // subscription while the card's extra check (3D Secure) is
-            // completed, instead of failing outright. No paid access until
-            // the payment actually completes.
+            // completed, instead of failing outright. An incomplete
+            // subscription gets no paid access until the payment actually
+            // completes (see effectiveTierFromStripeSubscription).
             payment_behavior: "allow_incomplete",
             proration_behavior: "none",
             expand: ["latest_invoice.payment_intent"],
