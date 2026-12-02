@@ -8,6 +8,14 @@ import { FieldValue } from 'firebase-admin/firestore';
 import crypto from 'node:crypto';
 import { captureCriticalEvent } from '@/lib/observability';
 
+// Preview startup hydrates the full project from storage on the backend,
+// which can take longer than the default function budget on large projects
+// (multi-page clones over 4MB cannot use the legacy full-file fallback).
+// Pin the ceiling at the Hobby max so the backend call below is the binding
+// timeout, not the platform default. If cold starts still exceed this, the
+// durable fix is async hydrate (return the code first, poll status).
+export const maxDuration = 60;
+
 function backendConfigHint() {
   const origin = process.env.BACKEND_ORIGIN || process.env.BACKEND_URL || process.env.PUBLIC_ORIGIN || '';
   const prefix = process.env.BACKEND_PREFIX || '/api/v1';
@@ -172,7 +180,9 @@ async function handleWebcontainerPost(body: any, uid?: string) {
       body: backendBody,
       userCtx: uid ? { uid } : undefined,
       // Startup can legitimately take longer than the default callBackend timeout.
-      timeoutMs: 45_000,
+      // 55s fits inside the 60s maxDuration above; a cold backend boot can
+      // still exceed it, in which case the durable fix is async hydrate.
+      timeoutMs: 55_000,
       noPrefix: true,
     });
 
