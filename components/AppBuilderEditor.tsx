@@ -8665,6 +8665,21 @@ export default function AppBuilderEditor({
                                             <p className="mt-1 text-sm leading-relaxed text-neutral-700">
                                                 {effectiveDeployBanner?.detail}
                                             </p>
+                                            {effectiveDeployBanner?.kind === "success" && siteIsPublic === false ? (
+                                                <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+                                                    <p className="text-sm leading-relaxed text-amber-900">
+                                                        Visitors see a Vercel sign-in page on this link right now. Turn on Public site so anyone with the link can open it.
+                                                    </p>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => void handleSitePublicToggle()}
+                                                        disabled={sitePublicLoading || sitePublicSaving}
+                                                        className="mt-2 inline-flex items-center justify-center rounded-full bg-[#FF8D21] px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#D96E11] disabled:opacity-60"
+                                                    >
+                                                        {sitePublicSaving ? "Turning on…" : "Turn on Public site"}
+                                                    </button>
+                                                </div>
+                                            ) : null}
                                         </div>
                                     </div>
                                     <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
