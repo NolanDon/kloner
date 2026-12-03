@@ -7,6 +7,30 @@ import type { User } from "firebase/auth";
 // bundle and its iframe do not block first paint on public pages like the
 // homepage. Signed-in behavior is unchanged: the same subscription runs,
 // just after hydration instead of in the first bundle.
+//
+// Stronger gate (Dec 3): lazy is not enough. The lazy import still fires on
+// every page load, inside the Lighthouse window, so the 93 KB auth iframe,
+// the Google API loader, and ~270 KB of unused JS still land on the homepage
+// for visitors who never sign in (Lighthouse Dec 3 01:45: perf 42, iframe.js
+// 93.4 KiB still in the trace). So before importing anything Firebase, check
+// the signed-in marker Firebase itself leaves in localStorage
+// ("firebase:authUser:<apiKey>:[DEFAULT]", browserLocalPersistence). No
+// marker means no session: render the signed-out state and load nothing.
+// A visitor who signs in on /login gets the marker, and the next page load
+// takes the lazy path below, unchanged.
+function hasSignedInSession(): boolean {
+    try {
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (key && key.startsWith("firebase:authUser:")) return true;
+        }
+    } catch {
+        // Storage is blocked (private mode, etc.). Fall through to the lazy
+        // path so a signed-in user still gets their session.
+        return true;
+    }
+    return false;
+}
 
 export type UserTier = "free" | "pro" | "agency" | "enterprise" | null;
 
@@ -28,6 +52,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const bootstrappedOnceRef = useRef(false);
 
     useEffect(() => {
+        if (!hasSignedInSession()) {
+            // Visitor, no session on this browser: stay signed out and never
+            // import the Firebase SDK, its iframe, or the Google API loader.
+            // Sign-in is a plain link to /login, which loads auth itself.
+            setLoading(false);
+            return;
+        }
         let unsub: (() => void) | undefined;
         let cancelled = false;
         void (async () => {

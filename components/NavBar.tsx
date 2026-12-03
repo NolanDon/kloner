@@ -22,9 +22,12 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useAuth } from "@/src/hooks/useAuth";
-import { signOut, type User } from "firebase/auth";
-import { auth } from "@/lib/firebase";
-import { resetAuthClientCaches } from "@/lib/auth-client";
+import type { User } from "firebase/auth";
+// No Firebase imports at module scope here: the nav renders on every public
+// page, and a static import of firebase/auth, @/lib/firebase, or
+// @/lib/auth-client pulls the whole Firebase stack (and its auth iframe)
+// into the homepage first bundle even when AuthProvider loads nothing.
+// Auth is loaded inside the sign-out handler below instead, on click only.
 import KlonerWordmark from "@/components/KlonerWordmark";
 import { useUrlOverlay } from "@/components/UrlOverlayProvider";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -101,6 +104,11 @@ export default function NavBar(): JSX.Element {
         method: "DELETE",
         credentials: "include",
       });
+      // Firebase loads here, on click only. Sign-out is the one place the
+      // nav needs auth, and a visitor who never signs out never pays for it.
+      const { resetAuthClientCaches } = await import("@/lib/auth-client");
+      const { auth } = await import("@/lib/firebase");
+      const { signOut } = await import("firebase/auth");
       resetAuthClientCaches();
       await signOut(auth);
       setUserMenuOpen(false);
