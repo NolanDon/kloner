@@ -43,6 +43,7 @@ export default function NavBar(): JSX.Element {
   const [open, setOpen] = useState(false);
   const [mOpen, setMOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
 
   const { user } = (useAuth() ?? {}) as { user: User | null };
   const { openUrlOverlay } = useUrlOverlay();
@@ -98,22 +99,31 @@ export default function NavBar(): JSX.Element {
       ? "bg-smoke/70 border-white/10 backdrop-blur"
       : "bg-smoke/40 border-white/10 backdrop-blur");
 
-  const onSignOut = async (): Promise<void> => {
+  const onSignOut = async (): Promise<boolean> => {
+    setSignOutError(null);
     try {
+      // Firebase loads here, on click only. Sign-out is the one place the
+      // nav needs auth, and a visitor who never signs out never pays for it.
+      // The imports run first, before the server session is deleted, so a
+      // failed import leaves the user signed in on both sides and a retry
+      // works, instead of deleting the server session and then never
+      // signing out client-side.
+      const { resetAuthClientCaches } = await import("@/lib/auth-client");
+      const { auth } = await import("@/lib/firebase");
+      const { signOut } = await import("firebase/auth");
       await fetch("/api/auth/session", {
         method: "DELETE",
         credentials: "include",
       });
-      // Firebase loads here, on click only. Sign-out is the one place the
-      // nav needs auth, and a visitor who never signs out never pays for it.
-      const { resetAuthClientCaches } = await import("@/lib/auth-client");
-      const { auth } = await import("@/lib/firebase");
-      const { signOut } = await import("firebase/auth");
       resetAuthClientCaches();
       await signOut(auth);
       setUserMenuOpen(false);
+      return true;
     } catch {
-      // ignore
+      // A failed sign-out must be visible: without this the user clicks
+      // Sign out, nothing happens, and they walk away still signed in.
+      setSignOutError("Sign out did not work. Please try again.");
+      return false;
     }
   };
 
@@ -319,6 +329,14 @@ export default function NavBar(): JSX.Element {
                           >
                             Sign out
                           </button>
+                          {signOutError && (
+                            <div
+                              className="px-4 py-2 text-xs text-red-700"
+                              role="alert"
+                            >
+                              {signOutError}
+                            </div>
+                          )}
                         </div>
                       </motion.div>
                     )}
@@ -488,14 +506,19 @@ export default function NavBar(): JSX.Element {
 
                       <button
                         onClick={async () => {
-                          await onSignOut();
-                          setMOpen(false);
+                          const ok = await onSignOut();
+                          if (ok) setMOpen(false);
                         }}
                         className="mt-3 w-full inline-flex items-center justify-center gap-2 rounded-2xl border border-neutral-300 bg-white px-4 py-2.5 text-sm font-semibold text-neutral-900"
                       >
                         <LogOut className="h-4 w-4" />
                         Sign out
                       </button>
+                      {signOutError && (
+                        <div className="mt-2 text-xs text-red-700" role="alert">
+                          {signOutError}
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="text-[12px] text-neutral-500">
