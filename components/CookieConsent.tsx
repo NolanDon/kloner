@@ -180,11 +180,16 @@ export function AnalyticsScripts() {
 
     return (
         <>
-            <Script src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`} strategy="afterInteractive" />
-            <Script src="/ga-init.js" strategy="afterInteractive" />
+            <Script src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`} strategy="lazyOnload" />
+            <Script src="/ga-init.js" strategy="lazyOnload" />
         </>
     );
 }
+
+// Why: gtag loaded right after the homepage turned interactive and fought the
+// hero paint for the main thread (Kloner TBT 3,070ms, LCP 5.8s). lazyOnload
+// moves analytics after the page is fully loaded. It only renders when the
+// user accepted cookies, same as before; only the timing changes.
 
 export function ConsentAwareTracking() {
     const { status } = useCookieConsent();

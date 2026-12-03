@@ -1,10 +1,12 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { onIdTokenChanged, getIdTokenResult, type User } from "firebase/auth";
-import { auth, db } from "@/lib/firebase";
-import { doc, getDoc } from "firebase/firestore";
-import { bootstrapServerSession, resetAuthClientCaches } from "@/lib/auth-client";
+import type { User } from "firebase/auth";
+
+// Firebase Auth is loaded lazily, after the page is interactive, so the auth
+// bundle and its iframe do not block first paint on public pages like the
+// homepage. Signed-in behavior is unchanged: the same subscription runs,
+// just after hydration instead of in the first bundle.
 
 export type UserTier = "free" | "pro" | "agency" | "enterprise" | null;
 
@@ -26,11 +28,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const bootstrappedOnceRef = useRef(false);
 
     useEffect(() => {
-        if (!auth) {
-            setLoading(false);
-            return;
-        }
-        const unsub = onIdTokenChanged(auth, async (authUser) => {
+        let unsub: (() => void) | undefined;
+        let cancelled = false;
+        void (async () => {
+            const { onIdTokenChanged, getIdTokenResult } = await import("firebase/auth");
+            const { auth, db } = await import("@/lib/firebase");
+            const { doc, getDoc } = await import("firebase/firestore");
+            const { bootstrapServerSession, resetAuthClientCaches } = await import("@/lib/auth-client");
+            if (cancelled || !auth) {
+                setLoading(false);
+                return;
+            }
+            unsub = onIdTokenChanged(auth, async (authUser) => {
             try {
                 if (authUser) {
                     // Switching accounts in the same tab should start from a clean
@@ -78,7 +87,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 setLoading(false);
             }
         });
-        return () => unsub();
+        })();
+        return () => {
+            cancelled = true;
+            unsub?.();
+        };
     }, []);
 
     const value = useMemo(() => ({ user, loading, isAdmin, userTier }), [user, loading, isAdmin, userTier]);
