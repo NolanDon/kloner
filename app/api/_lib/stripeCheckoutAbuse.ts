@@ -106,7 +106,7 @@ function paymentMethodId(value: string | Stripe.PaymentMethod | null | undefined
     return typeof value === "string" ? value : clean(value?.id);
 }
 
-async function getPaymentMethod(stripe: Stripe, subscriptionId: string): Promise<Stripe.PaymentMethod> {
+async function getPaymentMethod(stripe: Stripe, subscriptionId: string): Promise<Stripe.PaymentMethod | null> {
     const subscription = await stripe.subscriptions.retrieve(subscriptionId, {
         expand: ["default_payment_method"],
     });
@@ -125,7 +125,10 @@ async function getPaymentMethod(stripe: Stripe, subscriptionId: string): Promise
     }
 
     const methodId = paymentMethodId(methodRef);
-    if (!methodId) throw new Error("Stripe subscription has no retrievable default payment method");
+    // Comped and 100%-off subscriptions legitimately have no card: there is
+    // no card to check against the blocklist, so return null and let the
+    // caller check the non-card signals (email, uid) instead of failing.
+    if (!methodId) return null;
     // Always fetch the authoritative PaymentMethod object from Stripe.
     return stripe.paymentMethods.retrieve(methodId);
 }
@@ -349,9 +352,9 @@ export async function checkStripeCheckoutAbuse(params: {
         const signupEmail = clean(authUser.email || params.signupEmail, 320);
         const matches = findAbuseMatches({
             blocklist,
-            fingerprint: paymentMethod.card?.fingerprint,
-            country: paymentMethod.card?.country,
-            billingName: paymentMethod.billing_details?.name,
+            fingerprint: paymentMethod?.card?.fingerprint,
+            country: paymentMethod?.card?.country,
+            billingName: paymentMethod?.billing_details?.name,
             signupEmail,
             uid,
         });
