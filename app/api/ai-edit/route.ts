@@ -38,6 +38,15 @@ export const maxDuration = 300;
 // callBackend timeout is far too short for a model edit call.
 const BACKEND_TIMEOUT_MS = 120_000;
 
+// Same caps the old route used (SEC-2026-12-04-01, Ethan Dec 4): the old
+// route capped the page HTML at 1,000,000 chars and the user prompt at
+// 10,000 chars. The proxy forwarded the body verbatim, so the only ceiling
+// was Vercel's ~4.5 MB platform body limit and an oversized edit reached
+// Fly and the model. Reject oversized input here, before it is forwarded.
+// Fly still truncates prompts server-side as a backstop.
+const MAX_HTML_CHARS = 1_000_000;
+const MAX_USER_PROMPT_CHARS = 10_000;
+
 type BackendResult = Awaited<ReturnType<typeof callBackend>>;
 
 function jsonNoStatusAlert(body: unknown, init: { status: number; headers?: Record<string, string> }) {
@@ -109,6 +118,23 @@ async function handlePost(req: NextRequest) {
         // Invalid JSON falls through as an empty body; Fly answers with its
         // 400 "renderId and html are required" validation error.
         const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+
+        // SEC-2026-12-04-01: reject oversized input before it is forwarded.
+        // A 413 is a routine client-input outcome, not an alert.
+        const html = body.html;
+        if (typeof html === "string" && html.length > MAX_HTML_CHARS) {
+            return jsonNoStatusAlert(
+                { error: "That page is too large to edit. Try a smaller page." },
+                { status: 413 }
+            );
+        }
+        const prompt = body.userPrompt ?? body.prompt;
+        if (typeof prompt === "string" && prompt.length > MAX_USER_PROMPT_CHARS) {
+            return jsonNoStatusAlert(
+                { error: "That edit request is too long. Keep it under 10,000 characters." },
+                { status: 413 }
+            );
+        }
 
         const r = await callBackend(req, {
             path: "/ai-edit",
