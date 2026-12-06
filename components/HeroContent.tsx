@@ -188,9 +188,6 @@ export default function HeroContent({
             {error ?? "Clone a public website • Preview the result • Customize and launch"}
           </div>
         </form>
-        <p className="hero-tagline mt-8 text-sm text-white/80">
-          Limited free preview · Editing and publishing from $29/mo · <a href="/price" className="underline underline-offset-4">Pricing</a>
-        </p>
         <p className="hero-social-proof mt-3 text-sm text-white/70">
           Join 5,000+ users who clone, edit and publish their sites with Kloner
         </p>
