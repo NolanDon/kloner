@@ -1,5 +1,31 @@
 import path from "path";
 
+const isDevelopment = process.env.NODE_ENV === "development";
+
+// Security headers (SEC-2026-12-05-14): mirror Moqup's set. The CSP is
+// deliberately shaped around how the editor actually works:
+// - frame-src allows any https: origin because the editor preview iframe
+//   loads the user's own deployed site (arbitrary Vercel/custom domains).
+//   Restricting frame-src would break every preview.
+// - connect-src allows wss: because the WebContainer HMR check opens a
+//   websocket to the preview host (also arbitrary). Without it the editor
+//   cannot tell whether the preview dev server is up.
+// - connect-src includes the Fly backend (tracksite-hub.fly.dev) and the
+//   Firebase origins the client talks to directly.
+// - No COEP: strict COEP blocks cross-origin preview iframes (see the
+//   existing comment on the dashboard COOP entry).
+const cspHeader = [
+    "default-src 'self'",
+    `script-src 'self' 'unsafe-inline' ${isDevelopment ? "'unsafe-eval' " : ""}https://accounts.google.com https://www.gstatic.com https://apis.google.com https://www.googletagmanager.com`,
+    "style-src 'self' 'unsafe-inline'",
+    "style-src-elem 'self' 'unsafe-inline' https://accounts.google.com https://www.gstatic.com",
+    "img-src 'self' data: blob: https:",
+    `connect-src 'self' wss: ${isDevelopment ? "ws: " : ""}https://tracksite-hub.fly.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://accounts.google.com https://www.google-analytics.com https://www.google.com https://firestore.googleapis.com https://firebasestorage.googleapis.com https://api-js.mixpanel.com`,
+    "media-src 'self' blob: https://storage.googleapis.com https://firebasestorage.googleapis.com",
+    "frame-src 'self' https:",
+    "font-src 'self' data:",
+].join("; ");
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
     outputFileTracingRoot: path.resolve("."),
@@ -30,6 +56,18 @@ const nextConfig = {
                 headers: [
                     // Allow OAuth popups (e.g. Google sign-in) while keeping COOP enabled.
                     { key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' },
+                ],
+            },
+            {
+                // SEC-2026-12-05-14: the headers Moqup already ships. X-Frame-Options
+                // DENY is safe here: every editor preview iframe loads an external
+                // preview URL or srcDoc content, never another kloner.app page.
+                source: '/(.*)',
+                headers: [
+                    { key: 'Content-Security-Policy', value: cspHeader },
+                    { key: 'X-Frame-Options', value: 'DENY' },
+                    { key: 'X-Content-Type-Options', value: 'nosniff' },
+                    { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
                 ],
             },
         ];

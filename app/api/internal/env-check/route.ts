@@ -35,6 +35,13 @@ function isInternal(req: NextRequest): boolean {
 }
 
 export async function GET(req: NextRequest) {
+    // SEC-2026-12-05-15: gate the whole route behind the internal key, the
+    // same as /api/private/env-check. The public subset still confirmed the
+    // backend origin and that an internal key exists, which is enough for
+    // reconnaissance, so there is no unauthenticated form of this route.
+    if (!isInternal(req)) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
     // No secrets returned; safe to expose in dev.
     const origin = resolvedBackendOrigin();
     const prefix = resolvedBackendPrefix();
