@@ -51,6 +51,10 @@ jest.mock("@/lib/firebase", () => ({
   auth: { currentUser: null },
 }));
 
+jest.mock("@/src/hooks/useAuth", () => ({
+  useAuth: () => ({ user: null }),
+}));
+
 jest.mock("@/components/UrlOverlayProvider", () => ({
   useUrlOverlay: () => ({ openUrlOverlay: mockOpenUrlOverlay }),
 }));

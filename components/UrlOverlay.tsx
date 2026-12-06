@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { auth } from "@/lib/firebase";
+import { useAuth } from "@/src/hooks/useAuth";
 import { ArrowRightSquare } from "lucide-react";
 import { stripProtocol, validateAndNormalizePublicHttpUrl, getPublicHttpUrlRejectionReason } from "@/src/lib/publicHttpUrl";
 
@@ -17,6 +17,11 @@ type UrlOverlayProps = {
 
 export default function UrlOverlay({ open, onClose }: UrlOverlayProps) {
     const router = useRouter();
+    // Signed-in state comes from the AuthProvider, never from a static
+    // Firebase import here: importing @/lib/firebase runs initializeAuth at
+    // module scope, which loads the 93 KB auth iframe on mobile and Safari
+    // for visitors who never sign in (board item 59).
+    const { user } = useAuth();
     const [url, setUrl] = useState("");
     const [error, setError] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
@@ -70,7 +75,6 @@ export default function UrlOverlay({ open, onClose }: UrlOverlayProps) {
         setError(null);
         setSubmitting(true);
 
-        const user = auth.currentUser;
         if (user) {
             router.replace(`/dashboard/view?u=${encodeURIComponent(normalized)}&focusUrl=1`);
             onClose();
