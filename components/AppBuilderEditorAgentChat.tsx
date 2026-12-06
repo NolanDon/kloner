@@ -5778,7 +5778,16 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
         if (queued.status === 403 && ["MISSING_APP_SCOPE", "INVALID_APP_SCOPE"].includes(String(queued.code || "").toUpperCase())) {
             throw new Error("I couldn't reconnect this project session, so I didn't start the requested change. Click Refresh to reconnect the editor, then send it again.");
         }
-        if (!queued.ok || !queued.data) throw new Error(queued.error || "Workspace Autonomy V3 could not start.");
+        if (!queued.ok || !queued.data) {
+            // [F] Keep the backend's error code on the thrown error, but
+            // only when the message is the backend's own text, so the
+            // catch below can show it instead of the generic line.
+            const startError = new Error(queued.error || "Workspace Autonomy V3 could not start.");
+            if (queued.code === "WORKSPACE_AUTONOMY_V3_NO_CHANGES" && queued.error && queued.error !== "Request failed") {
+                (startError as Error & { code?: string }).code = queued.code;
+            }
+            throw startError;
+        }
 
         const statusUrl = queued.data.statusUrl || queued.data.job?.statusUrl;
         if (!statusUrl) throw new Error("Workspace Autonomy V3 did not return a job status URL.");
@@ -5906,13 +5915,18 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                     const previewReloadConfirmed = Boolean(failedResult?.runtimeVerification?.normalBrowserEvidenceFresh);
                     const rawError = String((job as any)?.error?.message || (job as any)?.error || failedDetail || "").trim();
                     const failedSummary = String(failedResult?.summary || failedResult?.error || "").trim();
+                    // [F] A failed job that changed no files still carries
+                    // the backend's plain-words reason in failedSummary (for
+                    // example the named missing target). Show it instead of
+                    // the generic line; the generic line is only the fallback
+                    // when the backend said nothing usable.
                     commitV3TerminalMessage({
                         id: `v3_failed_${job.jobId || Date.now()}`,
                         content: runtimeVerificationFailed
                             ? failedSummary || 'I saved the changes and reloaded the preview, but the browser check could not confirm the page is rendering correctly. I captured the latest browser details for another repair attempt.'
                             : failedFiles.length > 0
                             ? `I saved your changes${previewReloadConfirmed ? ' and reloaded the preview' : runtimeVerificationPreviewRefreshes > 0 ? ' and requested a preview reload' : ''}, but the update did not pass verification. ${failedSummary || 'Check the preview before keeping the change; you can undo it below.'}`
-                            : "I couldn’t finish this update, and no changes were saved. Please try again.",
+                            : failedSummary || "I couldn’t finish this update, and no changes were saved. Please try again.",
                         workspaceRestore: failedResult?.restorePointId ? { pointId: failedResult.restorePointId } : undefined,
                         debugDetails: rawError || undefined,
                     });
@@ -5953,6 +5967,11 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                     workspaceRestore: result.restorePointId ? { pointId: result.restorePointId } : undefined,
                     debugDetails: `Files: ${changedFiles.join(", ")}\nRestore point: ${result.restorePointId || "none"}`,
                 });
+                // [F] The restore point was created before the edit applied,
+                // but the timeline panel only shows the list fetched at
+                // mount: refresh it so the new checkpoint appears without
+                // a reload.
+                void fetchRestorePoints().catch(() => null);
                     return;
                 }
 
@@ -6322,7 +6341,12 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                 const activeV3Job = v3ActiveJobRef.current;
                 const friendlyError = errorMessage.startsWith("I couldn't reconnect this project session")
                     ? errorMessage
-                    : activeV3Job?.statusUrl
+                    : error?.code === "WORKSPACE_AUTONOMY_V3_NO_CHANGES"
+                        // [F] The backend already said in plain words why
+                        // nothing changed (for example the named missing
+                        // target). Show that instead of the generic line.
+                        ? errorMessage
+                        : activeV3Job?.statusUrl
                         ? "I couldn’t confirm whether your update finished. Check the preview before sending the request again. If it hasn’t changed, refresh the editor and try once more."
                         : "I couldn’t start that update. Please check your connection and try again.";
                 if (activeV3Job?.statusUrl) {

@@ -1217,7 +1217,10 @@ async function postJson<T>(path: string, body: unknown, headers: HeadersInit): P
             ok: response.ok,
             status: response.status,
             data: data as T | null,
-            error: response.ok ? null : (typeof (data as any)?.error === "string" ? (data as any).error : "Request failed"),
+            // [F] The backend's 422 payloads carry the plain-words message
+            // in `message`, not `error`: without this fallback the caller
+            // only ever saw "Request failed" and the real reason was lost.
+            error: response.ok ? null : (typeof (data as any)?.error === "string" ? (data as any).error : typeof (data as any)?.message === "string" ? (data as any).message : "Request failed"),
             retryAfter,
             code,
             requestId: typeof (data as any)?.reqId === "string" ? (data as any).reqId : typeof (data as any)?.requestId === "string" ? (data as any).requestId : null,
