@@ -5936,9 +5936,16 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                     ? `I’ve finished your update: “${params.query}”. Take a look and let me know what you think.`
                     : summary;
                 if (hasChanges && runtimeVerificationPreviewRefreshes === 0) await refreshV3Preview(`job:${job.jobId || requestId}`).catch(() => {});
+                // A no-change completion can still carry the answer: the
+                // backend returns the model's reply as result.summary for
+                // informational requests. Show it instead of the generic
+                // deflection; keep the deflection only when there is no
+                // substantive summary to show (the backend's "No changes
+                // were made." means the model produced no answer text).
+                const noChangeSummary = summary && summary !== "No changes were made." ? summary : "";
                 const completionText = hasChanges
                     ? `${friendlySummary}\n\nThe project checks passed and I refreshed the preview. Those checks do not confirm the page’s appearance, so please verify that the white screen is gone. You can undo this change below.`
-                    : "I finished reviewing your request, but no files changed. The requested result may already be in place—please check the preview. If it isn’t, tell me what should look different and I’ll try a more specific update.";
+                    : noChangeSummary || "I finished reviewing your request, but no files changed. The requested result may already be in place—please check the preview. If it isn’t, tell me what should look different and I’ll try a more specific update.";
 
                 commitV3TerminalMessage({
                     id: `v3_completed_${job.jobId || Date.now()}`,
