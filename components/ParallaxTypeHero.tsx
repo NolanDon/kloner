@@ -5,7 +5,7 @@ import React, { useState } from 'react';
 import Image from 'next/image';
 import { Send } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { auth } from '@/lib/firebase';
+import { useAuth } from '@/src/hooks/useAuth';
 import { getPublicHttpUrlRejectionReason, stripProtocol, validateAndNormalizePublicHttpUrl } from '@/src/lib/publicHttpUrl';
 
 type Props = {
@@ -22,6 +22,11 @@ export default function ParallaxTypeHero({
     showUrlInput = false,
 }: Props) {
     const router = useRouter();
+    // Signed-in state comes from the AuthProvider, never from a static
+    // Firebase import here: importing @/lib/firebase runs initializeAuth at
+    // module scope, which loads the 93 KB auth iframe on mobile and Safari
+    // for visitors who never sign in (board item 59).
+    const { user } = useAuth();
     const [url, setUrl] = useState('');
     const [error, setError] = useState<string | null>(null);
 
@@ -77,7 +82,7 @@ export default function ParallaxTypeHero({
                                             return;
                                         }
                                         setError(null);
-                                        if (auth.currentUser) {
+                                        if (user) {
                                             router.replace(`/dashboard/view?u=${encodeURIComponent(normalized)}&focusUrl=1`);
                                         } else {
                                             try { localStorage.setItem('kloner.pendingUrl', normalized); } catch { /* ignore */ }

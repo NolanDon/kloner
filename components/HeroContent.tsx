@@ -3,7 +3,7 @@
 import { motion } from "framer-motion";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { auth } from "@/lib/firebase";
+import { useAuth } from "@/src/hooks/useAuth";
 import { ArrowRightSquare } from "lucide-react";
 import { getPublicHttpUrlRejectionReason, stripProtocol, validateAndNormalizePublicHttpUrl } from "@/src/lib/publicHttpUrl";
 
@@ -21,6 +21,11 @@ export default function HeroContent({
   subheadInHeading?: boolean;
 }) {
   const router = useRouter();
+  // Signed-in state comes from the AuthProvider, never from a static
+  // Firebase import here: importing @/lib/firebase runs initializeAuth at
+  // module scope, which loads the 93 KB auth iframe on mobile and Safari
+  // for visitors who never sign in (board item 59).
+  const { user } = useAuth();
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -29,7 +34,6 @@ export default function HeroContent({
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const user = auth.currentUser;
 
     const stripped = stripProtocol(url);
     const normalized = validateAndNormalizePublicHttpUrl(stripped);
