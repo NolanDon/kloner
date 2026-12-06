@@ -6010,7 +6010,12 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                 content: "This is taking longer than expected. I’m still working on your update and will show the result here. Please keep this editor open.",
             });
         }
-    }, [appId, bootstrapAppScope, commitV3TerminalMessage, dispatchAiAgentEvent, refreshV3Preview, user?.uid, withCsrfHeaders]);
+    // [F] fetchRestorePoints must be a dep: it early-returns while
+    // scope warmup is incomplete, so its identity changes once warmup
+    // completes. Without it here the runner keeps the pre-warmup
+    // instance forever and the post-edit timeline refresh silently
+    // no-ops.
+    }, [appId, bootstrapAppScope, commitV3TerminalMessage, dispatchAiAgentEvent, fetchRestorePoints, refreshV3Preview, user?.uid, withCsrfHeaders]);
 
     const uploadChatImages = async (images: File[]) => {
         if (uploadingImage || isLoading || chatDisabled) return;
