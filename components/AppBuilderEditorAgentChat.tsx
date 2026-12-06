@@ -5944,7 +5944,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                 // were made." means the model produced no answer text).
                 const noChangeSummary = summary && summary !== "No changes were made." ? summary : "";
                 const completionText = hasChanges
-                    ? `${friendlySummary}\n\nThe project checks passed and I refreshed the preview. Those checks do not confirm the page’s appearance, so please verify that the white screen is gone. You can undo this change below.`
+                    ? `${friendlySummary}\n\nThe project checks passed and I refreshed the preview. Those checks do not confirm the page’s appearance, so please take a look at the preview. You can undo this change below.`
                     : noChangeSummary || "I finished reviewing your request, but no files changed. The requested result may already be in place—please check the preview. If it isn’t, tell me what should look different and I’ll try a more specific update.";
 
                 commitV3TerminalMessage({
