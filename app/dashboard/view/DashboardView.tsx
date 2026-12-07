@@ -122,6 +122,8 @@ import {
     submitDashboardUrlDraft,
     isArchiveSizeLimitPaywallResponse,
     reportAsyncScanCompleted,
+    rememberAsyncScanRequestId,
+    peekAsyncScanRequestId,
 } from "./draftFlow";
 import { requestEditorNavigation, type EditorNavigationResult } from "./editorNavigation";
 import UrlProcessingPopup from "@/components/UrlProcessingPopup";
@@ -8852,6 +8854,12 @@ export default function PreviewPage(): JSX.Element {
                             generateRes.status === 202
                                 ? (generateRes.headers.get("x-request-id") || "").trim() || null
                                 : null;
+                        if (acceptedScanRequestId) {
+                            // Also remember it durably: if this flow is left
+                            // before the poll below reports, a later mount can
+                            // still report the completion (card 200).
+                            rememberAsyncScanRequestId(normalized, acceptedScanRequestId);
+                        }
 
                         if (!generateRes.ok && generateRes.status !== 202) {
                             const errorMessage =
@@ -8880,6 +8888,15 @@ export default function PreviewPage(): JSX.Element {
 
             if (acceptedScanRequestId) {
                 reportAsyncScanCompleted(acceptedScanRequestId, normalized, csrf);
+            } else {
+                // The scan finished before this flow started (reused archive,
+                // resumed queued scan), so no 202 was seen here. A requestId
+                // remembered from the original async POST still earns its
+                // Completed report now that the archive is ready (card 200).
+                // The endpoint re-verifies ready server-side and dedupes, so
+                // reporting here and again from the ready effect is harmless.
+                const pendingRequestId = peekAsyncScanRequestId(normalized);
+                if (pendingRequestId) reportAsyncScanCompleted(pendingRequestId, normalized, csrf);
             }
 
             if (!archiveReady) {
@@ -9445,7 +9462,13 @@ export default function PreviewPage(): JSX.Element {
                             // Remember the requestId so the ready effect below
                             // can report completion once (card 200).
                             const acceptedRequestId = (res.headers.get("x-request-id") || "").trim();
-                            if (acceptedRequestId) asyncAcceptedScanRequestIdsRef.current.add(acceptedRequestId);
+                            if (acceptedRequestId) {
+                                asyncAcceptedScanRequestIdsRef.current.add(acceptedRequestId);
+                                // Also remember it durably: a reload or a
+                                // navigation before the ready effect runs
+                                // must not lose the report (card 200).
+                                rememberAsyncScanRequestId(target, acceptedRequestId);
+                            }
                         }
                         if (res.ok) {
                             const backendRequestId = typeof payload?.requestId === "string" && payload.requestId.trim()
@@ -10073,7 +10096,12 @@ export default function PreviewPage(): JSX.Element {
         if (!targetUrl || captureStatus !== "ready") return;
         const requestId = String((docData as any)?.requestId || "").trim();
         if (!requestId) return;
-        if (!asyncAcceptedScanRequestIdsRef.current.has(requestId)) return;
+        // In-memory only covers a 202 seen by this mount. A requestId
+        // remembered durably covers a reload, a navigation, or a scan that
+        // was accepted before this mount started (card 200).
+        const wasAcceptedHere = asyncAcceptedScanRequestIdsRef.current.has(requestId);
+        const wasAcceptedBefore = peekAsyncScanRequestId(targetUrl) === requestId;
+        if (!wasAcceptedHere && !wasAcceptedBefore) return;
         if (asyncScanCompletedReportedRef.current.has(requestId)) return;
         asyncScanCompletedReportedRef.current.add(requestId);
         asyncAcceptedScanRequestIdsRef.current.delete(requestId);

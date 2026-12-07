@@ -72,6 +72,110 @@ export function reportAsyncScanCompleted(requestId: string, url: string, csrf: s
     });
 }
 
+/**
+ * Durable memory for async-accepted scans still waiting for their Completed
+ * report (card 200 follow-up). The Dec 6 fix reported from in-memory state
+ * only, so a navigation, a reload, or a scan that finished before this flow
+ * started (reused archive, resumed queued scan) lost the report, and the
+ * Dec 6 23:48 live replay proved it: the scan finished, the editor opened,
+ * no alert. A 202-accepted requestId is now also remembered in localStorage
+ * until a later dashboard mount observes the scan ready and reports it. The
+ * endpoint re-verifies ready server-side and dedupes by requestId, so a
+ * duplicate or early call is harmless, and entries older than a day are
+ * pruned as stale.
+ */
+export const ASYNC_SCAN_COMPLETED_PENDING_STORAGE_KEY = "klonerAsyncScanCompletedPendingV1";
+
+const ASYNC_SCAN_COMPLETED_PENDING_TTL_MS = 24 * 60 * 60 * 1000;
+
+export type AsyncScanCompletedPendingMap = Record<string, { requestId: string; at: number }>;
+
+function normalizeAsyncScanPendingKey(url: string): string {
+    const trimmed = String(url || "").trim();
+    if (!trimmed) return "";
+    try {
+        return normUrl(trimmed);
+    } catch {
+        return trimmed;
+    }
+}
+
+export function pruneAsyncScanCompletedPendingMap(
+    map: AsyncScanCompletedPendingMap | null | undefined,
+    now: number = Date.now(),
+): AsyncScanCompletedPendingMap {
+    const next: AsyncScanCompletedPendingMap = {};
+    for (const [key, entry] of Object.entries(map || {})) {
+        if (!entry || typeof entry.requestId !== "string" || !entry.requestId.trim()) continue;
+        if (typeof entry.at !== "number" || Number.isNaN(entry.at) || now - entry.at > ASYNC_SCAN_COMPLETED_PENDING_TTL_MS) continue;
+        next[key] = entry;
+    }
+    return next;
+}
+
+export function rememberAsyncScanRequestIdInMap(
+    map: AsyncScanCompletedPendingMap | null | undefined,
+    url: string,
+    requestId: string,
+    now: number = Date.now(),
+): AsyncScanCompletedPendingMap {
+    const key = normalizeAsyncScanPendingKey(url);
+    const trimmedRequestId = String(requestId || "").trim();
+    if (!key || !trimmedRequestId) return pruneAsyncScanCompletedPendingMap(map, now);
+    const next = pruneAsyncScanCompletedPendingMap(map, now);
+    next[key] = { requestId: trimmedRequestId, at: now };
+    return next;
+}
+
+export function peekAsyncScanRequestIdInMap(
+    map: AsyncScanCompletedPendingMap | null | undefined,
+    url: string,
+    now: number = Date.now(),
+): string | null {
+    const key = normalizeAsyncScanPendingKey(url);
+    if (!key) return null;
+    const entry = pruneAsyncScanCompletedPendingMap(map, now)[key];
+    return entry ? entry.requestId : null;
+}
+
+function readAsyncScanCompletedPendingMap(): AsyncScanCompletedPendingMap {
+    if (typeof window === "undefined") return {};
+    try {
+        const raw = window.localStorage.getItem(ASYNC_SCAN_COMPLETED_PENDING_STORAGE_KEY);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object") return {};
+        return pruneAsyncScanCompletedPendingMap(parsed as AsyncScanCompletedPendingMap);
+    } catch {
+        return {};
+    }
+}
+
+function writeAsyncScanCompletedPendingMap(map: AsyncScanCompletedPendingMap): void {
+    if (typeof window === "undefined") return;
+    try {
+        const pruned = pruneAsyncScanCompletedPendingMap(map);
+        const storageKey = ASYNC_SCAN_COMPLETED_PENDING_STORAGE_KEY;
+        if (!Object.keys(pruned).length) {
+            window.localStorage.removeItem(storageKey);
+            return;
+        }
+        window.localStorage.setItem(storageKey, JSON.stringify(pruned));
+    } catch {
+        // Observability must never break the dashboard.
+    }
+}
+
+/** Remember a 202-accepted scan requestId so a later mount can still report its completion. */
+export function rememberAsyncScanRequestId(url: string, requestId: string): void {
+    writeAsyncScanCompletedPendingMap(rememberAsyncScanRequestIdInMap(readAsyncScanCompletedPendingMap(), url, requestId));
+}
+
+/** The remembered requestId for a URL, if one is still waiting for its Completed report. */
+export function peekAsyncScanRequestId(url: string): string | null {
+    return peekAsyncScanRequestIdInMap(readAsyncScanCompletedPendingMap(), url);
+}
+
 /** Matches the archive-size paywall across fetch and Axios-shaped callers. */
 export function isArchiveSizeLimitPaywallResponse(responseOrError: unknown, body?: unknown): boolean {
     const source = responseOrError && typeof responseOrError === "object"

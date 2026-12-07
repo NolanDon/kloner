@@ -14,6 +14,9 @@ import {
     shouldDisableDraftDeleteButton,
     isArchiveSizeLimitPaywallResponse,
     submitDashboardUrlDraft,
+    rememberAsyncScanRequestIdInMap,
+    peekAsyncScanRequestIdInMap,
+    pruneAsyncScanCompletedPendingMap,
 } from "./draftFlow";
 
 describe("dashboard draft flow", () => {
@@ -569,5 +572,39 @@ describe("dashboard draft flow", () => {
             paywallRequired: true,
             code: "ARCHIVE_SIZE_LIMIT_REACHED",
         })).toBe(false);
+    });
+});
+
+describe("async scan completed pending store (card 200)", () => {
+    const now = 1_700_000_000_000;
+    const url = "https://leaderbicycles.com/";
+    const otherUrl = "https://example.com/";
+
+    it("remembers a requestId and peeks it back for the same URL", () => {
+        const map = rememberAsyncScanRequestIdInMap({}, url, "req-1", now);
+        expect(peekAsyncScanRequestIdInMap(map, url, now)).toBe("req-1");
+        expect(peekAsyncScanRequestIdInMap(map, otherUrl, now)).toBeNull();
+    });
+
+    it("ignores empty URLs and requestIds", () => {
+        expect(rememberAsyncScanRequestIdInMap({}, "", "req-1", now)).toEqual({});
+        expect(rememberAsyncScanRequestIdInMap({}, url, "   ", now)).toEqual({});
+        expect(peekAsyncScanRequestIdInMap({}, url, now)).toBeNull();
+    });
+
+    it("replaces the stored requestId when the same URL is scanned again", () => {
+        const first = rememberAsyncScanRequestIdInMap({}, url, "req-1", now);
+        const second = rememberAsyncScanRequestIdInMap(first, url, "req-2", now + 1000);
+        expect(peekAsyncScanRequestIdInMap(second, url, now + 1000)).toBe("req-2");
+    });
+
+    it("prunes entries older than a day and keeps fresh ones", () => {
+        const dayMs = 24 * 60 * 60 * 1000;
+        const map = rememberAsyncScanRequestIdInMap({}, url, "req-1", now);
+        const withOld = rememberAsyncScanRequestIdInMap(map, otherUrl, "req-2", now - dayMs - 1000);
+        const pruned = pruneAsyncScanCompletedPendingMap(withOld, now);
+        expect(peekAsyncScanRequestIdInMap(pruned, url, now)).toBe("req-1");
+        expect(peekAsyncScanRequestIdInMap(pruned, otherUrl, now)).toBeNull();
+        expect(peekAsyncScanRequestIdInMap(map, url, now + dayMs + 1000)).toBeNull();
     });
 });
