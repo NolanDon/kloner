@@ -4274,7 +4274,10 @@ export default function NavBar() {
                 appId,
                 code,
                 action: 'preview_machine_create_timeout',
-                severity: 'critical',
+                // Card 204: a create timeout is not a confirmed failure, and
+                // a fresh-machine restart is already in flight below. Warn,
+                // do not raise Critical for it.
+                severity: 'warning',
                 statusCode: 500,
                 status: 'machine_create_timeout',
                 reason: 'fly_machine_create_timeout',
@@ -6166,6 +6169,20 @@ export default function NavBar() {
               // Only declare the preview "ready" when the backend contract says `ready === true`.
               iframeLoadedSuccessfullyRef.current = true;
               appLoadedSuccessfullyRef.current = true;
+              // Card 204: the iframe rendering is proof the preview is alive.
+              // Clear any error banner left over from a transient start
+              // failure (for example a Fly machine-create timeout that
+              // recovered on retry) the moment the preview renders. A
+              // confirmed hard failure stays: the latest backend signal is
+              // still terminal for it, and the white-screen probe below still
+              // runs. Reset the issue-emit signature so the next effect run
+              // re-emits the cleared state to the editor.
+              if (!classifyBackendSignal(lastBackendStatusRef.current || null).hardFailure) {
+                setError(null);
+                setRuntimePreviewFailure(null);
+                lastWhiteScreenReportKeyRef.current = '';
+                lastPreviewIssueEmitSignatureRef.current = '';
+              }
               if (isApplyRefreshing && (backendReadyRef.current || hmrWsStatus === 'ok' || previewPresentation.shouldShowLivePreview)) {
                 setIsApplyRefreshing(false);
               }

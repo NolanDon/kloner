@@ -6,10 +6,16 @@ const HARD_FAILURE_TIMEOUT_REASONS = new Set([
   'machine_disk_io_error',
   'machine_retries_exhausted',
   'machine_create_failed',
-  'machine_create_timeout',
-  'fly_machine_create_timeout',
   'compile_error',
 ]);
+
+// Card 204: 'machine_create_timeout' and 'fly_machine_create_timeout' are
+// deliberately NOT hard failures. A machine-create timeout means Fly's API
+// was too slow to answer, not that the preview is broken: the backend
+// retries the create with backoff and the runner restarts on a fresh
+// machine, so a timeout alone must never terminalize the preview or raise
+// a Critical banner. Only a confirmed failure (machine_create_failed, disk
+// IO, retries exhausted, compile error) counts as hard.
 
 const RECOVERABLE_STATES = new Set([
   'pending',

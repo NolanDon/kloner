@@ -130,6 +130,44 @@ describe('previewAlertPolicy', () => {
     expect(signal.jobId).toBe('job-1');
   });
 
+  test('a machine-create timeout is transient, not a hard failure (card 204)', () => {
+    for (const timeoutReason of ['machine_create_timeout', 'fly_machine_create_timeout']) {
+      const signal = classifyBackendSignal({
+        status: 'error',
+        uiStage: 'creating_server',
+        debug: { timeoutReason, requestId: 'req-1' },
+      });
+      expect(signal.hardFailure).toBe(false);
+      expect(signal.recoverable).toBe(true);
+    }
+  });
+
+  test('a create timeout keeps the preview polling instead of terminal (card 204)', () => {
+    const state = classifyPreviewPresentationState({
+      status: 'error',
+      uiStage: 'creating_server',
+      debug: { timeoutReason: 'fly_machine_create_timeout' },
+      ready: false,
+    }, {
+      previewUrl: '/api/webcontainer/app-1/proxy/',
+      iframeLoaded: false,
+      hmrWsStatus: 'unknown',
+    });
+    expect(state.terminal).toBe(false);
+    expect(state.shouldShowTerminalError).toBe(false);
+    expect(state.shouldKeepPolling).toBe(true);
+  });
+
+  test('a confirmed machine-create failure is still a hard failure', () => {
+    const signal = classifyBackendSignal({
+      status: 'error',
+      uiStage: 'creating_server',
+      debug: { timeoutReason: 'machine_create_failed' },
+    });
+    expect(signal.hardFailure).toBe(true);
+    expect(signal.recoverable).toBe(false);
+  });
+
   test('builds stable dedupe key', () => {
     expect(buildPreviewAlertKey({ userId: 'u1', appId: 'a1', code: 'c1', reason: 'preview_slow_start_warn' }))
       .toBe('u1:a1:c1:preview_slow_start_warn');
