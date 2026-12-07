@@ -5,6 +5,7 @@ import { verifySession } from "../../_lib/auth";
 import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { getAuthoritativeUserTier } from "../../_lib/userTier";
 import { captureAuditEvent, captureCriticalEvent } from "@/lib/observability";
+import { captureUrlScanSuccess } from "./scanAlerts";
 import type { UserTier } from "@/src/lib/credits";
 import { getPublicHttpUrlRejectionReason, validateAndNormalizePublicHttpUrl } from "@/src/lib/publicHttpUrl";
 import {
@@ -84,43 +85,6 @@ async function captureUrlScanStart(params: { uid?: string; targetUrl: string; re
         url: params.targetUrl,
         tags: ["url-scan", "generate"],
         extra: { result: "started" },
-    });
-}
-
-async function captureUrlScanSuccess(params: {
-    uid?: string;
-    targetUrl: string;
-    requestId?: string;
-    statusCode: number;
-    totalPlanned: number | null;
-    backendCode?: string | null;
-    backendSource?: string | null;
-}) {
-    const host = (() => {
-        try { return new URL(params.targetUrl).hostname; } catch { return "this website"; }
-    })();
-    if (typeof captureAuditEvent !== "function") return;
-    void captureAuditEvent({
-        source: "internal",
-        severity: "info",
-        slackColor: "#2EAD70",
-        statusCode: params.statusCode,
-        route: "/api/private/generate",
-        method: "POST",
-        action: "url_scan_succeeded",
-        userId: params.uid,
-        requestId: params.requestId,
-        service: "url-generate-proxy",
-        message: `A user scanned ${host} successfully.`,
-        url: params.targetUrl,
-        tags: ["url-scan", "generate"],
-        extra: {
-            result: "succeeded",
-            totalPlanned: params.totalPlanned,
-            backendStatus: params.statusCode,
-            backendCode: params.backendCode || null,
-            backendSource: params.backendSource || null,
-        },
     });
 }
 

@@ -47,6 +47,31 @@ export type DashboardUrlProcessingSession = {
     phaseStartedAt: number;
 };
 
+/**
+ * Reports the scan "Completed" alert for a scan that was accepted async
+ * (POST /api/private/generate answered 202) and has now finished. The sync
+ * path already emits the alert server-side, so this is only for the async
+ * path. Fire-and-forget: the endpoint re-verifies the scan is ready
+ * server-side and dedupes by requestId, so a duplicate call is harmless,
+ * and a failure here must never break the dashboard.
+ */
+export function reportAsyncScanCompleted(requestId: string, url: string, csrf: string | null): void {
+    const trimmedRequestId = String(requestId || "").trim();
+    const trimmedUrl = String(url || "").trim();
+    if (!trimmedRequestId || !trimmedUrl) return;
+    void fetch("/api/private/generate/completed", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            ...(csrf ? { "x-csrf": csrf } : {}),
+        },
+        credentials: "include",
+        body: JSON.stringify({ requestId: trimmedRequestId, url: trimmedUrl }),
+    }).catch(() => {
+        // Observability must never break the dashboard.
+    });
+}
+
 /** Matches the archive-size paywall across fetch and Axios-shaped callers. */
 export function isArchiveSizeLimitPaywallResponse(responseOrError: unknown, body?: unknown): boolean {
     const source = responseOrError && typeof responseOrError === "object"

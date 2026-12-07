@@ -121,6 +121,7 @@ import {
     type DashboardUrlProcessingSession,
     submitDashboardUrlDraft,
     isArchiveSizeLimitPaywallResponse,
+    reportAsyncScanCompleted,
 } from "./draftFlow";
 import { requestEditorNavigation, type EditorNavigationResult } from "./editorNavigation";
 import UrlProcessingPopup from "@/components/UrlProcessingPopup";
@@ -8822,6 +8823,9 @@ export default function PreviewPage(): JSX.Element {
                 throw new Error("Your sign-in session is still loading. Please wait a moment and try the scan again.");
             }
             let archiveReady = await readArchiveSnapshot();
+            // Set when the scan POST is accepted async (202); reported below
+            // once the archive poll confirms the scan finished (card 200).
+            let acceptedScanRequestId: string | null = null;
 
             if (!isReusableArchiveSnapshot(archiveReady)) {
                 const scanStartedAt = Date.now();
@@ -8840,6 +8844,14 @@ export default function PreviewPage(): JSX.Element {
                             body: JSON.stringify({ url: normalized }),
                         });
                         const generatePayload: any = await generateRes.json().catch(() => ({}));
+                        // A 202 means the scan is still running server-side, so the
+                        // server-side Completed alert never fires for it. Remember
+                        // the requestId so we can report completion below, once the
+                        // archive poll confirms the scan finished (card 200).
+                        acceptedScanRequestId =
+                            generateRes.status === 202
+                                ? (generateRes.headers.get("x-request-id") || "").trim() || null
+                                : null;
 
                         if (!generateRes.ok && generateRes.status !== 202) {
                             const errorMessage =
@@ -8864,6 +8876,10 @@ export default function PreviewPage(): JSX.Element {
                 }
 
                 archiveReady = await pollForArchiveReadiness(scanStartedAt);
+            }
+
+            if (acceptedScanRequestId) {
+                reportAsyncScanCompleted(acceptedScanRequestId, normalized, csrf);
             }
 
             if (!archiveReady) {
@@ -8989,6 +9005,11 @@ export default function PreviewPage(): JSX.Element {
     const [captureIssueDetails, setCaptureIssueDetails] = useState<string>("");
     const [activeUrlScanJob, setActiveUrlScanJob] = useState<ScanProgressUiState | null>(null);
     const activeUrlScanJobRef = useRef<ScanProgressUiState | null>(null);
+    // Scans accepted async (202 from /api/private/generate) never get the
+    // server-side Completed alert, so the dashboard reports them once the
+    // Firestore URL document confirms the scan finished (card 200).
+    const asyncAcceptedScanRequestIdsRef = useRef<Set<string>>(new Set());
+    const asyncScanCompletedReportedRef = useRef<Set<string>>(new Set());
     const activeUrlScanJobIdentityKey = useMemo(() => {
         if (!activeUrlScanJob) return "";
         return [
@@ -9417,6 +9438,14 @@ export default function PreviewPage(): JSX.Element {
                             setShowCreditsPaywall("archive_size");
                             setActiveUrlScanJob(null);
                             return;
+                        }
+                        if (res.status === 202) {
+                            // The scan is still running server-side, so the
+                            // server-side Completed alert never fires for it.
+                            // Remember the requestId so the ready effect below
+                            // can report completion once (card 200).
+                            const acceptedRequestId = (res.headers.get("x-request-id") || "").trim();
+                            if (acceptedRequestId) asyncAcceptedScanRequestIdsRef.current.add(acceptedRequestId);
                         }
                         if (res.ok) {
                             const backendRequestId = typeof payload?.requestId === "string" && payload.requestId.trim()
@@ -10034,6 +10063,29 @@ export default function PreviewPage(): JSX.Element {
             captureLockStartedAtRef.current = 0;
         }
     }, [captureLockUrl, targetUrl, captureStatus, err]);
+
+    // An async (202-accepted) scan never passes through the proxy's success
+    // path, so its Completed alert never fires. Report it once, here, when
+    // the Firestore URL document confirms the scan finished (card 200).
+    // Sync scans are unaffected: their requestId never enters the accepted
+    // set, and the endpoint dedupes by requestId server-side as well.
+    useEffect(() => {
+        if (!targetUrl || captureStatus !== "ready") return;
+        const requestId = String((docData as any)?.requestId || "").trim();
+        if (!requestId) return;
+        if (!asyncAcceptedScanRequestIdsRef.current.has(requestId)) return;
+        if (asyncScanCompletedReportedRef.current.has(requestId)) return;
+        asyncScanCompletedReportedRef.current.add(requestId);
+        asyncAcceptedScanRequestIdsRef.current.delete(requestId);
+        void (async () => {
+            try {
+                const csrf = await ensureSessionAndCsrf().catch(() => null);
+                reportAsyncScanCompleted(requestId, targetUrl, csrf);
+            } catch {
+                // Observability must never break the dashboard.
+            }
+        })();
+    }, [captureStatus, docData, targetUrl, ensureSessionAndCsrf]);
 
     useEffect(() => {
         if (!targetUrl) return;
