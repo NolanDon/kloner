@@ -6,6 +6,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   const staticRoutes: MetadataRoute.Sitemap = [
     { url: `${site}/`, priority: 1.0 },
+    { url: `${site}/about`, priority: 0.8 },
     { url: `${site}/price`, priority: 0.8 },
     { url: `${site}/community-builds`, priority: 0.8 },
     { url: `${site}/compare`, priority: 0.6 },

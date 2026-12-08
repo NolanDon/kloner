@@ -118,6 +118,11 @@ export default function Footer({ showSeoLinks = true }: { showSeoLinks?: boolean
               </Link>
             </li>
             <li>
+              <Link href="/about" className="text-neutral-700 hover:text-neutral-900">
+                About
+              </Link>
+            </li>
+            <li>
               <Link href="/price" className="text-neutral-700 hover:text-neutral-900">
                 Pricing
               </Link>
