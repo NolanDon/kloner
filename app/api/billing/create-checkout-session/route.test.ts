@@ -184,9 +184,71 @@ describe("POST /api/billing/create-checkout-session", () => {
         expect(payload.subscription_data?.metadata?.trialWelcomeEmail).toBe("1");
     });
 
-    it("prefers STRIPE_PRICE_BASIC_PROD for pro checkout when configured", async () => {
+    it("uses STRIPE_PRICE_PRO_PROD for pro checkout when both prices are configured", async () => {
         (process.env as any).NODE_ENV = "production";
         process.env.NEXT_PUBLIC_APP_ORIGIN = "https://kloner.app";
+        process.env.STRIPE_PRICE_BASIC_PROD = "price_live_basic";
+        process.env.STRIPE_PRICE_PRO_PROD = "price_live_pro";
+
+        const { db } = createFirestoreMock({ stripeCustomerId: "cus_1" });
+
+        jest.doMock("firebase-admin", () => ({
+            __esModule: true,
+            default: {
+                apps: [{}],
+                firestore: () => db,
+                auth: () => ({ getUser: async () => ({ email: "a@b.com" }) }),
+            },
+        }));
+
+        const sessionsCreate = jest.fn<Promise<{ url: string }>, [any]>(
+            async (_payload: any) => ({ url: "https://stripe/checkout" }),
+        );
+
+        jest.doMock("@/lib/stripe", () => ({
+            __esModule: true,
+            getStripe: () => ({
+                subscriptions: {
+                    list: async () => ({ data: [] }),
+                },
+                customers: {
+                    create: async () => ({ id: "cus_1" }),
+                    update: async () => ({}),
+                },
+                promotionCodes: {
+                    list: async () => ({ data: [] }),
+                },
+                checkout: {
+                    sessions: {
+                        create: sessionsCreate,
+                    },
+                },
+            }),
+        }));
+
+        const { POST } = await import("./route");
+
+        const req = {
+            url: "https://example.com/api/billing/create-checkout-session",
+            json: async () => ({
+                plan: "pro",
+            }),
+        } as any;
+
+        const res: any = await POST(req);
+        const body = await res.json();
+
+        expect(res.status).toBe(200);
+        expect(body.url).toBe("https://stripe/checkout");
+
+        const payload = sessionsCreate.mock.calls[0]?.[0];
+        expect(payload.line_items?.[0]?.price).toBe("price_live_pro");
+    });
+
+    it("uses STRIPE_PRICE_BASIC_PROD for pro checkout when the configured monthly price is the legacy $19.99", async () => {
+        (process.env as any).NODE_ENV = "production";
+        process.env.NEXT_PUBLIC_APP_ORIGIN = "https://kloner.app";
+        process.env.NEXT_PUBLIC_BASIC_MONTHLY_PRICE_USD = "19.99";
         process.env.STRIPE_PRICE_BASIC_PROD = "price_live_basic";
         process.env.STRIPE_PRICE_PRO_PROD = "price_live_pro";
 

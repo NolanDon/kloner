@@ -110,7 +110,7 @@ describe("GET /api/billing/recovery-checkout", () => {
         expect(sessionsCreate).toHaveBeenCalledTimes(1);
         const payload = sessionsCreate.mock.calls[0][0];
         expect(payload.customer).toBe("cus_abc");
-        expect(payload.line_items?.[0]?.price).toBe("price_basic_live");
+        expect(payload.line_items?.[0]?.price).toBe("price_pro_live");
         expect(payload.discounts?.[0]?.promotion_code).toBe("promo_123");
         expect(payload.cancel_url).toContain("/dashboard/view");
         expect(payload.subscription_data?.trial_period_days).toBe(7);
