@@ -192,6 +192,26 @@ export default function Footer({ showSeoLinks = true }: { showSeoLinks?: boolean
         {/* Crawlable internal links for SEO, styled to match the footer */}
         {showSeoLinks ? <SeoInternalLinks variant="footer" /> : null}
 
+        {/* Directory listings: reciprocal links keep our free directory listings live. Keep these dofollow links on the homepage. */}
+        <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-neutral-500">
+          <span>Listed on</span>
+          <a href="https://twelve.tools" target="_blank" rel="noopener noreferrer" className="hover:text-neutral-800">
+            Twelve Tools
+          </a>
+          <a href="https://launched.tools" target="_blank" rel="noopener noreferrer" className="hover:text-neutral-800">
+            Launched
+          </a>
+          <a href="https://launchtory.com" target="_blank" rel="noopener noreferrer" className="hover:text-neutral-800">
+            Launchtory
+          </a>
+          <a href="https://saascubes.com" target="_blank" rel="noopener noreferrer" className="hover:text-neutral-800">
+            SaaS Cubes
+          </a>
+          <a href="https://showmysites.com" target="_blank" rel="noopener noreferrer" className="hover:text-neutral-800">
+            ShowMySites
+          </a>
+        </div>
+
         <div className="mt-8 md:mt-10 text-xs text-neutral-500">
           © {new Date().getFullYear()} Kloner, Inc. All rights reserved.
         </div>
