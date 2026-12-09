@@ -749,6 +749,10 @@ h6 {
     background-color: var(--surface) !important;
 }
 
+:root[data-theme="dark"] .compare-kloner-col {
+    background-color: var(--surface-raised) !important;
+}
+
 :root[data-theme="dark"] .website-paywall-trial-switch .website-paywall-trial-thumb {
     background-color: #fff !important;
 }

@@ -71,7 +71,7 @@ export default function HomeCompare() {
                   <th scope="col" className="px-4 py-3 font-semibold text-neutral-900">
                     <span className="sr-only">Feature</span>
                   </th>
-                  <th scope="col" className="bg-[#FFF8ED] px-4 py-3 font-semibold text-neutral-900">
+                  <th scope="col" className="compare-kloner-col bg-[#FFF8ED] px-4 py-3 font-semibold text-neutral-900">
                     Kloner
                   </th>
                   <th scope="col" className="px-4 py-3 font-semibold text-neutral-900">
@@ -91,7 +91,7 @@ export default function HomeCompare() {
                     <th scope="row" className="px-4 py-3 font-medium text-neutral-600">
                       {row.label}
                     </th>
-                    <td className="bg-[#FFF8ED] px-4 py-3 font-semibold text-neutral-900">
+                    <td className="compare-kloner-col bg-[#FFF8ED] px-4 py-3 font-semibold text-neutral-900">
                       {row.kloner}
                     </td>
                     <td className="px-4 py-3 text-neutral-700">{row.anima}</td>
