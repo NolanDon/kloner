@@ -4,7 +4,7 @@ import Image from "next/image";
 import { notFound } from "next/navigation";
 import NavBar from "@/components/NavBar";
 import Footer from "@/components/Footer";
-import BlogUrlCta from "@/components/blog/BlogUrlCta";
+import BlogUrlCtaLazy from "@/components/blog/BlogUrlCtaLazy";
 import Markdown from "@/components/blog/Markdown";
 import {
   getAllBlogPosts,
@@ -181,7 +181,7 @@ export default async function BlogPostPage({
           <div className="mx-auto mt-8 h-px max-w-7xl bg-neutral-200" />
 
           <div className="mx-auto mt-8 max-w-5xl px-1 sm:px-2 lg:px-4">
-            <BlogUrlCta
+            <BlogUrlCtaLazy
               title="Clone this idea from a URL"
               description="Paste your website below and Kloner will get you started."
             />
@@ -192,7 +192,7 @@ export default async function BlogPostPage({
           </article>
 
           <div className="mx-auto mt-10 max-w-5xl px-1 sm:px-2 lg:px-4">
-            <BlogUrlCta
+            <BlogUrlCtaLazy
               title="Start your version from a URL"
               description="Start with a supported public website URL and review the generated preview. Editing and publishing depend on your plan."
             />
