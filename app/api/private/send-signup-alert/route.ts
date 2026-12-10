@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
 import { verifySession } from "../../_lib/auth";
 import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
+import { captureException } from "../../../../lib/observability";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -198,6 +199,15 @@ export async function POST(req: NextRequest) {
 
         if ("error" in result && result.error) {
           console.error("Resend error (support):", result.error);
+          await captureException({
+            source: "vercel",
+            error: new Error(
+              result.error.message || "Email send failed"
+            ),
+            route: "/api/private/send-signup-alert",
+            userId: body.uid,
+            statusCode: 502,
+          });
           return NextResponse.json(
             {
               error:
@@ -223,6 +233,13 @@ export async function POST(req: NextRequest) {
         )
           ? 500
           : 400;
+        await captureException({
+          source: "vercel",
+          error: err,
+          route: "/api/private/send-signup-alert",
+          userId: decoded?.uid,
+          statusCode: status,
+        });
         return NextResponse.json(
           { error: msg },
           { status, headers: { "Cache-Control": "no-store" } }
