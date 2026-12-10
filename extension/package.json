@@ -1,0 +1,16 @@
+{
+  "description": "Kloner Chrome extension (MV3): clone the page you are looking at, including pages behind a login, into your Kloner account.",
+  "devDependencies": {
+    "@types/chrome": "^0.1.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.0"
+  },
+  "name": "kloner-chrome-extension",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/background.ts --bundle --format=esm --outfile=dist/background.js && esbuild src/popup.ts --bundle --format=esm --outfile=dist/popup.js && esbuild src/capture.ts --bundle --format=iife --outfile=dist/capture.js && cp src/popup.html dist/popup.html && cp src/popup.css dist/popup.css",
+    "test": "node --test tests/zip.test.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "version": "0.1.0"
+}

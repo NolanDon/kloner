@@ -1,0 +1,396 @@
+// app/api/extension/scans/route.ts
+//
+// Create a scan from a Chrome extension capture.
+//
+// Flow (spec section 5; the guard lives on the server, never in the
+// extension):
+//   1. The extension captures the rendered page in the user's own browser,
+//      zips it, and uploads the zip straight to the user's own Firebase
+//      Storage path (kloner_images/<uid>/extension-captures/<id>.zip).
+//      Storage rules already allow the owner to write there.
+//   2. The extension POSTs here with only the capture metadata. This route
+//      verifies the Firebase ID token, checks the tier and the preview
+//      credits, then hands the capture to the backend, which builds the
+//      archive from the uploaded zip instead of fetching the URL itself
+//      (the URL may be behind a login the backend cannot reach).
+//   3. Only when the backend accepts the capture job (202 with
+//      captureAccepted: true) is one preview credit consumed and the app
+//      document written. A retry with the same captureId reuses the job and
+//      never charges twice.
+//
+// Until the backend capture branch is deployed (Fly), the backend answers
+// without captureAccepted and this route fails closed with 503, charging
+// nothing. Never call this route's backend step live before that deploy.
+import { NextRequest, NextResponse } from "next/server";
+import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
+import { callBackend } from "@/src/lib/callBackend";
+import { getAuthoritativeUserTier } from "../../_lib/userTier";
+import { getAdminAuth, getAdminDb } from "../../_lib/auth";
+import type { UserTier } from "@/src/lib/credits";
+import { peekUserCredit, consumeUserCredit } from "../../_lib/credits-server";
+import { shouldRequireEarlyGenerationPaywall } from "../../_lib/earlyGenerationGate";
+import { EXTENSION_SCAN_PREVIEW_COST } from "../me/route";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const MAX_CAPTURE_BYTES = 10 * 1024 * 1024;
+const MAX_URL_CHARS = 2048;
+
+/** Any http(s) page, including pages behind a login. The backend never
+ *  fetches this URL for extension scans, so no public-URL check applies. */
+function isClonablePageUrl(raw: unknown): raw is string {
+  if (typeof raw !== "string" || !raw.trim() || raw.length > MAX_URL_CHARS) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw.trim());
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  // Never clone Kloner's own billing pages (spec section 3).
+  if (
+    parsed.hostname === "kloner.app" &&
+    (parsed.pathname.startsWith("/billing") || parsed.pathname.includes("/checkout"))
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function isSafeUid(uid: string): boolean {
+  return /^[A-Za-z0-9_-]{1,128}$/.test(uid);
+}
+
+function isValidCapturePath(uid: string, captureId: string, path: unknown): path is string {
+  if (typeof path !== "string") return false;
+  return path === `kloner_images/${uid}/extension-captures/${captureId}.zip`;
+}
+
+function isValidCaptureId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^[A-Za-z0-9_-]{1,128}$/.test(value)
+  );
+}
+
+export async function POST(req: NextRequest) {
+  return requireSessionAndMaybeCsrf(req, async ({ req: authedReq, uid }) => {
+    let body: any;
+    try {
+      body = await authedReq.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+    }
+
+    const url = body?.url;
+    const name = typeof body?.name === "string" && body.name.trim()
+      ? body.name.trim().slice(0, 120)
+      : "Untitled page";
+    const captureId = body?.captureId;
+    const capturePath = body?.capturePath;
+    const captureBytes = body?.captureBytes;
+
+    if (!isClonablePageUrl(url)) {
+      return NextResponse.json(
+        { error: "This page cannot be cloned.", code: "INVALID_URL" },
+        { status: 400 },
+      );
+    }
+    if (!isValidCaptureId(captureId) || !isSafeUid(uid)) {
+      return NextResponse.json(
+        { error: "Invalid capture id.", code: "INVALID_CAPTURE" },
+        { status: 400 },
+      );
+    }
+    if (!isValidCapturePath(uid, captureId, capturePath)) {
+      return NextResponse.json(
+        { error: "Invalid capture location.", code: "INVALID_CAPTURE" },
+        { status: 400 },
+      );
+    }
+    if (
+      typeof captureBytes !== "number" ||
+      !Number.isFinite(captureBytes) ||
+      captureBytes <= 0 ||
+      captureBytes > MAX_CAPTURE_BYTES
+    ) {
+      return NextResponse.json(
+        { error: "Capture is too large.", code: "CAPTURE_TOO_LARGE" },
+        { status: 413 },
+      );
+    }
+
+    let email = "";
+    try {
+      const user = await getAdminAuth().getUser(uid);
+      email = user.email || "";
+    } catch {
+      email = "";
+    }
+
+    let tier: UserTier;
+    try {
+      tier = await getAuthoritativeUserTier(uid);
+    } catch (e: any) {
+      return NextResponse.json(
+        { error: e?.message || "Unable to determine subscription tier. Try again shortly." },
+        { status: 500 },
+      );
+    }
+
+    // Same trial gate as a web scan: free tier starts a trial first.
+    const earlyPaywall = shouldRequireEarlyGenerationPaywall(authedReq);
+    if (tier === "free") {
+      return NextResponse.json(
+        {
+          error: "Start your free trial before generating a website.",
+          code: "EARLY_GENERATION_PAYWALL_REQUIRED",
+          paywallRequired: true,
+          paywallReason: earlyPaywall.reason || "trial_required",
+          upgrade: { requiredPlan: "pro", action: "upgrade" },
+        },
+        { status: 402, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
+
+    const db = getAdminDb();
+    const appsRef = db.collection("kloner_users").doc(uid).collection("kloner_apps");
+
+    // Idempotency: one captureId is one charge. A retry reuses the job.
+    let existingDoc: any | null = null;
+    try {
+      const found = await appsRef.where("captureId", "==", captureId).limit(1).get();
+      if (!found.empty) existingDoc = found.docs[0];
+    } catch {
+      existingDoc = null;
+    }
+    const existingData = existingDoc?.exists ? ((existingDoc.data() as any) || {}) : null;
+    const alreadyCharged = existingData?.extensionCreditsCharged === true;
+    const existingAppId =
+      typeof existingData?.id === "string" && existingData.id ? existingData.id : "";
+    const existingStatus = String(
+      existingData?.generationStatus || existingData?.status || "",
+    ).toLowerCase();
+    const existingFailed = existingStatus === "failed" || existingStatus === "error";
+    if (existingDoc && !existingFailed) {
+      const peek = await peekUserCredit(uid, tier, "preview").catch(() => null);
+      return NextResponse.json(
+        {
+          message: "Scan already started.",
+          status: "processing",
+          appId: existingAppId,
+          jobId:
+            typeof existingData?.generation?.jobId === "string"
+              ? existingData.generation.jobId
+              : null,
+          accepted: true,
+          captureAccepted: true,
+          remaining: peek ? peek.remaining : null,
+          monthlyLimit: peek ? peek.monthlyLimit : null,
+          cost: EXTENSION_SCAN_PREVIEW_COST,
+        },
+        { status: 202 },
+      );
+    }
+
+    // Hard gate: one preview credit per scan, same cost as a web scan.
+    try {
+      const peek = await peekUserCredit(uid, tier, "preview");
+      if (!peek.ok || (peek.remaining !== null && peek.remaining < EXTENSION_SCAN_PREVIEW_COST)) {
+        return NextResponse.json(
+          {
+            error: "Monthly preview limit reached for your plan.",
+            code: "PREVIEW_CREDITS_EXHAUSTED",
+            reason: "preview_credits_exhausted",
+            remaining: peek.remaining,
+            kind: "preview",
+          },
+          { status: 429 },
+        );
+      }
+    } catch {
+      return NextResponse.json(
+        { error: "Unable to check preview credits. Try again shortly." },
+        { status: 503 },
+      );
+    }
+
+    let backendResponse: Awaited<ReturnType<typeof callBackend>>;
+    try {
+      backendResponse = await callBackend(authedReq, {
+        path: "/generate-app-from-url",
+        method: "POST",
+        body: {
+          url: url.trim(),
+          name,
+          appId: existingAppId || undefined,
+          createPreview: true,
+          generationType: "nextjs",
+          generationFormat: "nextjs",
+          capture: {
+            storagePath: capturePath,
+            bytes: captureBytes,
+            captureId,
+            source: "extension",
+          },
+        },
+        userCtx: { uid, email, tier, country: earlyPaywall.country },
+        timeoutMs: 300000,
+        acceptOnTimeout: true,
+      });
+    } catch (e: any) {
+      return NextResponse.json(
+        { error: e?.message || "Failed to reach the backend generation service." },
+        { status: 502 },
+      );
+    }
+
+    const backendData = (backendResponse.json || {}) as any;
+    const backendFailedFetch =
+      backendResponse.status === 502 &&
+      String(backendData?.error || "") === "Backend fetch failed";
+    if (backendFailedFetch) {
+      return NextResponse.json(
+        { error: "Failed to reach the backend generation service.", code: "BACKEND_UNREACHABLE" },
+        { status: 502 },
+      );
+    }
+
+    // The backend must confirm it built the job from the uploaded capture.
+    // A backend that predates the capture branch answers 202 without it;
+    // that is not an extension scan, so fail closed and charge nothing.
+    if (backendResponse.status < 200 || backendResponse.status >= 300) {
+      const upstreamStatus = backendResponse.status || 502;
+      return NextResponse.json(
+        {
+          error:
+            backendData.error ||
+            backendData.message ||
+            `Backend refused app generation (HTTP ${upstreamStatus})`,
+          upstreamStatus,
+          code: typeof backendData.code === "string" ? backendData.code : null,
+          retryable: backendData.retryable === true,
+        },
+        { status: upstreamStatus >= 400 ? upstreamStatus : 502 },
+      );
+    }
+    if (backendData.captureAccepted !== true) {
+      return NextResponse.json(
+        {
+          error:
+            "Extension captures are not enabled on the server yet. Try again once the update is live.",
+          code: "EXTENSION_CAPTURE_NOT_DEPLOYED",
+        },
+        { status: 503 },
+      );
+    }
+
+    const acceptedAppId =
+      typeof backendData.appId === "string" && backendData.appId.trim()
+        ? backendData.appId.trim()
+        : existingAppId;
+    const acceptedJobId =
+      typeof backendData.jobId === "string" && backendData.jobId.trim()
+        ? backendData.jobId.trim()
+        : "";
+    if (!acceptedAppId || !acceptedJobId) {
+      return NextResponse.json(
+        { error: "App generation started without a job id.", code: "INVALID_ACCEPTED_RESPONSE" },
+        { status: 502 },
+      );
+    }
+
+    // Charge one preview credit when the capture job is accepted.
+    let remaining: number | null = null;
+    let monthlyLimit: number | null = null;
+    if (!alreadyCharged) {
+      try {
+        const consumed = await consumeUserCredit(uid, tier, "preview");
+        remaining = consumed.remaining;
+        monthlyLimit = consumed.monthlyLimit;
+      } catch (err: any) {
+        console.warn("consumeUserCredit failed (preview, extension scan)", {
+          uid,
+          err: err?.message || String(err),
+        });
+      }
+    } else {
+      const peek = await peekUserCredit(uid, tier, "preview").catch(() => null);
+      remaining = peek ? peek.remaining : null;
+      monthlyLimit = peek ? peek.monthlyLimit : null;
+    }
+
+    // The scan appears live in the dashboard: the dashboard listens to
+    // kloner_apps, and this document carries source "extension".
+    try {
+      const appRef = appsRef.doc(acceptedAppId);
+      await db.runTransaction(async (transaction) => {
+        const existingApp = await transaction.get(appRef);
+        const now = new Date();
+        const existingAppData = existingApp.exists ? ((existingApp.data() as any) || {}) : null;
+        transaction.set(
+          appRef,
+          {
+            id: acceptedAppId,
+            userId: uid,
+            name,
+            url: url.trim(),
+            sourceUrl: url.trim(),
+            source: "extension",
+            captureId,
+            captureStoragePath: capturePath,
+            extensionCreditsCharged: true,
+            createdAt: existingAppData?.createdAt || now,
+            updatedAt: now,
+            ...(!existingApp.exists
+              ? {
+                  status: "processing",
+                  generationStatus: "processing",
+                  files: {},
+                  generation: {
+                    status: "processing",
+                    stage: "queued",
+                    progress: 0,
+                    title: "Adding finishing touches",
+                    jobId: acceptedJobId,
+                    requestId: backendResponse.reqId || null,
+                    errorCode: null,
+                    details: null,
+                  },
+                }
+              : {}),
+          },
+          { merge: true },
+        );
+      });
+    } catch (err: any) {
+      return NextResponse.json(
+        {
+          error: "We accepted the generation job, but failed to save the website record.",
+          code: "APP_DOC_WRITE_FAILED",
+          reqId: backendResponse.reqId,
+          appId: acceptedAppId,
+          jobId: acceptedJobId,
+        },
+        { status: 502 },
+      );
+    }
+
+    return NextResponse.json(
+      {
+        message: "App generation started. Check back later.",
+        status: "processing",
+        appId: acceptedAppId,
+        jobId: acceptedJobId,
+        accepted: true,
+        captureAccepted: true,
+        reqId: backendResponse.reqId,
+        remaining,
+        monthlyLimit,
+        cost: EXTENSION_SCAN_PREVIEW_COST,
+      },
+      { status: 202 },
+    );
+  });
+}
