@@ -8,15 +8,11 @@ import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { getAuthoritativeUserTier } from "../../_lib/userTier";
 import { getAdminAuth } from "../../_lib/auth";
 import { peekUserCredit } from "../../_lib/credits-server";
+import { EXTENSION_SCAN_PREVIEW_COST } from "../../_lib/extension-costs";
 import type { UserTier } from "@/src/lib/credits";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-/** Credits charged for one extension scan. Mirrors the preview cost in
- *  app/api/_lib/credits-server.ts creditCost("preview") = 15. The charge
- *  itself is applied server-side in POST /api/extension/scans. */
-export const EXTENSION_SCAN_PREVIEW_COST = 15;
 
 function isPlanActive(tier: UserTier): boolean {
   return tier === "pro" || tier === "agency" || tier === "enterprise";

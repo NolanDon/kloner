@@ -29,7 +29,7 @@ import { getAdminAuth, getAdminDb } from "../../_lib/auth";
 import type { UserTier } from "@/src/lib/credits";
 import { peekUserCredit, consumeUserCredit } from "../../_lib/credits-server";
 import { shouldRequireEarlyGenerationPaywall } from "../../_lib/earlyGenerationGate";
-import { EXTENSION_SCAN_PREVIEW_COST } from "../me/route";
+import { EXTENSION_SCAN_PREVIEW_COST } from "../../_lib/extension-costs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
