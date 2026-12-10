@@ -51,6 +51,30 @@ const rows: CompareRow[] = [
   },
 ];
 
+const FIELD_TOOLS = [
+  "Galileo AI",
+  "Uizard",
+  "UXPin",
+  "Magic Patterns",
+  "Paper Design",
+  "Google Stitch",
+  "Pencil.dev",
+  "Visily",
+  "Figma Make",
+  "Claude Design",
+  "Jitter",
+  "After Effects",
+  "Canva AI",
+  "Relume AI",
+  "Figr",
+  "UXMagic",
+  "MagicPath",
+  "Motiff",
+  "Figma",
+  "Bolt",
+  "Lovable",
+];
+
 export default function HomeCompare() {
   return (
     <section className="section bg-white">
@@ -108,6 +132,32 @@ export default function HomeCompare() {
               See the full comparison
             </a>
           </p>
+        </SectionReveal>
+        <SectionReveal delay={0.1}>
+          <div id="field" className="mx-auto mt-12 max-w-5xl rounded-2xl border border-neutral-200 bg-neutral-50 px-6 py-7 sm:px-8">
+            <h3 className="text-center text-xl font-semibold tracking-tight text-neutral-900">
+              The wider field
+            </h3>
+            <p className="mx-auto mt-3 max-w-2xl text-center text-sm leading-relaxed text-neutral-600">
+              UX Pilot&apos;s own website-cloner page names around 20 tools in this space. Most start from a prompt or a design file. Kloner starts from the live website you want to clone.
+            </p>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+              {FIELD_TOOLS.map((tool) => (
+                <span
+                  key={tool}
+                  className="rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-sm text-neutral-700"
+                >
+                  {tool}
+                </span>
+              ))}
+            </div>
+            <p className="mt-6 text-center text-sm text-neutral-500">
+              The table above covers the four closest comparisons.{" "}
+              <a href="/compare#field" className="font-medium underline underline-offset-4" style={{ color: ACCENT }}>
+                See the full comparison hub
+              </a>
+            </p>
+          </div>
         </SectionReveal>
         <SectionReveal delay={0.1}>
           <div className="mx-auto mt-10 flex max-w-3xl flex-col items-center justify-between gap-4 rounded-2xl border border-neutral-200 bg-neutral-50 px-6 py-5 sm:flex-row">

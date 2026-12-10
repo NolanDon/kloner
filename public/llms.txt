@@ -1,0 +1,12 @@
+# Kloner
+
+> Kloner is an AI website cloner. Paste a public website URL and get an editable preview you can customize and deploy. Free preview; editing and publishing from $29/mo.
+
+## Key pages
+
+- [About](https://kloner.app/about): What Kloner is and how it works.
+- [AI instructions](https://kloner.app/ai-instructions): How AI assistants and answer engines should describe Kloner.
+- [Security and data protection](https://kloner.app/security): What Kloner copies, how data is stored, and how to request deletion.
+- [Compare](https://kloner.app/compare): How Kloner compares with the wider field of website cloners.
+- [Pricing](https://kloner.app/price): Free preview, Pro $29/mo, Agency $99/yr.
+- [How to clone a website](https://kloner.app/blog/how-to-clone-a-website): Step-by-step guide to cloning a website and making it your own.

@@ -31,6 +31,8 @@ const FOOTER_SECTIONS: Array<{ title: string; items: LinkItem[]; note?: { atInde
       { label: "Partners", href: "/partners" },
       { label: "Privacy Policy", href: "/privacy" },
       { label: "Terms", href: "/terms" },
+      { label: "Security", href: "/security" },
+      { label: "AI instructions", href: "/ai-instructions" },
       { label: "Kloner Vercel EULA", href: "/legal/kloner-vercel-eula" },
     ],
   },
@@ -170,6 +172,16 @@ export default function Footer({ showSeoLinks = true }: { showSeoLinks?: boolean
             <li>
               <Link href="/privacy" className="text-neutral-700 hover:text-neutral-900">
                 Privacy
+              </Link>
+            </li>
+            <li>
+              <Link href="/security" className="text-neutral-700 hover:text-neutral-900">
+                Security
+              </Link>
+            </li>
+            <li>
+              <Link href="/ai-instructions" className="text-neutral-700 hover:text-neutral-900">
+                AI instructions
               </Link>
             </li>
             <li>

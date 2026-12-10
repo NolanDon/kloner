@@ -34,7 +34,9 @@ export default function ComparePage(): JSX.Element {
                             </p>
                             <p className="mt-3 text-sm leading-relaxed text-neutral-700">
                                 This page stays non-technical and focuses on tradeoffs, not
-                                implementation details.
+                                implementation details. The field section below names the tools
+                                UX Pilot lists alongside website cloners, so you can see where
+                                Kloner sits in the whole field.
                             </p>
                         </div>
                     </header>
@@ -103,6 +105,66 @@ export default function ComparePage(): JSX.Element {
                             >
                                 View workflow docs
                             </a>
+                        </section>
+
+                        {/* Tools in the field */}
+                        <section
+                            id="field"
+                            className="rounded-[30px] border border-neutral-200 bg-white px-6 py-7 shadow-sm sm:px-8"
+                        >
+                            <h2 className="text-xl font-semibold tracking-tight text-neutral-900">
+                                Tools in the field
+                            </h2>
+                            <p className="mt-3 text-sm leading-relaxed text-neutral-700">
+                                UX Pilot&apos;s website-cloner page names around 20 tools in this
+                                space, and the four closest comparisons are in the table on the{" "}
+                                <a href="/#compare" className="font-medium underline underline-offset-4" style={{ color: ACCENT }}>
+                                    Kloner homepage
+                                </a>
+                                . Most of the field starts from a prompt or a design file. Kloner
+                                starts from the live website you want to clone, crawls multiple
+                                pages, and gives you editable code you can deploy.
+                            </p>
+                            <div className="mt-5 flex flex-wrap gap-2">
+                                {[
+                                    "Anima",
+                                    "UX Pilot",
+                                    "Alloy",
+                                    "Galileo AI",
+                                    "Uizard",
+                                    "UXPin",
+                                    "Magic Patterns",
+                                    "Paper Design",
+                                    "Google Stitch",
+                                    "Pencil.dev",
+                                    "Visily",
+                                    "Figma Make",
+                                    "Claude Design",
+                                    "Jitter",
+                                    "After Effects",
+                                    "Canva AI",
+                                    "Relume AI",
+                                    "Figr",
+                                    "UXMagic",
+                                    "MagicPath",
+                                    "Motiff",
+                                    "Figma",
+                                    "Bolt",
+                                    "Lovable",
+                                ].map((tool) => (
+                                    <span
+                                        key={tool}
+                                        className="rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-sm text-neutral-700"
+                                    >
+                                        {tool}
+                                    </span>
+                                ))}
+                            </div>
+                            <p className="mt-5 text-sm leading-relaxed text-neutral-700">
+                                Names are listed as the field, not as endorsements. Check each
+                                product&apos;s own pages for its current pricing and features
+                                before you choose.
+                            </p>
                         </section>
                     </div>
                 </section>
