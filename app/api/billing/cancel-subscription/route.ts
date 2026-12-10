@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import admin from "firebase-admin";
 import Stripe from "stripe";
 import { Resend } from "resend";
+import { randomUUID } from "node:crypto";
 import { getStripe } from "@/lib/stripe";
 import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { getSubscriptionIdForUid } from "../../_lib/billing";
@@ -315,7 +316,15 @@ async function handler(req: NextRequest, uid: string) {
             ...(retentionOfferRequested ? { discounts: [{ coupon: retentionCoupon }] } : {}),
             ...(retentionOfferRequested ? { metadata: { klonerRetentionOfferUsed: "1" } } : {}),
         }, {
-            idempotencyKey: `${uid}:${subId}:${retentionOfferRequested ? "retention" : atPeriodEnd ? "cancel" : "resume"}`,
+            // Unique per request: Stripe caches idempotency keys for 24h, so a
+            // deterministic per-action key silently drops a second distinct
+            // cancel/resume within 24h and returns the cached first response
+            // (real case 2026-11-30, sub_1UheOF2HY7DOP4DoKVeBSlUM: cancel,
+            // resume, then cancel again — the second cancel never executed in
+            // Stripe while the cached object was mirrored to Firestore as
+            // cancelled). Setting cancel_at_period_end is state-idempotent, so
+            // a double-click executing twice ends in the same state.
+            idempotencyKey: `${uid}:${subId}:${retentionOfferRequested ? "retention" : atPeriodEnd ? "cancel" : "resume"}:${randomUUID()}`,
         })) as unknown as Record<string, any>;
     } catch (error: any) {
         // Stripe treats an already-canceled subscription as immutable. A
