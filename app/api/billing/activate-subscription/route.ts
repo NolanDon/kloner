@@ -3,6 +3,7 @@ import { getAdminDb } from "@/app/api/_lib/auth";
 import { requireSessionAndMaybeCsrf } from "@/app/api/_lib/route-guard";
 import { refreshTierFromStripeForUid } from "@/app/api/_lib/billing";
 import { getStripe } from "@/lib/stripe";
+import { randomUUID } from "node:crypto";
 
 export const runtime = "nodejs";
 
@@ -22,9 +23,12 @@ export async function POST(req: NextRequest) {
         }
         if (subscription.status === "trialing") {
             try {
+                // Unique per request: Stripe caches idempotency keys for 24h, so a
+                // deterministic key replays a failed first attempt instead of
+                // executing the retry (SEC-2026-12-11-01, same fix as 2c18802).
                 await stripe.subscriptions.update(subscription.id, {
                     trial_end: "now", payment_behavior: "error_if_incomplete", proration_behavior: "none",
-                }, { idempotencyKey: `activate-paid:${uid}:${subscription.id}` });
+                }, { idempotencyKey: `activate-paid:${uid}:${subscription.id}:${randomUUID()}` });
             } catch {
                 return NextResponse.json({ error: "Your payment could not be completed. Update your payment method in account settings, then retry." }, { status: 402 });
             }

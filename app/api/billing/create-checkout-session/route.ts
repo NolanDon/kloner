@@ -1,5 +1,6 @@
 // app/api/billing/create-checkout-session/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
 import { getStripe } from "@/lib/stripe";
 import { STRIPE_TRIAL_DAYS } from "@/src/lib/billingAccess";
 import admin from "firebase-admin";
@@ -455,10 +456,13 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
         }
 
         try {
+            // Unique per request: Stripe caches idempotency keys for 24h, so a
+            // deterministic key replays a failed first attempt instead of
+            // executing the retry (SEC-2026-12-11-01, same fix as 2c18802).
             const updatedSubscription = await stripe.subscriptions.update(
                 trialSubscription.id,
                 update,
-                { idempotencyKey: `trial-upgrade:${uid}:${trialSubscription.id}:${plan}` },
+                { idempotencyKey: `trial-upgrade:${uid}:${trialSubscription.id}:${plan}:${randomUUID()}` },
             );
             if (updatedSubscription.status === "active") {
                 await refreshTierFromStripeForUid(uid);
@@ -568,10 +572,13 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
         }
 
         try {
+            // Unique per request: Stripe caches idempotency keys for 24h, so a
+            // deterministic key replays a failed first attempt instead of
+            // executing the retry (SEC-2026-12-11-01, same fix as 2c18802).
             const updatedSubscription = await stripe.subscriptions.update(
                 existingBillableSubscription.id,
                 update,
-                { idempotencyKey: `existing-upgrade:${uid}:${existingBillableSubscription.id}:${plan}` },
+                { idempotencyKey: `existing-upgrade:${uid}:${existingBillableSubscription.id}:${plan}:${randomUUID()}` },
             );
             if (updatedSubscription.status === "active") {
                 await refreshTierFromStripeForUid(uid);

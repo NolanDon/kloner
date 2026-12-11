@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
 import { getAdminAuth, getAdminDb } from "@/app/api/_lib/auth";
 import { linkCustomerToUid } from "@/app/api/_lib/billing";
 import { getStripe } from "@/lib/stripe";
@@ -207,10 +208,13 @@ export async function GET(req: NextRequest) {
         }
 
         try {
+            // Unique per request: Stripe caches idempotency keys for 24h, so a
+            // deterministic key replays a failed first attempt instead of
+            // executing the retry (SEC-2026-12-11-01, same fix as 2c18802).
             const updatedSubscription = await stripe.subscriptions.update(
                 existingBillableSubscription.id,
                 update,
-                { idempotencyKey: `recovery-upgrade:${uid}:${existingBillableSubscription.id}` },
+                { idempotencyKey: `recovery-upgrade:${uid}:${existingBillableSubscription.id}:${randomUUID()}` },
             );
             if (updatedSubscription.status === "active") {
                 return NextResponse.redirect(`${origin}/dashboard/view?billing=success&recovery=1`, 302);
