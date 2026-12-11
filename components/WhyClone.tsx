@@ -6,23 +6,23 @@ import SectionReveal from "./SectionReveal";
 const REASONS = [
   {
     title: "Modernize a site",
-    body: "Take a live site you own and move it onto a current stack, keeping the layout and structure that already work instead of rebuilding from a blank page.",
+    body: "Move a site you own onto a current stack, keeping what already works.",
   },
   {
     title: "Migrate to a new framework",
-    body: "Move a site to a new component framework without redesigning every page from scratch. The clone gives you the pages; you change the framework around them.",
+    body: "Switch frameworks without redesigning every page.",
   },
   {
     title: "Prototype changes fast",
-    body: "Test a new headline, layout, or flow on a copy of the live site before you touch production. A prototype you can click beats a mockup you can only look at.",
+    body: "Test a new headline, layout, or flow on a clickable copy first.",
   },
   {
     title: "Start from inspiration",
-    body: "Use a layout you admire as a starting point, then replace the words, images, and brand with your own. You start from something real, not an empty canvas.",
+    body: "Start from a layout you admire, then make it yours.",
   },
   {
     title: "Study real layouts",
-    body: "See how a well-built page is put together, then rebuild its patterns as clean, editable code you can learn from and reuse.",
+    body: "Learn from real pages, then rebuild their patterns as editable code.",
   },
 ];
 
@@ -35,7 +35,7 @@ export default function WhyClone() {
             Why clone a website?
           </h2>
           <p className="mx-auto mt-3 max-w-2xl text-center text-base text-neutral-600">
-            Cloning starts you from a real, working page instead of a blank canvas. Here are the five reasons teams do it.
+            Start from a real, working page, not a blank canvas.
           </p>
         </SectionReveal>
         <div className="mx-auto mt-10 grid max-w-5xl gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -48,16 +48,16 @@ export default function WhyClone() {
             </SectionReveal>
           ))}
           <SectionReveal>
-            <div className="flex h-full flex-col justify-between rounded-2xl border border-[#FF8D21]/40 bg-[#FFF8ED] px-5 py-5">
+            <div className="flex h-full flex-col justify-between rounded-2xl bg-[#FF8D21] px-5 py-5 shadow-[0_8px_30px_rgba(255,141,33,0.35)]">
               <div>
                 <h3 className="text-base font-semibold text-neutral-900">Try it on a URL you own</h3>
-                <p className="mt-2 text-sm leading-relaxed text-neutral-600">
-                  Paste a public URL and Kloner builds an editable preview. The free preview is limited; editing and publishing start at $29/mo.
+                <p className="mt-2 text-sm leading-relaxed text-neutral-900/80">
+                  Paste a public URL for an editable preview. The free preview is limited; editing and publishing from $29/mo.
                 </p>
               </div>
               <a
                 href="/#hero"
-                className="mt-4 inline-flex w-fit rounded-full bg-[#FF8D21] px-5 py-2 text-sm font-semibold text-white"
+                className="mt-4 inline-flex w-fit rounded-full bg-neutral-900 px-5 py-2 text-sm font-semibold text-white"
               >
                 Clone a website
               </a>
@@ -70,7 +70,7 @@ export default function WhyClone() {
               Cloning vs saving a page as HTML
             </h3>
             <p className="mt-3 text-sm leading-relaxed text-neutral-700">
-              Saving a page as HTML downloads one static snapshot. Links break, styles detach, and you end up with files you cannot easily edit or publish. A Kloner clone is different: it crawls multiple pages from the URL and rebuilds them as an editable project, so you can change text, layout, and images in a visual editor or with AI, then deploy the result.
+              Saving as HTML gives you one static snapshot with broken links and no way to edit or publish. A Kloner clone crawls multiple pages from the URL and rebuilds them as an editable project you can change and deploy.
             </p>
             <div className="mt-5 grid gap-4 text-sm sm:grid-cols-2">
               <div className="rounded-xl border border-neutral-200 bg-white px-5 py-4">
@@ -78,7 +78,7 @@ export default function WhyClone() {
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-neutral-600">
                   <li>One page, frozen in time</li>
                   <li>Static files with broken links and missing assets</li>
-                  <li>No editing path and no way to publish as a site</li>
+                  <li>No editing, no publishing</li>
                 </ul>
               </div>
               <div className="rounded-xl border border-neutral-200 bg-white px-5 py-4">

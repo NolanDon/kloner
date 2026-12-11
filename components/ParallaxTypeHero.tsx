@@ -66,7 +66,10 @@ export default function ParallaxTypeHero({
 
             <div className="relative z-10 sticky top-0 flex h-screen items-center">
                 <div className="mx-auto w-full max-w-6xl px-6">
-                    <h2 className="parallax-hero-copy max-w-2xl text-5xl font-semibold leading-tight tracking-tight text-white md:text-6xl">
+                    <h2
+                        className="parallax-hero-copy max-w-none text-5xl font-semibold leading-tight tracking-tight text-white lg:whitespace-nowrap md:text-6xl"
+                        style={{ fontFamily: "var(--font-manrope), var(--font-inter), system-ui, sans-serif" }}
+                    >
                         {headline}
                     </h2>
 
