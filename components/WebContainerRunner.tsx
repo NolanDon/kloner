@@ -3684,7 +3684,45 @@ export default function NavBar() {
           estimatedRequestBytes,
         });
 
-        let response = await postWebcontainer(0, activeRequestBody);
+        let response: Response;
+        try {
+          response = await postWebcontainer(0, activeRequestBody);
+        } catch (startupError) {
+          // The hydrated startup request never got a response: the platform
+          // kills the connection when the backend runs past its budget, so a
+          // big-site start dies as a bare network error instead of an HTTP
+          // status. A response failure on this path already surfaces the clear
+          // size message for an oversized payload; a thrown request must do
+          // the same, with a request id, instead of showing up as a timeout.
+          // Only network-level failures convert: an auth or header throw is a
+          // different problem and keeps its own error.
+          const startupMessage = startupError instanceof Error
+            ? startupError.message
+            : String(startupError || '');
+          const isNetworkFailure =
+            startupMessage.includes('Failed to fetch') ||
+            startupMessage.includes('NetworkError') ||
+            startupMessage.includes('Load failed') ||
+            startupMessage.includes('AbortError') ||
+            startupMessage.includes('aborted') ||
+            startupMessage.includes('timeout') ||
+            startupMessage.includes('ERR_') ||
+            startupMessage.includes('net::');
+          if (isNetworkFailure && estimatedRequestBytes > MAX_LEGACY_PREVIEW_REQUEST_BYTES) {
+            const payloadError = `Preview payload too large for full-file startup (${formatMb(estimatedRequestBytes)}). Server-hydrated startup failed before answering (network error: ${startupMessage}).`;
+            await reportStartupContractIssue(`startup-payload-too-large:${appId}:${runId}`, {
+              action: 'preview_start_payload_too_large',
+              severity: 'error',
+              statusCode: 413,
+              reason: 'server_hydrate_failed_and_legacy_request_exceeds_limit',
+              message: payloadError,
+              requestId: String(runId),
+              force: true,
+            });
+            throw new Error(payloadError);
+          }
+          throw startupError;
+        }
 
         if (!response.ok && activeRequestBody === serverHydrateRequestBody) {
           const fallbackData = await response.clone().json().catch(() => ({} as any));
@@ -4235,6 +4273,15 @@ export default function NavBar() {
               const bootElapsedMs = Date.now() - noMachineBootSinceRef.current;
               const bootTimeoutMs = uiStage === 'app_unreachable' ? 45_000 : 120_000;
               if (bootElapsedMs >= bootTimeoutMs) {
+                // The client already knows the payload is over the full-file
+                // limit, so a boot that never produces a machine must say so
+                // instead of showing a bare timeout. The size is the one
+                // actionable fact here; the message states what was observed
+                // (no machine in time) rather than blaming the size outright.
+                const payloadOverSafeLimit = estimatedRequestBytes > MAX_LEGACY_PREVIEW_REQUEST_BYTES;
+                const bootTimeoutMessage = payloadOverSafeLimit
+                  ? `Preview payload too large for full-file startup (${formatMb(estimatedRequestBytes)}). Server-hydrated startup did not produce a machine in time. Remove large assets or split content before retrying.`
+                  : 'Preview never produced a machine or URL, so the boot loop was stopped to avoid hanging forever.';
                 reportPollIssueOnce(`no-machine-boot-timeout:${appId}:${code}:${uiStage || status || 'unknown'}`, {
                   appId,
                   code,
@@ -4243,10 +4290,10 @@ export default function NavBar() {
                   statusCode: 504,
                   status: 'no_machine_boot_timeout',
                   reason: uiStage || status || 'no_machine_boot_timeout',
-                  message: 'Preview never produced a machine or URL, so the boot loop was stopped to avoid hanging forever.',
+                  message: bootTimeoutMessage,
                   elapsedMs: bootElapsedMs,
                   previewUrl: previewUrlRef.current,
-                  requestId: (statusData as any)?.requestId,
+                  requestId: (statusData as any)?.requestId || String(runId),
                   jobId: (statusData as any)?.jobId,
                   backendStatusData: statusData,
                 });
@@ -4259,7 +4306,7 @@ export default function NavBar() {
                 setLoadingStatus('');
                 setCurrentStatusData(null);
                 setPreviewUrl(null);
-                setError('Preview startup failed before a machine was created. Please refresh or rebuild.');
+                setError(payloadOverSafeLimit ? bootTimeoutMessage : 'Preview startup failed before a machine was created. Please refresh or rebuild.');
                 setCanRetry(true);
                 return;
               }
