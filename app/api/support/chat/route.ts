@@ -560,6 +560,17 @@ export async function POST(req: NextRequest) {
                 }
             } catch (err) {
                 console.warn("[support-chat] primary model failed", err);
+                await captureException({
+                    source: "vercel",
+                    error: err,
+                    route: req.nextUrl?.pathname,
+                    method: "POST",
+                    action: "support.chat.model_failed",
+                    statusCode: (err as any)?.status || 500,
+                    service: "support-chat",
+                    url: req.url,
+                    extra: { chatId: chatRef.id, model: GEMINI_CHAT_MODEL },
+                });
             }
 
             if (!aiText) {

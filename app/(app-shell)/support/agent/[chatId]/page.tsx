@@ -62,7 +62,7 @@ type Message = {
 type ChatMeta = {
     id: string;
     userId: string | null;
-    status: "open" | "waiting_agent" | "assigned" | "closed";
+    status: "open" | "waiting_agent" | "assigned" | "closed" | "pending";
     assignedTo: string | null;
     assignedToEmail: string | null;
     lastMessageFrom: Sender | null;
@@ -414,7 +414,7 @@ export default function AgentChatPage() {
     }
 
     const statusLabel =
-        meta.status === "waiting_agent"
+        meta.status === "waiting_agent" || meta.status === "pending"
             ? "Waiting for agent"
             : meta.status === "assigned"
                 ? "Assigned"
@@ -427,7 +427,7 @@ export default function AgentChatPage() {
             ? "bg-emerald-50 text-emerald-700 border border-emerald-100"
             : meta.status === "assigned"
                 ? "bg-indigo-50 text-indigo-700 border border-indigo-100"
-                : meta.status === "waiting_agent"
+                : meta.status === "waiting_agent" || meta.status === "pending"
                     ? "bg-amber-50 text-amber-700 border border-amber-100"
                     : "bg-neutral-50 text-neutral-700 border border-neutral-100";
 
@@ -452,7 +452,7 @@ export default function AgentChatPage() {
             <div className="m-4 flex h-[calc(100%-32px)] w-full max-w-6xl overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
 
                 {/* Left strip: back + meta */}
-                <div className="flex w-64 flex-col border-r border-neutral-200 bg-neutral-50/60">
+                <div className="flex w-64 flex-col border-r border-neutral-200 bg-neutral-50">
                     <div className="flex items-center gap-2 border-b border-neutral-200 px-3 py-3">
                         <button
                             type="button"
@@ -594,7 +594,9 @@ export default function AgentChatPage() {
                                                 </span>
                                             )}
                                             <div className={`${bubbleBase} ${bubbleClass}`}>
-                                                {m.text}
+                                                {isSystem && m.text === "__CONNECTING__"
+                                                    ? "Connecting to a human…"
+                                                    : m.text}
                                             </div>
                                             {m.createdAt && (
                                                 <span className="mt-0.5 text-[10px] text-neutral-400">
