@@ -5,6 +5,7 @@ import { monthlyLimitFor, TRIAL_AI_EDIT_CHANGE_LIMIT, type CreditKind as CoreCre
 import { AI_EDIT_CREDIT_COST } from "@/src/lib/aiEditCredits";
 import { captureCriticalEvent, captureException } from "@/lib/observability";
 import { checkStripeCheckoutAbuse } from "@/app/api/_lib/stripeCheckoutAbuse";
+import { isStoredTierStale } from "./tierFreshness";
 
 export type UserTier = "free" | "pro" | "agency";
 export type Tier = UserTier;
@@ -253,6 +254,11 @@ export async function setUserTierFromStripe(
         tier,
         tierSource: "stripe",
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        // Stamp every mirror write so read paths can tell a fresh mirror
+        // from a stale one without a Stripe round-trip (see tierFreshness.ts).
+        // The Stripe webhook writes through here too, so it keeps the
+        // stamp current.
+        tierRefreshedAt: admin.firestore.FieldValue.serverTimestamp(),
     };
 
     if (isTrialing && (previousStripeStatus !== "trialing" || typeof existingData.trialAiChangesUsed !== "number")) {
@@ -498,7 +504,31 @@ export function effectiveTierFromStripeSubscription(params: {
     return "free";
 }
 
-export async function refreshTierFromStripeForUid(uid: string): Promise<Tier> {
+export interface RefreshTierOptions {
+    /**
+     * Bypass the staleness window and always re-check Stripe. Use at
+     * paywall / decision points and after subscription updates.
+     */
+    force?: boolean;
+    /**
+     * Serve the Firestore-mirrored tier without a Stripe round-trip when
+     * the mirror is fresh (see tierFreshness.ts). Only for cheap read
+     * paths (the tier endpoint, the ai-edit tier lookup). Default false:
+     * with neither flag set the helper always re-checks Stripe, which is
+     * the behavior every pre-existing caller relies on.
+     */
+    allowCached?: boolean;
+}
+
+/**
+ * Refresh the user's tier from Stripe and mirror it to Firestore.
+ *
+ * Default (no options): always re-checks Stripe, exactly as before.
+ * With allowCached, a recent, Stripe-sourced, self-consistent mirror is
+ * served without any Stripe call; a stale or contradictory mirror still
+ * refreshes. force always re-checks Stripe.
+ */
+export async function refreshTierFromStripeForUid(uid: string, options?: RefreshTierOptions): Promise<Tier> {
     const userRef = db.collection("kloner_users").doc(uid);
     const snap = await userRef.get();
     const data = snap.exists ? (snap.data() as any) : {};
@@ -564,6 +594,16 @@ export async function refreshTierFromStripeForUid(uid: string): Promise<Tier> {
             },
         }, { merge: true });
         return tier;
+    }
+
+    // Cheap read paths (tier endpoint, ai-edit lookup) may serve the
+    // Firestore mirror when it is fresh. This sits after the dev branch on
+    // purpose: in development the test-mode mirror above is authoritative,
+    // and the production mirror must not short-circuit it. The override
+    // check above already ran, so an active override still wins.
+    if (options?.allowCached && !options?.force && !isStoredTierStale(data)) {
+        const storedTier = typeof data.tier === "string" ? data.tier.trim().toLowerCase() : "";
+        return storedTier === "pro" || storedTier === "agency" ? (storedTier as Tier) : "free";
     }
 
     let customerId: string | undefined = data.stripeCustomerId;

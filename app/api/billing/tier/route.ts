@@ -5,6 +5,7 @@ import {
     refreshTierFromStripeForUid,
     type UserTier,
 } from "../../_lib/billing";
+import { isStoredTierStale } from "../../_lib/tierFreshness";
 import { monthlyLimitFor } from "@/src/lib/credits";
 import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { getAdminDb } from "../../_lib/auth";
@@ -209,13 +210,23 @@ export async function GET(req: NextRequest) {
 
                 let stripeRefreshError: string | null = null;
 
-                // Stripe is the entitlement source of truth. Firestore is only a
-                // mirror/cache, so refresh on every request (the `refresh` query
-                // remains supported for callers that explicitly request it).
-                const shouldRefreshFromStripe = true;
-                if (shouldRefreshFromStripe || refresh) {
+                // Stripe is the entitlement source of truth, but the webhook
+                // mirrors it into Firestore (and stamps tierRefreshedAt on
+                // every mirror write), so a fresh mirror is authoritative
+                // for a read. Refresh from Stripe only when the caller asks
+                // (?refresh=1, forced) or the mirror is stale (older than
+                // ~15 min, not Stripe-sourced, or contradicting its own
+                // Stripe fields — see tierFreshness.ts). The old code
+                // refreshed on every request: a Firestore read, a Stripe
+                // subscriptions.list (+ mapping/fallback lists), tier and
+                // credits writes, and a live-site reconciliation per call.
+                const mirrorStale = isStoredTierStale(userData);
+                const shouldRefreshFromStripe = refresh || mirrorStale;
+                let refreshRan = false;
+                if (shouldRefreshFromStripe) {
                     try {
-                        tier = await refreshTierFromStripeForUid(uid);
+                        tier = await refreshTierFromStripeForUid(uid, refresh ? { force: true } : { allowCached: true });
+                        refreshRan = true;
                         const freshSnap = await userRef.get();
                         userData = freshSnap.exists ? freshSnap.data() : {};
                     } catch (e: any) {
@@ -230,11 +241,20 @@ export async function GET(req: NextRequest) {
                                 ? e.message
                                 : "stripe_refresh_failed";
                     }
+                } else {
+                    tier = storedTier;
                 }
 
-                // Self-heal: keep credits.aiEdits in sync with the tier.
-                // This fixes cases where preview/snapshot look correct (due to usage) but aiEdits stayed at free-tier.
-                try {
+                // Self-heal and live-site reconciliation only run when a
+                // refresh actually ran (or the tier changed, e.g. the abuse
+                // block above): on a fresh mirror they would re-derive the
+                // same state while paying Firestore writes and Vercel
+                // lookups on every tier read.
+                const tierChanged = tier !== storedTier;
+                if (refreshRan || tierChanged) {
+                    // Self-heal: keep credits.aiEdits in sync with the tier.
+                    // This fixes cases where preview/snapshot look correct (due to usage) but aiEdits stayed at free-tier.
+                    try {
                     const expected = monthlyLimitFor(tier, "edit", userData?.stripeStatus === "trialing");
                     const bucket = aiEditsBucketFromUserData(userData);
                     const currentRemaining =
@@ -283,16 +303,23 @@ export async function GET(req: NextRequest) {
                 } catch (e) {
                     console.error("billing/tier aiEdits self-heal failed", e);
                 }
+                }
 
                 // Reconcile live-site access on reads too. This covers cancellations
                 // that happened before the webhook/enforcement deployment and keeps
                 // Stripe authoritative even if a webhook was delayed or missed.
+                // Gated on a refresh having run (or the tier having changed):
+                // a fresh mirror was just verified against Stripe, so there is
+                // nothing new to reconcile. Note this means a webhook-driven
+                // downgrade waits for the next refresh (at most ~15 min) before
+                // its sites are suspended here; the download/deploy gates still
+                // enforce immediately.
                 const normalizedStripeStatus =
                     typeof userData?.stripeStatus === "string" ? userData.stripeStatus.trim().toLowerCase() : "";
                 const shouldSuspendSites =
                     userData?.stripeCancelAtPeriodEnd === true ||
                     ["canceled", "unpaid", "past_due", "incomplete", "incomplete_expired", "paused"].includes(normalizedStripeStatus);
-                if (shouldSuspendSites && shouldEnforceLiveSiteAccess()) {
+                if ((refreshRan || tierChanged) && shouldSuspendSites && shouldEnforceLiveSiteAccess()) {
                     try {
                         const result = await suspendUserLiveSites(
                             uid,

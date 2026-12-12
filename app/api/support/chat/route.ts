@@ -26,10 +26,27 @@ type MessageDoc = {
 const CHAT_COLLECTION = "support_chats";
 const SUPPORT_DOC_COLLECTION = "support_doc";
 
+// ---------- support_doc cache ----------
+// support_doc docs + embeddings change rarely (admin-edited docs only), so the
+// collection is cached in module memory for 5 minutes instead of re-reading it
+// on every POST. Manual invalidation: there is no invalidation hook — an edit
+// takes up to 5 minutes to reach replies, or redeploy to clear it immediately
+// (module memory resets on a fresh instance).
+const SUPPORT_DOCS_CACHE_TTL_MS = 5 * 60 * 1000;
+let cachedSupportDocs: { docs: SupportDoc[]; loadedAtMs: number } | null = null;
+
 // ---------- inactivity controls ----------
 const INACTIVITY_PROMPT_MS = 5 * 60 * 1000;   // 5 minutes
 const PROMPT_GRACE_MS = 2 * 60 * 1000;        // 2 minutes after the prompt
 const INACTIVITY_AUTO_CLOSE_MS = 15 * 60 * 1000; // 15 minutes total idle time
+
+// The widget polls every 2.5s, so the inactivity check used to run on every
+// poll (plus a second chat-doc re-read each time). It now runs at most once a
+// minute per warm instance (module-level timestamp guard, set before awaiting
+// so concurrent polls cannot both run it). A prompt/auto-close can land up to
+// ~60s late on a warm instance; the 5/15-minute thresholds are unchanged.
+const INACTIVITY_CHECK_MIN_MS = 60 * 1000;
+let lastInactivityCheckAtMs = 0;
 
 const STILL_THERE_TEXT =
     "Still there? Reply to keep this chat open. If you don’t respond, it will auto-close soon.";
@@ -87,8 +104,12 @@ function cosineSim(a: number[], b: number[]): number {
 }
 
 async function loadSupportDocs(db: FirebaseFirestore.Firestore): Promise<SupportDoc[]> {
+    const nowMs = Date.now();
+    if (cachedSupportDocs && nowMs - cachedSupportDocs.loadedAtMs < SUPPORT_DOCS_CACHE_TTL_MS) {
+        return cachedSupportDocs.docs;
+    }
     const snap = await db.collection(SUPPORT_DOC_COLLECTION).get();
-    return snap.docs
+    const docs = snap.docs
         .map((d) => {
             const data = d.data() as any;
             const text = (data.text as string) || "";
@@ -96,6 +117,8 @@ async function loadSupportDocs(db: FirebaseFirestore.Firestore): Promise<Support
             return { id: d.id, text, embedding };
         })
         .filter((d) => d.text);
+    cachedSupportDocs = { docs, loadedAtMs: nowMs };
+    return docs;
 }
 
 async function buildContextFromDocs(question: string): Promise<string | null> {
@@ -345,20 +368,36 @@ export async function GET(req: NextRequest) {
         }
 
         const chatDataBefore = chatSnap.data() || {};
-        await maybeAutoManageInactivity(chatRef, chatDataBefore);
+        let chatData = chatDataBefore;
+        const inactivityNowMs = Date.now();
+        if (inactivityNowMs - lastInactivityCheckAtMs >= INACTIVITY_CHECK_MIN_MS) {
+            lastInactivityCheckAtMs = inactivityNowMs;
+            await maybeAutoManageInactivity(chatRef, chatDataBefore);
 
-        const chatSnap2 = await chatRef.get();
-        const chatData = chatSnap2.data() || {};
+            // Re-read: the inactivity check may have prompted or closed the chat.
+            const chatSnap2 = await chatRef.get();
+            chatData = chatSnap2.data() || {};
+        }
 
         const status =
             (chatData.status as "open" | "pending" | "closed" | undefined) || "open";
         const mode = (chatData.mode as "ai" | "agent") || "ai";
 
-        const msgsSnap = await chatRef
+        // ?since=<lastMessageId>: incremental poll — return only messages after
+        // that one (usually 0-1 docs) instead of the full history (up to 200).
+        // Unknown since id: fall back to the full list so the client re-syncs.
+        const since = searchParams.get("since");
+        let msgsQuery: FirebaseFirestore.Query = chatRef
             .collection("messages")
-            .orderBy("createdAt", "asc")
-            .limit(200)
-            .get();
+            .orderBy("createdAt", "asc");
+        if (since) {
+            const sinceSnap = await chatRef.collection("messages").doc(since).get();
+            if (sinceSnap.exists) {
+                msgsQuery = msgsQuery.startAfter(sinceSnap);
+            }
+        }
+
+        const msgsSnap = await msgsQuery.limit(200).get();
 
         const messages = msgsSnap.docs.map((d) => {
             const data = d.data() as any;
@@ -493,11 +532,24 @@ export async function POST(req: NextRequest) {
         const chatData = chatSnap.data() || {};
         const mode = (chatData.mode as "ai" | "agent") || "ai";
 
-        await chatRef.collection("messages").add({
+        const userMsgRef = await chatRef.collection("messages").add({
             sender: "user",
             text: textRaw,
             createdAt: nowTs,
         } as MessageDoc);
+
+        // Response carries only the messages this send created (the user message
+        // with its real id, plus the AI reply below when in AI mode) instead of
+        // re-reading the full history. The widget merges them into its list and
+        // the 2.5s poll picks up anything else via ?since=.
+        const newMessages: Array<{ id: string; sender: Sender; text: string; createdAt: string }> = [
+            {
+                id: userMsgRef.id,
+                sender: "user",
+                text: textRaw,
+                createdAt: nowTs.toDate().toISOString(),
+            },
+        ];
 
         // If we're in agent lane, do not auto-reply with AI.
         let aiMsgId: string | null = null;
@@ -587,6 +639,12 @@ export async function POST(req: NextRequest) {
                     createdAt: aiTs,
                 } as MessageDoc);
                 aiMsgId = aiRef.id;
+                newMessages.push({
+                    id: aiRef.id,
+                    sender: "ai",
+                    text: aiText,
+                    createdAt: aiTs.toDate().toISOString(),
+                });
 
                 await chatRef.set(
                     {
@@ -612,22 +670,6 @@ export async function POST(req: NextRequest) {
             { merge: true },
         );
 
-        const finalSnap = await chatRef
-            .collection("messages")
-            .orderBy("createdAt", "asc")
-            .limit(200)
-            .get();
-
-        const messages = finalSnap.docs.map((d) => {
-            const data = d.data() as any;
-            return {
-                id: d.id,
-                sender: data.sender as Sender,
-                text: data.text as string,
-                createdAt: (data.createdAt?.toDate?.() || new Date()).toISOString(),
-            };
-        });
-
         const status =
             (chatData.status as "open" | "pending" | "closed" | undefined) || "open";
 
@@ -636,7 +678,7 @@ export async function POST(req: NextRequest) {
             chatId: chatRef.id,
             mode,
             status,
-            messages,
+            messages: newMessages,
             lastAiId: aiMsgId,
         });
     } catch (err: any) {

@@ -6,6 +6,11 @@ export {};
   Tests for the critical production behavior:
   - if Firestore tier is still "free" but Stripe fields show active/trialing + sub id,
     the endpoint should force a Stripe refresh (self-heal).
+  - if the Firestore mirror is fresh (refreshed from Stripe within ~15 min,
+    Stripe-sourced, and consistent with its own Stripe fields), the endpoint
+    serves it WITHOUT a Stripe refresh; a stale or contradictory mirror, or
+    ?refresh=1, still refreshes. The credits self-heal and live-site
+    reconciliation only run when a refresh actually ran (or the tier changed).
 */
 
 jest.mock("next/server", () => {
@@ -24,12 +29,12 @@ jest.mock("next/server", () => {
     };
 });
 
-const refreshTierFromStripeForUid = jest.fn<Promise<string>, [string]>(async () => "pro");
+const refreshTierFromStripeForUid = jest.fn<Promise<string>, [string, any?]>(async () => "pro");
 
 jest.mock("../../_lib/billing", () => {
     return {
         __esModule: true,
-        refreshTierFromStripeForUid: (uid: string) => refreshTierFromStripeForUid(uid),
+        refreshTierFromStripeForUid: (uid: string, opts?: any) => refreshTierFromStripeForUid(uid, opts),
     };
 });
 
@@ -106,7 +111,7 @@ describe("GET /api/billing/tier", () => {
         expect(body.tier).toBe("pro");
     });
 
-    it("refreshes Stripe even when the mirrored tier already says paid", async () => {
+    it("refreshes Stripe when the mirrored tier has no refresh timestamp", async () => {
         const only = snap({
             tierSource: "stripe",
             tier: "pro",
@@ -258,5 +263,255 @@ describe("GET /api/billing/tier", () => {
 
         expect(refreshTierFromStripeForUid).toHaveBeenCalledTimes(1);
         expect(body.tier).toBe("pro");
+    });
+
+    it("serves a fresh mirror without a Stripe refresh and skips the self-heal write", async () => {
+        // Mirror refreshed 1 minute ago, Stripe-sourced, self-consistent.
+        // The stored aiEdits bucket is deliberately stale (free-tier limit
+        // 15 while tier is pro): the self-heal write must NOT run when no
+        // refresh ran, so set must stay uncalled.
+        const stored = {
+            tierSource: "stripe",
+            tier: "pro",
+            stripeStatus: "active",
+            stripeSubscriptionId: "sub_123",
+            stripeCurrentPeriodEnd: 1_700_000_000,
+            tierRefreshedAt: new Date(Date.now() - 60_000),
+            credits: {
+                aiEdits: { monthlyLimit: 15, remaining: 15, periodEnd: new Date() },
+            },
+        };
+
+        let setCalls = 0;
+
+        const adminMock: any = {
+            apps: [{}],
+            firestore: () => ({
+                collection: () => ({
+                    doc: () => ({
+                        get: async () => snap(stored),
+                        set: async () => {
+                            setCalls += 1;
+                        },
+                    }),
+                }),
+            }),
+        };
+
+        jest.doMock("firebase-admin", () => ({ __esModule: true, default: adminMock }));
+
+        const { GET } = await import("./route");
+        const res: any = await GET({ url: "https://example.com/api/billing/tier" } as any);
+        const body = await res.json();
+
+        expect(refreshTierFromStripeForUid).not.toHaveBeenCalled();
+        expect(body.tier).toBe("pro");
+        expect(body.source).toBe("stripe");
+        expect(body.stripeRefreshError).toBeNull();
+        expect(setCalls).toBe(0);
+    });
+
+    it("refreshes when the mirror is older than 15 minutes", async () => {
+        const only = snap({
+            tierSource: "stripe",
+            tier: "pro",
+            stripeStatus: "active",
+            stripeSubscriptionId: "sub_123",
+            tierRefreshedAt: new Date(Date.now() - 16 * 60_000),
+        });
+
+        const adminMock: any = {
+            apps: [{}],
+            firestore: () => ({
+                collection: () => ({
+                    doc: () => ({
+                        get: async () => only,
+                        set: async () => {},
+                    }),
+                }),
+            }),
+        };
+
+        jest.doMock("firebase-admin", () => ({ __esModule: true, default: adminMock }));
+
+        const { GET } = await import("./route");
+        const res: any = await GET({ url: "https://example.com/api/billing/tier" } as any);
+        const body = await res.json();
+
+        expect(refreshTierFromStripeForUid).toHaveBeenCalledTimes(1);
+        expect(refreshTierFromStripeForUid).toHaveBeenCalledWith("uid_1", { allowCached: true });
+        expect(body.tier).toBe("pro");
+    });
+
+    it("refreshes a fresh mirror when it contradicts a cancellation flag", async () => {
+        // Kloner-cancel writes stripeCancelAtPeriodEnd=true without touching
+        // `tier`, so a stored "pro" tier with the flag set must never be
+        // served from the mirror, however fresh it is.
+        const only = snap({
+            tierSource: "stripe",
+            tier: "pro",
+            stripeStatus: "active",
+            stripeSubscriptionId: "sub_123",
+            stripeCancelAtPeriodEnd: true,
+            tierRefreshedAt: new Date(Date.now() - 60_000),
+        });
+
+        const adminMock: any = {
+            apps: [{}],
+            firestore: () => ({
+                collection: () => ({
+                    doc: () => ({
+                        get: async () => only,
+                        set: async () => {},
+                    }),
+                }),
+            }),
+        };
+
+        jest.doMock("firebase-admin", () => ({ __esModule: true, default: adminMock }));
+
+        const { GET } = await import("./route");
+        const res: any = await GET({ url: "https://example.com/api/billing/tier" } as any);
+        const body = await res.json();
+
+        expect(refreshTierFromStripeForUid).toHaveBeenCalledTimes(1);
+        expect(body.tier).toBe("pro");
+    });
+
+    it("refresh=1 forces refresh even on a fresh mirror", async () => {
+        const only = snap({
+            tierSource: "stripe",
+            tier: "pro",
+            stripeStatus: "active",
+            stripeSubscriptionId: "sub_123",
+            tierRefreshedAt: new Date(Date.now() - 60_000),
+        });
+
+        const adminMock: any = {
+            apps: [{}],
+            firestore: () => ({
+                collection: () => ({
+                    doc: () => ({
+                        get: async () => only,
+                        set: async () => {},
+                    }),
+                }),
+            }),
+        };
+
+        jest.doMock("firebase-admin", () => ({ __esModule: true, default: adminMock }));
+
+        const { GET } = await import("./route");
+        const res: any = await GET({ url: "https://example.com/api/billing/tier?refresh=1" } as any);
+        const body = await res.json();
+
+        expect(refreshTierFromStripeForUid).toHaveBeenCalledTimes(1);
+        expect(refreshTierFromStripeForUid).toHaveBeenCalledWith("uid_1", { force: true });
+        expect(body.tier).toBe("pro");
+    });
+
+    it("serves a fresh cancelled mirror without refresh or site suspension", async () => {
+        const suspendUserLiveSites = jest.fn(async () => ({ suspended: 0, failed: 0 }));
+        const sendSiteAccessSuspendedEmail = jest.fn(async () => {});
+        jest.doMock("@/app/api/_lib/subscriptionSiteAccess", () => ({
+            __esModule: true,
+            sendSiteAccessSuspendedEmail,
+            shouldEnforceLiveSiteAccess: () => true,
+            suspendUserLiveSites,
+        }));
+
+        const only = snap({
+            tierSource: "stripe",
+            tier: "free",
+            stripeStatus: "canceled",
+            stripeSubscriptionId: "sub_123",
+            stripeCancelAtPeriodEnd: false,
+            tierRefreshedAt: new Date(Date.now() - 60_000),
+        });
+
+        const adminMock: any = {
+            apps: [{}],
+            firestore: () => ({
+                collection: () => ({
+                    doc: () => ({
+                        get: async () => only,
+                        set: async () => {},
+                    }),
+                }),
+            }),
+        };
+
+        jest.doMock("firebase-admin", () => ({ __esModule: true, default: adminMock }));
+
+        const { GET } = await import("./route");
+        const res: any = await GET({ url: "https://example.com/api/billing/tier" } as any);
+        const body = await res.json();
+
+        expect(refreshTierFromStripeForUid).not.toHaveBeenCalled();
+        expect(body.tier).toBe("free");
+        expect(suspendUserLiveSites).not.toHaveBeenCalled();
+        expect(sendSiteAccessSuspendedEmail).not.toHaveBeenCalled();
+    });
+
+    it("runs site suspension after a refresh on a stale cancelled mirror", async () => {
+        const suspendUserLiveSites = jest.fn(async () => ({ suspended: 1, failed: 0 }));
+        const sendSiteAccessSuspendedEmail = jest.fn(async () => {});
+        jest.doMock("@/app/api/_lib/subscriptionSiteAccess", () => ({
+            __esModule: true,
+            sendSiteAccessSuspendedEmail,
+            shouldEnforceLiveSiteAccess: () => true,
+            suspendUserLiveSites,
+        }));
+
+        refreshTierFromStripeForUid.mockResolvedValueOnce("free");
+
+        const first = snap({
+            tierSource: "stripe",
+            tier: "pro",
+            stripeStatus: "canceled",
+            stripeSubscriptionId: "sub_123",
+            stripeCancelAtPeriodEnd: false,
+            tierRefreshedAt: new Date(Date.now() - 16 * 60_000),
+        });
+        const second = snap({
+            tierSource: "stripe",
+            tier: "free",
+            stripeStatus: "canceled",
+            stripeSubscriptionId: "sub_123",
+            stripeCancelAtPeriodEnd: false,
+            tierRefreshedAt: new Date(),
+        });
+
+        let getCount = 0;
+
+        const adminMock: any = {
+            apps: [{}],
+            auth: () => ({
+                getUser: async () => ({ email: "user@example.com", displayName: null }),
+            }),
+            firestore: () => ({
+                collection: () => ({
+                    doc: () => ({
+                        get: async () => {
+                            getCount += 1;
+                            return getCount === 1 ? first : second;
+                        },
+                        set: async () => {},
+                    }),
+                }),
+            }),
+        };
+
+        jest.doMock("firebase-admin", () => ({ __esModule: true, default: adminMock }));
+
+        const { GET } = await import("./route");
+        const res: any = await GET({ url: "https://example.com/api/billing/tier" } as any);
+        const body = await res.json();
+
+        expect(refreshTierFromStripeForUid).toHaveBeenCalledTimes(1);
+        expect(body.tier).toBe("free");
+        expect(suspendUserLiveSites).toHaveBeenCalledTimes(1);
+        expect(suspendUserLiveSites).toHaveBeenCalledWith("uid_1", "payment_failed");
+        expect(sendSiteAccessSuspendedEmail).toHaveBeenCalledTimes(1);
     });
 });

@@ -19,6 +19,9 @@ type ApiSendResponse = {
     chatId: string;
     mode: ChatMode;
     status?: "open" | "pending" | "closed";
+    // GET returns the full history (or, with ?since=, only messages after it).
+    // POST returns only the messages that send created (the user message with
+    // its real id, plus the AI reply when in AI mode) — the widget merges them.
     messages: ChatMessage[];
 };
 
@@ -85,6 +88,13 @@ export default function ChatWidgetProvider() {
     const [error, setError] = useState<string | null>(null);
     const [chatClosed, setChatClosed] = useState(false);
     const bottomRef = useRef<HTMLDivElement | null>(null);
+    // Last message id for the incremental poll (?since=). Kept in a ref so the
+    // poll tick can read the latest id without re-subscribing on every message.
+    const lastMessageIdRef = useRef<string | null>(null);
+
+    useEffect(() => {
+        lastMessageIdRef.current = messages.length ? messages[messages.length - 1].id : null;
+    }, [messages]);
 
     useEffect(() => {
         if (authLoading || !user || typeof window === "undefined") return;
@@ -151,8 +161,12 @@ export default function ChatWidgetProvider() {
 
             try {
                 const token = await user.getIdToken().catch(() => null);
+                // Incremental poll: ask only for messages after the last one we
+                // have, so the server usually reads 0-1 docs instead of up to 200.
+                const since = lastMessageIdRef.current;
                 const res = await fetch(
-                    "/api/support/chat?chatId=" + encodeURIComponent(chatId),
+                    "/api/support/chat?chatId=" + encodeURIComponent(chatId) +
+                        (since ? "&since=" + encodeURIComponent(since) : ""),
                     { method: "GET", headers: token ? { authorization: `Bearer ${token}` } : {} },
                 );
 
@@ -285,7 +299,16 @@ export default function ChatWidgetProvider() {
             setMode(data.mode);
             setStatus(data.status || "open");
             setChatClosed((data.status || "open") === "closed");
-            setMessages(data.messages || []);
+            // POST returns only the messages this send created: drop the
+            // optimistic placeholder and merge in the real user message (+ the
+            // AI reply when in AI mode), deduping by id against the poll.
+            setMessages((prev) => {
+                const incoming = data.messages || [];
+                const withoutTemp = prev.filter((m) => m.id !== tempId);
+                const seen = new Set(withoutTemp.map((m) => m.id));
+                const fresh = incoming.filter((m) => !seen.has(m.id));
+                return [...withoutTemp, ...fresh];
+            });
 
             if (typeof window !== "undefined") {
                 window.localStorage.setItem(STORAGE_KEY, data.chatId);
