@@ -151,19 +151,29 @@ document.addEventListener("DOMContentLoaded", () => {
     void sendMessage({ type: "sign-out" }).then(() => refresh());
   });
 
-  $("clone-btn").addEventListener("click", async () => {
+  async function startClone(confirmed: boolean): Promise<void> {
     const cloneBtn = $("clone-btn") as HTMLButtonElement;
     cloneBtn.disabled = true;
+    $("confirm-box").hidden = true;
     const progressEl = $("progress-line");
     progressEl.hidden = false;
     progressEl.textContent = "Capturing this page…";
     showError(null);
     try {
-      const res = await sendMessage({ type: "clone-current-tab" });
+      const res = await sendMessage({ type: "clone-current-tab", confirmed });
       if (!res || !res.ok) {
-        showError(res?.error || "Clone failed.");
         progressEl.hidden = true;
         cloneBtn.disabled = false;
+        if (res?.needsConfirm) {
+          // Sensitive but allowed page: show why, let the user decide.
+          // Nothing has been captured yet.
+          $("confirm-text").textContent =
+            res.error || "This page may show sensitive details. Clone it anyway?";
+          $("confirm-box").hidden = false;
+          return;
+        }
+        // Refused pages land here with the reason named in the message.
+        showError(res?.error || "Clone failed.");
         return;
       }
       currentAppId = res.appId as string;
@@ -175,6 +185,18 @@ document.addEventListener("DOMContentLoaded", () => {
       progressEl.hidden = true;
       cloneBtn.disabled = false;
     }
+  }
+
+  $("clone-btn").addEventListener("click", () => {
+    void startClone(false);
+  });
+
+  $("confirm-btn").addEventListener("click", () => {
+    void startClone(true);
+  });
+
+  $("cancel-confirm-btn").addEventListener("click", () => {
+    $("confirm-box").hidden = true;
   });
 
   $("open-btn").addEventListener("click", () => {

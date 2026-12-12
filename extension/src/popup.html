@@ -14,6 +14,7 @@
 
       <section id="signed-out" hidden>
         <p>Sign in with your Kloner account to clone the page you are looking at, including pages behind a login.</p>
+        <p class="muted small">For your security, the extension signs out when you close the browser, so you may sign in again next time.</p>
         <button id="sign-in-btn" class="primary">Sign in to Kloner</button>
       </section>
 
@@ -21,6 +22,11 @@
         <p id="account-line" class="muted"></p>
         <p id="credits-line"></p>
         <button id="clone-btn" class="primary">Clone this page</button>
+        <div id="confirm-box" hidden>
+          <p id="confirm-text"></p>
+          <button id="confirm-btn" class="primary">Clone anyway</button>
+          <button id="cancel-confirm-btn" class="secondary">Cancel</button>
+        </div>
         <p id="progress-line" class="muted" hidden></p>
         <div id="scan-box" hidden>
           <p id="scan-status"></p>

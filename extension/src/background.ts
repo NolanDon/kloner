@@ -16,6 +16,7 @@ import {
   saveAuth,
   saveLastScan,
 } from "./api";
+import { classifyCaptureUrl } from "./refusal";
 import type {
   AccountInfo,
   AuthState,
@@ -27,26 +28,11 @@ import type {
 
 const EXTENSION_AUTH_PAGE = `${KLONER_APP_ORIGIN}/extension-auth`;
 
-function isClonableUrl(url: string | undefined): { ok: boolean; reason?: string } {
-  if (!url) return { ok: false, reason: "No active tab." };
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return { ok: false, reason: "This page cannot be cloned." };
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    return { ok: false, reason: "This page cannot be cloned." };
-  }
-  // Never clone Kloner's own billing pages (spec section 3).
-  if (
-    parsed.hostname === "kloner.app" &&
-    (parsed.pathname.startsWith("/billing") || parsed.pathname.includes("/checkout"))
-  ) {
-    return { ok: false, reason: "Kloner billing pages cannot be cloned." };
-  }
-  return { ok: true };
-}
+// Refusal list and confirm step live in refusal.ts (Ethan findings):
+// banking, webmail, health, password manager, sign-in, Chrome Web
+// Store, and Kloner billing pages are refused outright, before any
+// capture or account call. Sensitive but allowed pages need one
+// confirm click in the popup first.
 
 async function buildPopupState(auth: AuthState | null): Promise<PopupState> {
   const lastScan = await loadLastScan();
@@ -102,10 +88,18 @@ async function buildPopupState(auth: AuthState | null): Promise<PopupState> {
   }
 }
 
-async function cloneCurrentTab(auth: AuthState): Promise<{ appId: string; jobId: string }> {
+async function cloneCurrentTab(
+  auth: AuthState,
+  confirmed: boolean,
+): Promise<{ appId: string; jobId: string }> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const check = isClonableUrl(tab?.url);
-  if (!check.ok) throw new Error(check.reason || "This page cannot be cloned.");
+  const decision = classifyCaptureUrl(tab?.url);
+  if (decision.action === "refuse") throw new Error(decision.reason);
+  if (decision.action === "confirm" && !confirmed) {
+    const err = new Error(decision.reason) as Error & { needsConfirm?: boolean };
+    err.needsConfirm = true;
+    throw err;
+  }
   if (!tab?.id) throw new Error("No active tab.");
 
   const live = await getLiveIdToken(auth);
@@ -234,13 +228,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     void loadAuth()
       .then(async (auth) => {
         if (!auth) throw new Error("signed-out");
-        return cloneCurrentTab(auth);
+        return cloneCurrentTab(auth, incoming.confirmed === true);
       })
       .then((result) => sendResponse({ ok: true, ...result }))
       .catch((err: unknown) =>
         sendResponse({
           ok: false,
           error: err instanceof Error ? err.message : "Clone failed.",
+          needsConfirm:
+            err instanceof Error &&
+            (err as Error & { needsConfirm?: boolean }).needsConfirm === true,
         }),
       );
     return true;

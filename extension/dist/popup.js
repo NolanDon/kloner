@@ -117,19 +117,25 @@ document.addEventListener("DOMContentLoaded", () => {
     stopPolling();
     void sendMessage({ type: "sign-out" }).then(() => refresh());
   });
-  $("clone-btn").addEventListener("click", async () => {
+  async function startClone(confirmed) {
     const cloneBtn = $("clone-btn");
     cloneBtn.disabled = true;
+    $("confirm-box").hidden = true;
     const progressEl = $("progress-line");
     progressEl.hidden = false;
     progressEl.textContent = "Capturing this page\u2026";
     showError(null);
     try {
-      const res = await sendMessage({ type: "clone-current-tab" });
+      const res = await sendMessage({ type: "clone-current-tab", confirmed });
       if (!res || !res.ok) {
-        showError(res?.error || "Clone failed.");
         progressEl.hidden = true;
         cloneBtn.disabled = false;
+        if (res?.needsConfirm) {
+          $("confirm-text").textContent = res.error || "This page may show sensitive details. Clone it anyway?";
+          $("confirm-box").hidden = false;
+          return;
+        }
+        showError(res?.error || "Clone failed.");
         return;
       }
       currentAppId = res.appId;
@@ -141,6 +147,15 @@ document.addEventListener("DOMContentLoaded", () => {
       progressEl.hidden = true;
       cloneBtn.disabled = false;
     }
+  }
+  $("clone-btn").addEventListener("click", () => {
+    void startClone(false);
+  });
+  $("confirm-btn").addEventListener("click", () => {
+    void startClone(true);
+  });
+  $("cancel-confirm-btn").addEventListener("click", () => {
+    $("confirm-box").hidden = true;
   });
   $("open-btn").addEventListener("click", () => {
     if (!currentAppId) return;

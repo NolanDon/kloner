@@ -9,7 +9,7 @@
   "private": true,
   "scripts": {
     "build": "esbuild src/background.ts --bundle --format=esm --outfile=dist/background.js && esbuild src/popup.ts --bundle --format=esm --outfile=dist/popup.js && esbuild src/capture.ts --bundle --format=iife --outfile=dist/capture.js && cp src/popup.html dist/popup.html && cp src/popup.css dist/popup.css",
-    "test": "node --test tests/zip.test.mjs",
+    "test": "node --test tests/zip.test.mjs tests/refusal.test.mjs tests/auth-storage.test.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "version": "0.1.0"

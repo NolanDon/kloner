@@ -5,7 +5,9 @@
  * signs in on kloner.app/extension-auth in a normal browser tab; that page
  * hands the extension a Firebase ID token + refresh token via
  * externally_connectable messaging. The extension refreshes the ID token
- * through the Firebase Secure Token REST API.
+ * through the Firebase Secure Token REST API. Auth state is stored in
+ * chrome.storage.session only, never on disk, so closing the browser
+ * signs the extension out (see api.ts).
  */
 
 export type AuthState = {
@@ -72,7 +74,7 @@ export type PopupMessage =
   | { type: "get-state" }
   | { type: "sign-in" }
   | { type: "sign-out" }
-  | { type: "clone-current-tab" }
+  | { type: "clone-current-tab"; confirmed?: boolean }
   | { type: "get-scan"; appId: string };
 
 export type PopupState = {

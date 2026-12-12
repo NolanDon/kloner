@@ -37,25 +37,173 @@ export const dynamic = "force-dynamic";
 const MAX_CAPTURE_BYTES = 10 * 1024 * 1024;
 const MAX_URL_CHARS = 2048;
 
-/** Any http(s) page, including pages behind a login. The backend never
- *  fetches this URL for extension scans, so no public-URL check applies. */
-function isClonablePageUrl(raw: unknown): raw is string {
-  if (typeof raw !== "string" || !raw.trim() || raw.length > MAX_URL_CHARS) return false;
+/**
+ * Hard refusal list (Ethan security findings, spec section 3), mirrored
+ * from extension/src/refusal.ts so a modified extension build still
+ * cannot start a scan from a banking, webmail, health, password
+ * manager, sign-in, Chrome Web Store, or Kloner billing page. Keep the
+ * two lists in sync: edit both or neither. The extension's confirm
+ * step for sensitive but allowed pages is popup UX only; the server
+ * cannot verify a confirm click, so it does not pretend to. The
+ * backend never fetches this URL for extension scans, so no
+ * public-URL check applies beyond this list.
+ */
+const REFUSED_PAGE_RULES: { category: string; reason: string; hosts: string[] }[] = [
+  {
+    category: "banking",
+    reason:
+      "Kloner will not clone banking or payment pages. Your account details should never leave your browser.",
+    hosts: [
+      "chase.com", "bankofamerica.com", "wellsfargo.com", "capitalone.com",
+      "citi.com", "citibank.com", "usbank.com", "pnc.com", "truist.com",
+      "td.com", "rbc.com", "scotiabank.com", "bmo.com", "cibc.com",
+      "hsbc.com", "barclays.co.uk", "lloydsbank.com", "natwest.com",
+      "santander.com", "paypal.com", "venmo.com", "cash.app",
+      "coinbase.com", "robinhood.com", "schwab.com", "fidelity.com",
+      "vanguard.com", "etrade.com", "interactivebrokers.com", "wise.com",
+      "revolut.com", "dashboard.stripe.com", "checkout.stripe.com",
+      "billing.stripe.com", "connect.stripe.com",
+    ],
+  },
+  {
+    category: "webmail",
+    reason:
+      "Kloner will not clone webmail. Your inbox should never leave your browser.",
+    hosts: [
+      "mail.google.com", "outlook.live.com", "outlook.office.com",
+      "outlook.office365.com", "mail.yahoo.com", "mail.proton.me",
+      "protonmail.com", "app.fastmail.com", "mail.zoho.com", "mail.aol.com",
+    ],
+  },
+  {
+    category: "health",
+    reason:
+      "Kloner will not clone health or patient portal pages. Your medical details should never leave your browser.",
+    hosts: [
+      "mychart.com", "kaiserpermanente.org", "kp.org", "uhc.com",
+      "aetna.com", "cigna.com", "bcbs.com", "anthem.com", "humana.com",
+    ],
+  },
+  {
+    category: "password-manager",
+    reason:
+      "Kloner will not clone password manager pages. Your passwords should never leave your browser.",
+    hosts: [
+      "1password.com", "lastpass.com", "bitwarden.com", "dashlane.com",
+      "nordpass.com", "keepersecurity.com", "pass.proton.me",
+    ],
+  },
+  {
+    category: "sign-in",
+    reason:
+      "Kloner will not clone sign-in pages. Sign in first, then clone the page you land on.",
+    hosts: ["accounts.google.com", "login.microsoftonline.com", "appleid.apple.com"],
+  },
+  {
+    category: "chrome-web-store",
+    reason: "Chrome Web Store pages cannot be cloned.",
+    hosts: ["chromewebstore.google.com"],
+  },
+];
+
+const REFUSED_PATH_SEGMENTS: { category: string; reason: string; segments: string[] }[] = [
+  {
+    category: "banking",
+    reason:
+      "Kloner will not clone banking or payment pages. Your account details should never leave your browser.",
+    segments: ["online-banking", "onlinebanking", "internet-banking"],
+  },
+  {
+    category: "webmail",
+    reason:
+      "Kloner will not clone webmail. Your inbox should never leave your browser.",
+    segments: ["webmail"],
+  },
+  {
+    category: "health",
+    reason:
+      "Kloner will not clone health or patient portal pages. Your medical details should never leave your browser.",
+    segments: ["mychart", "patient-portal", "patientportal"],
+  },
+];
+
+function hostMatchesDomain(hostname: string, domain: string): boolean {
+  return hostname === domain || hostname.endsWith(`.${domain}`);
+}
+
+/** Null when the page may be cloned, otherwise the refusal for the user. */
+function refusedPageReason(raw: unknown): { category: string; reason: string } | null {
+  if (typeof raw !== "string" || !raw.trim() || raw.length > MAX_URL_CHARS) {
+    return { category: "invalid-url", reason: "This page cannot be cloned." };
+  }
   let parsed: URL;
   try {
     parsed = new URL(raw.trim());
   } catch {
-    return false;
+    return { category: "invalid-url", reason: "This page cannot be cloned." };
   }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-  // Never clone Kloner's own billing pages (spec section 3).
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return { category: "invalid-url", reason: "This page cannot be cloned." };
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  const labels = hostname.split(".");
+  const segments = parsed.pathname
+    .toLowerCase()
+    .split("/")
+    .filter((segment) => segment.length > 0);
+
   if (
-    parsed.hostname === "kloner.app" &&
-    (parsed.pathname.startsWith("/billing") || parsed.pathname.includes("/checkout"))
+    (hostname === "kloner.app" || hostname === "www.kloner.app") &&
+    (segments.includes("billing") || segments.includes("checkout"))
   ) {
-    return false;
+    return { category: "kloner-billing", reason: "Kloner billing pages cannot be cloned." };
   }
-  return true;
+  for (const rule of REFUSED_PAGE_RULES) {
+    if (rule.hosts.some((domain) => hostMatchesDomain(hostname, domain))) {
+      return { category: rule.category, reason: rule.reason };
+    }
+  }
+  if (labels.some((label) => label.includes("bank") || label.includes("creditunion"))) {
+    return {
+      category: "banking",
+      reason:
+        "Kloner will not clone banking or payment pages. Your account details should never leave your browser.",
+    };
+  }
+  if (labels[0] === "mail" || labels[0] === "webmail") {
+    return {
+      category: "webmail",
+      reason:
+        "Kloner will not clone webmail. Your inbox should never leave your browser.",
+    };
+  }
+  if (labels.some((label) => label.includes("mychart"))) {
+    return {
+      category: "health",
+      reason:
+        "Kloner will not clone health or patient portal pages. Your medical details should never leave your browser.",
+    };
+  }
+  if (labels[0] === "vault") {
+    return {
+      category: "password-manager",
+      reason:
+        "Kloner will not clone password manager pages. Your passwords should never leave your browser.",
+    };
+  }
+  if (hostMatchesDomain(hostname, "icloud.com") && segments[0] === "mail") {
+    return {
+      category: "webmail",
+      reason:
+        "Kloner will not clone webmail. Your inbox should never leave your browser.",
+    };
+  }
+  for (const rule of REFUSED_PATH_SEGMENTS) {
+    if (rule.segments.some((segment) => segments.includes(segment))) {
+      return { category: rule.category, reason: rule.reason };
+    }
+  }
+  return null;
 }
 
 function isSafeUid(uid: string): boolean {
@@ -91,9 +239,14 @@ export async function POST(req: NextRequest) {
     const capturePath = body?.capturePath;
     const captureBytes = body?.captureBytes;
 
-    if (!isClonablePageUrl(url)) {
+    const refused = refusedPageReason(url);
+    if (refused) {
       return NextResponse.json(
-        { error: "This page cannot be cloned.", code: "INVALID_URL" },
+        {
+          error: refused.reason,
+          code: refused.category === "invalid-url" ? "INVALID_URL" : "PAGE_REFUSED",
+          category: refused.category,
+        },
         { status: 400 },
       );
     }
