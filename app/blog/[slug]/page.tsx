@@ -11,6 +11,7 @@ import {
   getBlogPostBySlug,
   getBlogPostUrl,
   getReadingTimeMinutes,
+  getRelatedBlogPosts,
   getSiteUrl,
 } from "@/lib/blog";
 import { buildMetaDescription } from "@/lib/seo";
@@ -119,9 +120,7 @@ export default async function BlogPostPage({
       }
     : null;
 
-  const recent = getAllBlogPosts()
-    .filter((p) => p.slug !== post.slug)
-    .slice(0, 3);
+  const related = getRelatedBlogPosts(post.slug);
 
   return (
     <main className="min-h-screen bg-neutral-50 text-neutral-900">
@@ -198,13 +197,13 @@ export default async function BlogPostPage({
             />
           </div>
 
-          {recent.length ? (
+          {related.length ? (
             <div className="mx-auto mt-16 max-w-7xl">
               <div className="text-sm font-semibold text-neutral-900">
-                Recent posts
+                Related posts
               </div>
               <div className="mt-4 grid gap-3 md:grid-cols-3">
-                {recent.map((p) => (
+                {related.map((p) => (
                   <Link
                     key={p.slug}
                     href={`/blog/${p.slug}`}
@@ -219,6 +218,9 @@ export default async function BlogPostPage({
                     </div>
                     <div className="mt-1 text-xs text-neutral-600">
                       {p.description}
+                    </div>
+                    <div className="mt-2 text-[11px] text-neutral-500">
+                      {p.publishedAt} · {getReadingTimeMinutes(p.markdown)} min read
                     </div>
                   </Link>
                 ))}

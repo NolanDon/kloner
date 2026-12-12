@@ -3730,3 +3730,83 @@ export function getBlogPostBySlug(slug: string): BlogPost | null {
   if (!post) return null;
   return { ...post, markdown: withKlonerCta(post.markdown) };
 }
+
+// Related-posts selection (board #105, unblocks #107 orphan fix).
+// Pure tag relevance left 17 of 69 live posts with no related-block inlink
+// (the old "Recent posts" block linked the same newest 3 from every post).
+// This picks 3 per post by shared-tag/slug relevance with a coverage penalty
+// for posts already picked often, processed in slug order so the result is
+// deterministic. Simulated on main b001b332 (Dec 12, 2026): every live post
+// gets at least one related-block inlink, max 4, picks stay on-topic.
+const RELATED_SLUG_STOPWORDS = new Set([
+  "a", "the", "to", "for", "website", "clone", "cloning", "kloner", "vs",
+  "how", "best", "ai", "your", "with", "from", "in", "of", "on",
+]);
+
+function relatedSlugTokens(slug: string): Set<string> {
+  return new Set(
+    slug.split("-").filter((token) => token && !RELATED_SLUG_STOPWORDS.has(token))
+  );
+}
+
+let relatedPostsCache: Map<string, BlogPost[]> | null = null;
+
+function buildRelatedPosts(): Map<string, BlogPost[]> {
+  const live = BLOG_POSTS.filter((post) => !RETIRED_BLOG_SLUGS.has(post.slug))
+    .slice()
+    .sort((a, b) => (a.slug < b.slug ? -1 : 1));
+  const tagFrequency = new Map<string, number>();
+  for (const post of live) {
+    for (const tag of post.tags) {
+      const key = tag.toLowerCase();
+      tagFrequency.set(key, (tagFrequency.get(key) || 0) + 1);
+    }
+  }
+  const relevance = (a: BlogPost, b: BlogPost): number => {
+    const bTags = new Set(b.tags.map((tag) => tag.toLowerCase()));
+    let score = 0;
+    for (const tag of a.tags) {
+      const key = tag.toLowerCase();
+      if (bTags.has(key)) score += 2 / Math.log(2 + (tagFrequency.get(key) || 0));
+    }
+    const bTokens = relatedSlugTokens(b.slug);
+    for (const token of relatedSlugTokens(a.slug)) {
+      if (bTokens.has(token)) score += 0.6;
+    }
+    return score;
+  };
+  const pickedCount = new Map<string, number>();
+  const result = new Map<string, BlogPost[]>();
+  for (const post of live) {
+    const picks = live
+      .filter((candidate) => candidate.slug !== post.slug)
+      .map((candidate) => ({
+        candidate,
+        score:
+          relevance(post, candidate) -
+          1.5 * (pickedCount.get(candidate.slug) || 0),
+      }))
+      .sort((a, b) =>
+        b.score !== a.score
+          ? b.score - a.score
+          : a.candidate.slug < b.candidate.slug
+            ? -1
+            : 1
+      )
+      .slice(0, 3)
+      .map((entry) => entry.candidate);
+    for (const pick of picks) {
+      pickedCount.set(pick.slug, (pickedCount.get(pick.slug) || 0) + 1);
+    }
+    result.set(post.slug, picks);
+  }
+  return result;
+}
+
+export function getRelatedBlogPosts(slug: string): BlogPost[] {
+  if (!relatedPostsCache) relatedPostsCache = buildRelatedPosts();
+  return (relatedPostsCache.get(String(slug || "").trim()) || []).map((p) => ({
+    ...p,
+    markdown: withKlonerCta(p.markdown),
+  }));
+}

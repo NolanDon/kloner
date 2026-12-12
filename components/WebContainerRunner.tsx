@@ -1251,6 +1251,9 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
           storage: {
             rootfsIoCorruption: backendDebug?.storage?.rootfsIoCorruption ?? null,
           },
+          // Card 335: keep the CSP detail the violation handler captured, or the
+          // Slack alert cannot say which address was blocked.
+          csp: backendDebug?.csp && typeof backendDebug.csp === 'object' ? backendDebug.csp : null,
         },
       },
       alertKey,

@@ -78,8 +78,12 @@ import { isWorkspacePreviewConnectionFailure, workspacePreviewConnectionMessage 
 import { summarizeRestorePointDiff, buildRestorePointDiffPreview } from "@/src/lib/restorePointDiff";
 import { stripWorkspaceInternalSummaryMetadata } from "@/src/lib/workspaceAgentSummary";
 import {
+    AGENT_LANGUAGES,
+    AGENT_LANGUAGE_NATIVE_LABELS,
     detectAgentLanguage,
+    detectBrowserAgentLanguage,
     languagePreferenceAnswer,
+    languagePreferenceConfirmation,
     languagePreferencePrompt,
     normalizeAgentLanguage,
     type AgentLanguage,
@@ -1231,6 +1235,15 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
     const languageProfileLoadedRef = useRef(false);
     const languagePreferencePromptedRef = useRef(false);
     const languagePreferencePendingRef = useRef<AgentLanguage | null>(null);
+    // The browser's own language, used only when the user has no saved
+    // preference: a French browser means French replies from the first
+    // message, instead of English until the user types in French.
+    const browserAgentLanguageRef = useRef<AgentLanguage | null>(null);
+    // Effective reply language shown in the picker: saved preference, else
+    // browser language, else English. State (not just the ref) so picking a
+    // language re-renders the control.
+    const [agentLanguage, setAgentLanguage] = useState<AgentLanguage>("en");
+    const [agentLanguageSaving, setAgentLanguageSaving] = useState(false);
     useEffect(() => {
         if (!user?.uid) return;
         let cancelled = false;
@@ -1242,6 +1255,13 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                 const preference = normalizeAgentLanguage(profile.language);
                 agentLanguagePreferenceRef.current = preference;
                 languagePreferencePromptedRef.current = profile.prompted === true;
+                if (preference) {
+                    setAgentLanguage(preference);
+                } else {
+                    const browserLanguage = detectBrowserAgentLanguage();
+                    browserAgentLanguageRef.current = browserLanguage;
+                    if (browserLanguage) setAgentLanguage(browserLanguage);
+                }
             })
             .catch(() => {})
             .finally(() => {
@@ -1730,6 +1750,44 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
         if (csrf) headers["x-csrf"] = String(csrf);
         return headers;
     }, []);
+
+    // Language picker in the editor: saves the choice as the preference
+    // right away, so the next reply (and every later one) uses it.
+    const changeAgentLanguage = useCallback(async (nextLanguage: AgentLanguage) => {
+        if (agentLanguageSaving || nextLanguage === agentLanguagePreferenceRef.current) return;
+        setAgentLanguageSaving(true);
+        try {
+            const response = await fetch("/api/profile/agent-language", {
+                method: "PATCH",
+                credentials: "include",
+                headers: { ...(await withCsrfHeaders()), "content-type": "application/json" },
+                body: JSON.stringify({ language: nextLanguage, prompted: true }),
+            });
+            if (!response.ok) throw new Error("Could not save the language preference.");
+            agentLanguagePreferenceRef.current = nextLanguage;
+            languagePreferencePromptedRef.current = true;
+            languagePreferencePendingRef.current = null;
+            setAgentLanguage(nextLanguage);
+            setMessages((previous) => [...previous, {
+                id: `language_pick_${Date.now()}`,
+                role: "assistant",
+                content: languagePreferenceConfirmation(nextLanguage),
+                timestamp: new Date(),
+                type: "text",
+            }]);
+        } catch {
+            setAgentLanguage(agentLanguagePreferenceRef.current || browserAgentLanguageRef.current || "en");
+            setMessages((previous) => [...previous, {
+                id: `language_pick_error_${Date.now()}`,
+                role: "assistant",
+                content: "I couldn't save that language preference. Please try again.",
+                timestamp: new Date(),
+                type: "text",
+            }]);
+        } finally {
+            setAgentLanguageSaving(false);
+        }
+    }, [agentLanguageSaving, withCsrfHeaders]);
 
     const formatChatRestorePointTime = useCallback((value: string | null | undefined): string => {
         if (!value) return "Unknown time";
@@ -6301,10 +6359,18 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                     }))
                     .filter((entry) => entry.content.length > 0);
                 const detectedLanguage = detectAgentLanguage(messageInput);
-                const responseLanguage = agentLanguagePreferenceRef.current || detectedLanguage || "en";
+                // Preference first, then what the user just typed, then the
+                // browser's language, then English. A French browser means a
+                // French reply from the first message, not English until the
+                // user happens to type in French.
+                const askLanguage = detectedLanguage ?? browserAgentLanguageRef.current;
+                const responseLanguage = agentLanguagePreferenceRef.current || detectedLanguage || browserAgentLanguageRef.current || "en";
+                // Never ask about English: an English browser is the default,
+                // not a preference worth confirming.
                 const shouldAskLanguagePreference = !agentLanguagePreferenceRef.current
                     && !languagePreferencePromptedRef.current
-                    && detectedLanguage != null;
+                    && askLanguage != null
+                    && askLanguage !== "en";
                 await runWorkspaceAutonomyAgentV3({
                     query: messageInput,
                     responseLanguage,
@@ -6323,13 +6389,13 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                     attachments: requestAttachments,
                     paletteChangeId: opts?.paletteChangeId,
                 });
-                if (shouldAskLanguagePreference && detectedLanguage) {
-                    languagePreferencePendingRef.current = detectedLanguage;
+                if (shouldAskLanguagePreference && askLanguage) {
+                    languagePreferencePendingRef.current = askLanguage;
                     languagePreferencePromptedRef.current = true;
                     setMessages((previous) => [...previous, {
                         id: `language_prompt_${Date.now()}`,
                         role: "assistant",
-                        content: languagePreferencePrompt(detectedLanguage),
+                        content: languagePreferencePrompt(askLanguage),
                         timestamp: new Date(),
                         type: "text",
                     }]);
@@ -9638,6 +9704,23 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                         })}
                     </div>
                 ) : null}
+
+                <div className="mb-3 flex items-center gap-2">
+                    <label htmlFor="agent-language-picker" className="shrink-0 text-[11px] font-medium text-neutral-500">Reply language</label>
+                    <select
+                        id="agent-language-picker"
+                        value={agentLanguage}
+                        disabled={agentLanguageSaving}
+                        onChange={(e) => { void changeAgentLanguage(normalizeAgentLanguage(e.target.value) ?? "en"); }}
+                        aria-label="Reply language"
+                        className="rounded-full border border-neutral-200 bg-white px-2 py-1 text-[11px] font-medium text-neutral-600 focus:outline-none disabled:opacity-50"
+                    >
+                        {(Object.keys(AGENT_LANGUAGES) as AgentLanguage[]).map((code) => (
+                            <option key={code} value={code}>{AGENT_LANGUAGE_NATIVE_LABELS[code]}</option>
+                        ))}
+                    </select>
+                    {agentLanguageSaving ? <span className="text-[11px] text-neutral-400">Saving…</span> : null}
+                </div>
 
                 {attachmentError ? <p role="alert" className="mb-2 text-sm text-red-600">{attachmentError}</p> : null}
                 {imageAttachments.length ? <div className="mb-2 flex gap-2">{imageAttachments.map(image => <div key={image.id} className="relative"><img alt={image.name} src={`/api/app-builder/${appId}/chat-attachments?id=${image.id}`} className="h-16 w-20 rounded-xl border object-cover" /><button type="button" aria-label={`Remove ${image.name}`} className="absolute -right-1 -top-1 rounded-full bg-neutral-800 p-1 text-white" onClick={() => setImageAttachments(current => current.filter(item => item.id !== image.id))}><X className="h-3 w-3" /></button></div>)}</div> : null}

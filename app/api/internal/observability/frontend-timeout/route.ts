@@ -98,6 +98,12 @@ export async function POST(req: NextRequest) {
             const machineState = cleanText((backendDebug as any)?.machine?.state, 120);
             const machineRestartCount = cleanNumber((backendDebug as any)?.machine?.restartCount);
             const compileSummary = cleanText((backendDebug as any)?.compile?.summary, 300);
+            // Card 335: surface which address the browser blocked, or the CSP
+            // alert cannot be actioned.
+            const cspDebug = (backendDebug as any)?.csp && typeof (backendDebug as any).csp === "object" ? (backendDebug as any).csp : {};
+            const cspBlockedUri = cleanText(cspDebug?.blockedURI, 500);
+            const cspDirective = cleanText(cspDebug?.effectiveDirective, 80);
+            const cspSourceFile = cleanText(cspDebug?.sourceFile, 500);
             const rootfsIoCorruption =
                 typeof (backendDebug as any)?.storage?.rootfsIoCorruption === "boolean"
                     ? (backendDebug as any).storage.rootfsIoCorruption
@@ -142,6 +148,7 @@ export async function POST(req: NextRequest) {
                 action.startsWith("url_capture") && backendStatus
                     ? `backendStatus=${backendStatus}`
                     : "",
+                cspBlockedUri ? `blocked=${cspBlockedUri}` : "",
             ]
                 .filter(Boolean)
                 .join(" | ");
@@ -198,6 +205,13 @@ export async function POST(req: NextRequest) {
                             storage: {
                                 rootfsIoCorruption,
                             },
+                            csp: cspBlockedUri || cspDirective || cspSourceFile
+                                ? {
+                                      effectiveDirective: cspDirective || undefined,
+                                      blockedURI: cspBlockedUri || undefined,
+                                      sourceFile: cspSourceFile || undefined,
+                                  }
+                                : undefined,
                         },
                     },
                 },
