@@ -74,6 +74,12 @@ const nextConfig = {
     },
     async redirects() {
         return [
+            {
+                source: '/:path*',
+                has: [{ type: 'host', value: 'www.kloner.app' }],
+                destination: 'https://kloner.app/:path*',
+                permanent: true,
+            },
             { source: '/blog/how-to-clone-apps', destination: '/blog/clone-web-app-ui', permanent: true },
             { source: '/blog/website-clone', destination: '/blog/how-to-clone-a-website', permanent: true },
             { source: '/blog/clone-site', destination: '/blog/how-to-clone-a-website', permanent: true },

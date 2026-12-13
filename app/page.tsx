@@ -67,6 +67,15 @@ export default function Page() {
         operatingSystem: "Web",
         description: "AI website cloner for recreating, editing, and deploying websites from public URLs.",
         url: "https://kloner.app/",
+        image: "https://kloner.app/images/opengraph.jpg",
+        offers: {
+          "@type": "AggregateOffer",
+          priceCurrency: "USD",
+          lowPrice: "0",
+          highPrice: "29",
+          offerCount: 2,
+          url: "https://kloner.app/price",
+        },
       },
     ],
   };

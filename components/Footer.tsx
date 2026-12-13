@@ -34,6 +34,7 @@ const FOOTER_SECTIONS: Array<{ title: string; items: LinkItem[]; note?: { atInde
       { label: "Security", href: "/security" },
       { label: "AI instructions", href: "/ai-instructions" },
       { label: "Kloner Vercel EULA", href: "/legal/kloner-vercel-eula" },
+      { label: "Copyright Policy", href: "/legal/copyright" },
     ],
   },
   {

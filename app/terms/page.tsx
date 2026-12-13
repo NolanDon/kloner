@@ -7,14 +7,52 @@ const ACCENT = "#FF8D21";
 export const metadata: Metadata = {
     title: "Terms",
     description:
-        "Kloner terms and conditions: account usage, credits, exports, and responsibility for third‑party content.",
+        "Kloner terms and conditions: account usage, credits, exports, deployment, and your responsibility for third-party content you clone or publish.",
     alternates: { canonical: "https://kloner.app/terms" },
-    openGraph: { url: "https://kloner.app/terms" },
+    openGraph: {
+        title: "Terms",
+        description:
+            "Kloner terms and conditions: account usage, credits, exports, deployment, and your responsibility for third-party content you clone or publish.",
+        url: "https://kloner.app/terms",
+        siteName: "Kloner",
+        type: "website",
+        images: [{ url: "/images/opengraph.jpg", width: 1200, height: 630, alt: "Kloner AI website cloner" }],
+    },
+    twitter: {
+        card: "summary_large_image",
+        title: "Terms",
+        description:
+            "Kloner terms and conditions: account usage, credits, exports, deployment, and your responsibility for third-party content you clone or publish.",
+        images: ["/images/opengraph.jpg"],
+    },
+};
+
+
+const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+        {
+            "@type": "WebPage",
+            "@id": "https://kloner.app/terms",
+            url: "https://kloner.app/terms",
+            name: "Terms | Kloner",
+            description: "Kloner terms and conditions: account usage, credits, exports, deployment, and your responsibility for third-party content you clone or publish.",
+            isPartOf: { "@type": "WebSite", name: "Kloner", url: "https://kloner.app/" },
+        },
+        {
+            "@type": "BreadcrumbList",
+            itemListElement: [
+                { "@type": "ListItem", position: 1, name: "Home", item: "https://kloner.app/" },
+                { "@type": "ListItem", position: 2, name: "Terms", item: "https://kloner.app/terms" },
+            ],
+        },
+    ],
 };
 
 export default function TermsPage(): JSX.Element {
     return (
         <main className="min-h-screen bg-white py-[80px] text-neutral-900">
+            <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
             <NavBar />
             <div className="pt-28 pb-16 px-4">
                 <div className="mx-auto max-w-3xl">

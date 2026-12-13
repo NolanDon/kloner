@@ -5,23 +5,25 @@ import AboutClient from "./AboutClient";
 export const metadata: Metadata = {
     title: "About Kloner",
     description:
-        "Kloner turns a live website into a starting point you can make your own.",
+        "Kloner turns a live website into an editable starting point you can make your own. Clone a public URL, refine the design, and publish your version.",
     alternates: {
         canonical: "https://kloner.app/about",
     },
     openGraph: {
         title: "About Kloner",
         description:
-            "Kloner turns a live website into a starting point you can make your own.",
+            "Kloner turns a live website into an editable starting point you can make your own. Clone a public URL, refine the design, and publish your version.",
         url: "https://kloner.app/about",
         siteName: "Kloner",
         type: "website",
+        images: [{ url: "/images/opengraph.jpg", width: 1200, height: 630, alt: "Kloner AI website cloner" }],
     },
     twitter: {
-        card: "summary",
+        card: "summary_large_image",
+        images: ["/images/opengraph.jpg"],
         title: "About Kloner",
         description:
-            "Kloner turns a live website into a starting point you can make your own.",
+            "Kloner turns a live website into an editable starting point you can make your own. Clone a public URL, refine the design, and publish your version.",
     },
 };
 
@@ -69,7 +71,7 @@ export default function Page() {
                 url: "https://kloner.app/about",
                 name: "About Kloner",
                 description:
-                    "Kloner turns a live website into a starting point you can make your own.",
+                    "Kloner turns a live website into an editable starting point you can make your own. Clone a public URL, refine the design, and publish your version.",
                 about: { "@id": "https://kloner.app/#organization" },
             },
             {

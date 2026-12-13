@@ -10,12 +10,50 @@ export const metadata: Metadata = {
     description:
         "End User License Agreement for the Kloner + Vercel integration. Usage terms for connecting Kloner to your Vercel account.",
     alternates: { canonical: "https://kloner.app/legal/kloner-vercel-eula" },
-    openGraph: { url: "https://kloner.app/legal/kloner-vercel-eula" },
+    openGraph: {
+        title: "Kloner + Vercel EULA",
+        description:
+            "End User License Agreement for the Kloner + Vercel integration. Usage terms for connecting Kloner to your Vercel account.",
+        url: "https://kloner.app/legal/kloner-vercel-eula",
+        siteName: "Kloner",
+        type: "website",
+        images: [{ url: "/images/opengraph.jpg", width: 1200, height: 630, alt: "Kloner AI website cloner" }],
+    },
+    twitter: {
+        card: "summary_large_image",
+        title: "Kloner + Vercel EULA",
+        description:
+            "End User License Agreement for the Kloner + Vercel integration. Usage terms for connecting Kloner to your Vercel account.",
+        images: ["/images/opengraph.jpg"],
+    },
+};
+
+
+const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+        {
+            "@type": "WebPage",
+            "@id": "https://kloner.app/legal/kloner-vercel-eula",
+            url: "https://kloner.app/legal/kloner-vercel-eula",
+            name: "Kloner + Vercel EULA | Kloner",
+            description: "End User License Agreement for the Kloner + Vercel integration. Usage terms for connecting Kloner to your Vercel account.",
+            isPartOf: { "@type": "WebSite", name: "Kloner", url: "https://kloner.app/" },
+        },
+        {
+            "@type": "BreadcrumbList",
+            itemListElement: [
+                { "@type": "ListItem", position: 1, name: "Home", item: "https://kloner.app/" },
+                { "@type": "ListItem", position: 2, name: "Kloner + Vercel EULA", item: "https://kloner.app/legal/kloner-vercel-eula" },
+            ],
+        },
+    ],
 };
 
 export default function KlonerVercelEulaPage() {
     return (
         <div className="min-h-screen bg-neutral-50 text-neutral-900">
+            <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
             <NavBar />
             <main className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 pt-[96px] pb-16">
                 {/* Eyebrow + title */}

@@ -5,13 +5,52 @@ import Footer from "@/components/Footer";
 
 export const metadata: Metadata = {
   title: "Copyright and Abuse Policy",
-  description: "How to report copyright infringement, privacy concerns, abuse, or illegal content involving Kloner.",
+  description: "How to report copyright infringement, privacy concerns, abuse, or illegal content involving Kloner, and what information to include in your report.",
   alternates: { canonical: "https://kloner.app/legal/copyright" },
+openGraph: {
+      title: "Copyright and Abuse Policy",
+      description:
+          "How to report copyright infringement, privacy concerns, abuse, or illegal content involving Kloner, and what information to include in your report.",
+      url: "https://kloner.app/legal/copyright",
+      siteName: "Kloner",
+      type: "website",
+      images: [{ url: "/images/opengraph.jpg", width: 1200, height: 630, alt: "Kloner AI website cloner" }],
+  },
+  twitter: {
+      card: "summary_large_image",
+      title: "Copyright and Abuse Policy",
+      description:
+          "How to report copyright infringement, privacy concerns, abuse, or illegal content involving Kloner, and what information to include in your report.",
+      images: ["/images/opengraph.jpg"],
+  },
+};
+
+
+const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+        {
+            "@type": "WebPage",
+            "@id": "https://kloner.app/legal/copyright",
+            url: "https://kloner.app/legal/copyright",
+            name: "Copyright and Abuse Policy | Kloner",
+            description: "How to report copyright infringement, privacy concerns, abuse, or illegal content involving Kloner, and what information to include in your report.",
+            isPartOf: { "@type": "WebSite", name: "Kloner", url: "https://kloner.app/" },
+        },
+        {
+            "@type": "BreadcrumbList",
+            itemListElement: [
+                { "@type": "ListItem", position: 1, name: "Home", item: "https://kloner.app/" },
+                { "@type": "ListItem", position: 2, name: "Copyright and Abuse Policy", item: "https://kloner.app/legal/copyright" },
+            ],
+        },
+    ],
 };
 
 export default function CopyrightPolicyPage(): JSX.Element {
   return (
     <main className="min-h-screen bg-white py-[80px] text-neutral-900">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       <NavBar />
       <div className="px-4 pb-16 pt-28">
         <article className="mx-auto max-w-3xl space-y-8 text-sm leading-relaxed text-neutral-800">

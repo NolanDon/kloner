@@ -10,12 +10,50 @@ export const metadata: Metadata = {
     description:
         "Compare cloning vs rebuilding, hosting tradeoffs, and export options with practical guidance to choose the right approach for your project.",
     alternates: { canonical: "https://kloner.app/compare" },
-    openGraph: { url: "https://kloner.app/compare" },
+    openGraph: {
+        title: "Compare",
+        description:
+            "Compare cloning vs rebuilding, hosting tradeoffs, and export options with practical guidance to choose the right approach for your project.",
+        url: "https://kloner.app/compare",
+        siteName: "Kloner",
+        type: "website",
+        images: [{ url: "/images/opengraph.jpg", width: 1200, height: 630, alt: "Kloner AI website cloner" }],
+    },
+    twitter: {
+        card: "summary_large_image",
+        title: "Compare",
+        description:
+            "Compare cloning vs rebuilding, hosting tradeoffs, and export options with practical guidance to choose the right approach for your project.",
+        images: ["/images/opengraph.jpg"],
+    },
+};
+
+
+const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+        {
+            "@type": "WebPage",
+            "@id": "https://kloner.app/compare",
+            url: "https://kloner.app/compare",
+            name: "Compare | Kloner",
+            description: "Compare cloning vs rebuilding, hosting tradeoffs, and export options with practical guidance to choose the right approach for your project.",
+            isPartOf: { "@type": "WebSite", name: "Kloner", url: "https://kloner.app/" },
+        },
+        {
+            "@type": "BreadcrumbList",
+            itemListElement: [
+                { "@type": "ListItem", position: 1, name: "Home", item: "https://kloner.app/" },
+                { "@type": "ListItem", position: 2, name: "Compare", item: "https://kloner.app/compare" },
+            ],
+        },
+    ],
 };
 
 export default function ComparePage(): JSX.Element {
     return (
         <main className="min-h-screen bg-neutral-50 text-neutral-900">
+            <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
             <NavBar />
             <div className="pt-28 pb-20 px-4">
                 <section className="mx-auto max-w-6xl">

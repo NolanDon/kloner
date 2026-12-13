@@ -45,6 +45,10 @@ export async function generateMetadata({
       title: post.title,
       description: metaDescription,
       siteName: "Kloner",
+      publishedTime: post.publishedAt,
+      modifiedTime: post.updatedAt || post.publishedAt,
+      authors: ["Kloner Editorial"],
+      tags: post.tags,
       images: [
         {
           url: "/images/opengraph.jpg",
@@ -90,6 +94,7 @@ export default async function BlogPostPage({
     url,
     datePublished: post.publishedAt,
     dateModified: post.updatedAt || post.publishedAt,
+    image: "https://kloner.app/images/opengraph.jpg",
     author: {
       "@type": "Organization",
       name: "Kloner",
@@ -99,6 +104,10 @@ export default async function BlogPostPage({
       "@type": "Organization",
       name: "Kloner",
       url: getSiteUrl(),
+      logo: {
+        "@type": "ImageObject",
+        url: "https://kloner.app/images/kloner-wordmark.svg",
+      },
     },
     mainEntityOfPage: {
       "@type": "WebPage",
@@ -119,6 +128,16 @@ export default async function BlogPostPage({
         })),
       }
     : null;
+
+  const breadcrumbJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: "https://kloner.app/" },
+      { "@type": "ListItem", position: 2, name: "Blog", item: "https://kloner.app/blog" },
+      { "@type": "ListItem", position: 3, name: post.h1 || post.title, item: url },
+    ],
+  };
 
   const related = getRelatedBlogPosts(post.slug);
 
@@ -233,6 +252,10 @@ export default async function BlogPostPage({
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
       />
       {faqJsonLd ? (
         <script

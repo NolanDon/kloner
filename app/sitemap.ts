@@ -3,19 +3,26 @@ import { getAllBlogPosts, getBlogIndexUrl, getBlogPostUrl, getSiteUrl } from "@/
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const site = getSiteUrl();
+  const updated = new Date("2026-12-12");
 
   const staticRoutes: MetadataRoute.Sitemap = [
-    { url: `${site}/`, priority: 1.0 },
-    { url: `${site}/about`, priority: 0.8 },
-    { url: `${site}/price`, priority: 0.8 },
-    { url: `${site}/community-builds`, priority: 0.8 },
-    { url: `${site}/compare`, priority: 0.6 },
-    { url: `${site}/contact`, priority: 0.6 },
-    { url: `${site}/partners`, priority: 0.5 },
-    { url: `${site}/privacy`, priority: 0.5 },
-    { url: `${site}/terms`, priority: 0.5 },
-    { url: `${site}/legal/kloner-vercel-eula`, priority: 0.5 },
-    { url: getBlogIndexUrl(), priority: 0.7 },
+    { url: `${site}/`, lastModified: updated, priority: 1.0 },
+    { url: `${site}/about`, lastModified: updated, priority: 0.8 },
+    { url: `${site}/price`, lastModified: updated, priority: 0.8 },
+    { url: `${site}/community-builds`, lastModified: updated, priority: 0.8 },
+    { url: `${site}/compare`, lastModified: updated, priority: 0.6 },
+    { url: `${site}/contact`, lastModified: updated, priority: 0.6 },
+    { url: `${site}/partners`, lastModified: updated, priority: 0.5 },
+    { url: `${site}/privacy`, lastModified: updated, priority: 0.5 },
+    { url: `${site}/terms`, lastModified: updated, priority: 0.5 },
+    { url: `${site}/security`, priority: 0.5 },
+    { url: `${site}/ai-instructions`, priority: 0.5 },
+    { url: `${site}/legal/copyright`, lastModified: updated, priority: 0.5 },
+    { url: `${site}/legal/kloner-vercel-eula`, lastModified: updated, priority: 0.5 },
+    { url: `${site}/integrations/vercel`, lastModified: updated, priority: 0.6 },
+    { url: `${site}/integrations/vercel/docs`, lastModified: updated, priority: 0.5 },
+    { url: `${site}/integrations/vercel/support`, lastModified: updated, priority: 0.5 },
+    { url: getBlogIndexUrl(), lastModified: updated, priority: 0.7 },
   ];
 
   const blogRoutes: MetadataRoute.Sitemap = getAllBlogPosts().map((p) => ({

@@ -9,12 +9,50 @@ export const metadata: Metadata = {
     description:
         "Explore Kloner partnerships for creators, affiliates, and agencies. Earn commissions or deliver faster by cloning and refining sites with an AI agent.",
     alternates: { canonical: "https://kloner.app/partners" },
-    openGraph: { url: "https://kloner.app/partners" },
+    openGraph: {
+        title: "Partnerships",
+        description:
+            "Explore Kloner partnerships for creators, affiliates, and agencies. Earn commissions or deliver faster by cloning and refining sites with an AI agent.",
+        url: "https://kloner.app/partners",
+        siteName: "Kloner",
+        type: "website",
+        images: [{ url: "/images/opengraph.jpg", width: 1200, height: 630, alt: "Kloner AI website cloner" }],
+    },
+    twitter: {
+        card: "summary_large_image",
+        title: "Partnerships",
+        description:
+            "Explore Kloner partnerships for creators, affiliates, and agencies. Earn commissions or deliver faster by cloning and refining sites with an AI agent.",
+        images: ["/images/opengraph.jpg"],
+    },
+};
+
+
+const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+        {
+            "@type": "WebPage",
+            "@id": "https://kloner.app/partners",
+            url: "https://kloner.app/partners",
+            name: "Partnerships | Kloner",
+            description: "Explore Kloner partnerships for creators, affiliates, and agencies. Earn commissions or deliver faster by cloning and refining sites with an AI agent.",
+            isPartOf: { "@type": "WebSite", name: "Kloner", url: "https://kloner.app/" },
+        },
+        {
+            "@type": "BreadcrumbList",
+            itemListElement: [
+                { "@type": "ListItem", position: 1, name: "Home", item: "https://kloner.app/" },
+                { "@type": "ListItem", position: 2, name: "Partnerships", item: "https://kloner.app/partners" },
+            ],
+        },
+    ],
 };
 
 export default function PartnersPage(): JSX.Element {
     return (
         <main className="min-h-screen bg-neutral-50 text-neutral-900">
+            <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
             <NavBar />
 
             <section className="pt-28 pb-20 px-4">
@@ -109,6 +147,11 @@ export default function PartnersPage(): JSX.Element {
                         </section>
                     </div>
                 </div>
+            </section>
+            <section className="mx-auto max-w-3xl px-4 pb-20 text-sm leading-7 text-neutral-700">
+                <h2 className="text-xl font-semibold text-neutral-900">How partnerships work</h2>
+                <p className="mt-3">Creators can show Kloner in tutorials, redesign videos, and build-in-public posts, using a public URL as the starting point and their own copy, images, and branding in the result. Affiliates get tracking links and simple copy, and earn a recurring commission when referred teams upgrade to paid plans. Agencies use Kloner to capture and preview a reference layout quickly, then move exported code into their own repositories and deployment pipeline.</p>
+                <p className="mt-3">In every case you keep ownership of your domains, URLs, exports, and campaigns, and you stay responsible for the material you publish. Clone only sites you own or have permission to rebuild, and replace brand-specific copy and assets before anything goes live for a client.</p>
             </section>
             <Footer />
         </main>

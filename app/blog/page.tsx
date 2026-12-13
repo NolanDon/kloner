@@ -12,15 +12,47 @@ export const metadata: Metadata = {
   title: "Blog",
   description:
     "Articles on AI app cloning, website cloning, fast MVP testing, and practical AI agents for building and shipping products.",
-  alternates: { canonical: getBlogIndexUrl() },
-  openGraph: { url: getBlogIndexUrl() },
+  alternates: { canonical: getBlogIndexUrl(), types: { "application/rss+xml": "https://kloner.app/blog/rss.xml" } },
+openGraph: {
+      title: "Blog",
+      description:
+          "Articles on AI app cloning, website cloning, fast MVP testing, and practical AI agents for building and shipping products.",
+      url: "https://kloner.app/blog",
+      siteName: "Kloner",
+      type: "website",
+      images: [{ url: "/images/opengraph.jpg", width: 1200, height: 630, alt: "Kloner AI website cloner" }],
+  },
+  twitter: {
+      card: "summary_large_image",
+      title: "Blog",
+      description:
+          "Articles on AI app cloning, website cloning, fast MVP testing, and practical AI agents for building and shipping products.",
+      images: ["/images/opengraph.jpg"],
+  },
 };
 
 export default function BlogIndexPage() {
   const posts = getAllBlogPosts();
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Blog",
+    "@id": "https://kloner.app/blog",
+    url: "https://kloner.app/blog",
+    name: "Kloner Blog",
+    description: "Articles on AI app cloning, website cloning, fast MVP testing, and practical AI agents for building and shipping products.",
+    publisher: { "@type": "Organization", name: "Kloner", url: "https://kloner.app/" },
+    blogPost: posts.map((post) => ({
+      "@type": "BlogPosting",
+      headline: post.h1 || post.title,
+      url: `https://kloner.app/blog/${post.slug}`,
+      datePublished: post.publishedAt,
+      dateModified: post.updatedAt || post.publishedAt,
+    })),
+  };
 
   return (
     <main className="min-h-screen bg-neutral-50 text-neutral-900">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       <NavBar />
 
       <section className="pt-28 pb-20 px-4">
