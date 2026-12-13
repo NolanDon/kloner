@@ -15,9 +15,11 @@ export const metadata: Metadata = {
         url: "https://kloner.app/security",
         siteName: "Kloner",
         type: "website",
+        images: [{ url: "/images/opengraph.jpg", width: 1200, height: 630, alt: "Kloner AI website cloner" }],
     },
     twitter: {
-        card: "summary",
+        card: "summary_large_image",
+        images: ["/images/opengraph.jpg"],
         title: "Security and Data Protection | Kloner",
         description:
             "How Kloner handles the pages you clone and the data in your account: what it copies, how it is stored, how long it is kept, and how to request deletion.",

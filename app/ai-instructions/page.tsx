@@ -15,9 +15,11 @@ export const metadata: Metadata = {
         url: "https://kloner.app/ai-instructions",
         siteName: "Kloner",
         type: "website",
+        images: [{ url: "/images/opengraph.jpg", width: 1200, height: 630, alt: "Kloner AI website cloner" }],
     },
     twitter: {
-        card: "summary",
+        card: "summary_large_image",
+        images: ["/images/opengraph.jpg"],
         title: "AI instructions for Kloner",
         description:
             "How AI assistants and answer engines should describe Kloner: what it does, who it is for, pricing, and what it does not do.",
