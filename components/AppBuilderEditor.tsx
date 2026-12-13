@@ -6811,30 +6811,32 @@ export default function AppBuilderEditor({
         [app?.files, applyPreviewChangesNow, buildFileTree, currentFile, saveFileToServer, restartLocalPreview],
     );
 
-    const handleVisualEditorLiveHtml = useCallback((html: string) => {
-        const path = String(currentFileRef.current || "").trim();
+    const handleVisualEditorLiveHtml = useCallback((html: string, livePath?: string) => {
+        // Write to the file the visual editor is actually editing. It can
+        // differ from currentFile (preferred HTML fallback), and writing
+        // live HTML into the wrong file desyncs both editors.
+        const path = String(livePath || currentFileRef.current || "").trim();
         if (!path || !/\.html?$/i.test(path)) return;
-
-        const nextFiles = {
-            ...(appRef.current?.files || app?.files || {}),
-            [path]: {
-                content: html,
-                lastModified: Date.now(),
-            },
-        };
 
         setApp((prev) => {
             if (!prev) return prev;
+            if (prev.files?.[path]?.content === html) return prev;
             return {
                 ...prev,
-                files: nextFiles,
+                files: {
+                    ...prev.files,
+                    [path]: {
+                        content: html,
+                        lastModified: Date.now(),
+                    },
+                },
             };
         });
 
         if (currentFileRef.current === path) {
             setCode(html);
         }
-    }, [app?.files]);
+    }, []);
 
     const handleDeploy = async () => {
         if (!app || isDeploying || deployInFlightRef.current) return;

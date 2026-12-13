@@ -140,7 +140,7 @@ type Props = {
     onConnectVercel?: () => void;
     hasVercelProject?: boolean;
     onPrepareVercelProject?: () => Promise<boolean> | boolean;
-    onLiveHtml?: (html: string) => void;
+    onLiveHtml?: (html: string, path?: string) => void;
     isFilesHydrated?: boolean;
     filesHydrationProgress?: number | null;
     isPreviewReady?: boolean;
@@ -1407,6 +1407,19 @@ export function AppPreviewEditorCore({
     const [mode, setMode] = useState<ViewMode>("preview");
     const [device, setDevice] = useState<Device>("desktop");
     const [dirty, setDirty] = useState(false);
+    // Last HTML this editor pushed up via onLiveHtml. The parent writes it
+    // into app.files, which flows back down as initialHtml. That echo must
+    // not reset the draft/dirty/history (see the initialHtml effect below),
+    // or flush-before-exit sees dirty=false and never persists the edit,
+    // leaving the AI editor preview showing stale HTML.
+    const lastEmittedLiveHtmlRef = useRef<string>("");
+    const emitLive = useCallback(
+        (html: string) => {
+            lastEmittedLiveHtmlRef.current = html;
+            onLiveHtml?.(html, currentHtmlPath || undefined);
+        },
+        [currentHtmlPath, onLiveHtml]
+    );
     const [savingDraft, setSavingDraft] = useState(false);
     const [exporting, setExporting] = useState(false);
     const [localTrialCheckoutBusy, setLocalTrialCheckoutBusy] = useState(false);
@@ -2131,7 +2144,7 @@ export function AppPreviewEditorCore({
             const next = archivePageInHtmlById(prev, pageId);
 
             setPreviewHtml(next);
-            if (onLiveHtml) onLiveHtml(next);
+            emitLive(next);
             setDirty(true);
 
             return next;
@@ -2149,7 +2162,7 @@ export function AppPreviewEditorCore({
             if (!prev) return prev;
             const next = restorePageInHtmlById(prev, pageId);
             setPreviewHtml(next);
-            if (onLiveHtml) onLiveHtml(next);
+            emitLive(next);
             setDirty(true);
             return next;
         });
@@ -2188,7 +2201,7 @@ export function AppPreviewEditorCore({
         setHtmlDraft(cleanedHtml);
         setPreviewHtml(cleanedHtml);
         setDirty(true);
-        if (onLiveHtml) onLiveHtml(cleanedHtml);
+        emitLive(cleanedHtml);
     }
 
     // Dont remove
@@ -2498,12 +2511,6 @@ export function AppPreviewEditorCore({
         return () => window.removeEventListener("keydown", esc);
     }, [tryClearIframeSelection]);
 
-    const emitLive = useCallback(
-        (html: string) => onLiveHtml?.(html),
-        [onLiveHtml]
-    );
-
-
     // DRAFT STATE (in-memory only)
 
     const MAX_HISTORY_SNAPSHOTS = 40;
@@ -2545,6 +2552,19 @@ export function AppPreviewEditorCore({
 
     useEffect(() => {
         const baseHtml = preserveRuntimeScripts ? stripEditorArtifacts(initialHtml || "") : stripScripts(stripEditorArtifacts(initialHtml || ""));
+        // Echo of our own live edit coming back through the parent: the
+        // draft already holds this HTML. Resetting here would clear dirty
+        // and history, so flush-before-exit would skip persisting and the
+        // AI editor preview would stay stale. External changes (AI edits,
+        // restores) do not match the last emitted HTML and still reset.
+        const lastEmitted = lastEmittedLiveHtmlRef.current;
+        if (
+            lastEmitted &&
+            normalizePreviewHtmlForDirtyCheck(baseHtml) ===
+                normalizePreviewHtmlForDirtyCheck(lastEmitted)
+        ) {
+            return;
+        }
         setHtmlDraft(baseHtml);
         setPreviewHtml(baseHtml);
         setDirty(false);
@@ -4711,7 +4731,7 @@ ${scoped} .kl-np-btn{display:inline-flex;align-items:center;justify-content:cent
             setHistoryOpen(true)
             setHtmlDraft(cleanedHtml);
             setPreviewHtml(cleanedHtml);
-            if (onLiveHtml) onLiveHtml(cleanedHtml);
+            emitLive(cleanedHtml);
 
             // 6) Snapshot the *post-AI* full HTML so you can "keep / discard" this edit
             // try {
@@ -5185,6 +5205,7 @@ ${scoped} .kl-np-btn{display:inline-flex;align-items:center;justify-content:cent
                         (updated) => {
                             setHtmlDraft(updated);
                             setDirty(true);
+                            emitLive(updated);
                         },
                         device,
                     );
@@ -7330,7 +7351,7 @@ type AppSourcePreviewEditorProps = {
     hasVercelProject?: boolean;
     onPrepareVercelProject?: () => Promise<boolean> | boolean;
     htmlEntryHints?: unknown;
-    onLiveHtml?: (html: string) => void;
+    onLiveHtml?: (html: string, path?: string) => void;
     isFilesHydrated?: boolean;
     filesHydrationProgress?: number | null;
     isPreviewReady?: boolean;
