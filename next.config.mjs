@@ -74,6 +74,11 @@ const nextConfig = {
     },
     async redirects() {
         return [
+            // Common URL guesses that 404 today (board 362): /price and
+            // /login are canonical, people type these instead.
+            { source: '/pricing', destination: '/price', permanent: true },
+            { source: '/signup', destination: '/login', permanent: false },
+            { source: '/register', destination: '/login', permanent: false },
             {
                 source: '/:path*',
                 has: [{ type: 'host', value: 'www.kloner.app' }],

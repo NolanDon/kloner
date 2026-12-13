@@ -1108,6 +1108,10 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
               storage: {
                 rootfsIoCorruption: backendDebug?.storage?.rootfsIoCorruption ?? null,
               },
+              // Card 335 follow-up: this whitelist rebuild dropped the CSP
+              // detail before reportPreviewAlert could pass it on, so live
+              // CSP alerts still named no blocked address (Dec 12 18:36).
+              csp: backendDebug?.csp && typeof backendDebug.csp === 'object' ? backendDebug.csp : null,
             },
           }
         : null,
