@@ -24,6 +24,9 @@ const cspHeader = [
     "media-src 'self' blob: https://storage.googleapis.com https://firebasestorage.googleapis.com",
     "frame-src 'self' https:",
     "font-src 'self' data:",
+    // Monaco workers are bundled same-origin (board 373); workers may
+    // only ever load from our own origin, never a CDN.
+    "worker-src 'self'",
 ].join("; ");
 
 /** @type {import('next').NextConfig} */

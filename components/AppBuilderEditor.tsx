@@ -3,7 +3,11 @@
 
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
-import Editor from "@monaco-editor/react";
+import dynamic from "next/dynamic";
+
+// Self-hosted Monaco, loaded lazily so the editor bundle stays out of the
+// main chunk. See components/LocalMonacoEditor.tsx (board 373).
+const Editor = dynamic(() => import("./LocalMonacoEditor"), { ssr: false });
 import Image from "next/image";
 import { Folder, File, Upload, Download, X, RefreshCw, MessageSquare, Code, Check, RotateCcw, Database, Rocket, Monitor, SlidersHorizontal, Images, Info, Send, Pencil, Loader2, Share2, ExternalLink, Copy, ChevronDown, ChevronRight, AlertTriangle, Search, Paintbrush, MoreVertical } from "lucide-react";
 import AppBuilderEditorAgentChat from "./AppBuilderEditorAgentChat";
@@ -8351,17 +8355,9 @@ export default function AppBuilderEditor({
                                 <div className="flex-1">
                                     {currentFile ? (
                                         <Editor
-                                            height="100%"
                                             language={getEditorLanguageForPath(currentFile)}
                                             value={code}
                                             onChange={handleCodeChange}
-                                            theme="vs-dark"
-                                            options={{
-                                                minimap: { enabled: false },
-                                                fontSize: 12,
-                                                lineNumbers: "off",
-                                                scrollBeyondLastLine: false,
-                                            }}
                                         />
                                     ) : (
                                         <div className="flex items-center justify-center h-full text-gray-500 text-sm">
