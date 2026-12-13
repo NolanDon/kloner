@@ -22,5 +22,17 @@
   },
   "env": {
     "BACKEND_URL": "https://tracksite-hub.fly.dev"
-  }
+  },
+  "redirects": [
+    {
+      "source": "/blog/app/sitemap.ts/",
+      "destination": "/sitemap.xml",
+      "permanent": true
+    },
+    {
+      "source": "/blog/app/sitemap.ts",
+      "destination": "/sitemap.xml",
+      "permanent": true
+    }
+  ]
 }
