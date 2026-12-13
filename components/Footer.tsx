@@ -22,6 +22,10 @@ const FOOTER_SECTIONS: Array<{ title: string; items: LinkItem[]; note?: { atInde
       { label: "Blog", href: "/blog" },
       { label: "Community builds", href: "/community-builds" },
       { label: "Compare", href: "/compare" },
+      { label: "Vercel integration", href: "/integrations/vercel" },
+      { label: "Integration docs", href: "/integrations/vercel/docs" },
+      { label: "Integration support", href: "/integrations/vercel/support" },
+      { label: "Top up credits", href: "/topup" },
     ],
   },
   {
@@ -50,10 +54,10 @@ const FOOTER_SECTIONS: Array<{ title: string; items: LinkItem[]; note?: { atInde
       { label: "YouTube", href: "https://www.youtube.com/@klonerapp", external: true },
       { label: "Next.js Docs", href: "https://nextjs.org/docs", external: true },
       { label: "Vercel Docs", href: "https://vercel.com/docs", external: true },
-      { label: "Tailwind CSS", href: "https://tailwindcss.com/docs", external: true },
-      { label: "MDN Web Docs", href: "https://developer.mozilla.org/", external: true },
+      { label: "Tailwind CSS", href: "https://tailwindcss.com/docs/installation/using-vite", external: true },
+      { label: "MDN Web Docs", href: "https://developer.mozilla.org/en-US/", external: true },
       { label: "Supabase", href: "https://supabase.com/docs", external: true },
-      { label: "Stripe", href: "https://stripe.com/docs", external: true },
+      { label: "Stripe", href: "https://docs.stripe.com/", external: true },
     ],
   },
 ];
@@ -220,7 +224,7 @@ export default function Footer({ showSeoLinks = true }: { showSeoLinks?: boolean
           <a href="https://saascubes.com" target="_blank" rel="noopener noreferrer" className="hover:text-neutral-800">
             SaaS Cubes
           </a>
-          <a href="https://showmysites.com" target="_blank" rel="noopener noreferrer" className="hover:text-neutral-800">
+          <a href="https://www.showmysites.com/" target="_blank" rel="noopener noreferrer" className="hover:text-neutral-800">
             ShowMySites
           </a>
         </div>

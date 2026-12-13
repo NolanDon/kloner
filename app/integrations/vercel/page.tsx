@@ -28,7 +28,7 @@ export default function KlonerVercelLanding() {
                             </p>
                             <div className="flex flex-wrap gap-3 pt-2">
                                 <Link
-                                    href="https://vercel.com/integrations" // replace with actual marketplace URL
+                                    href="https://vercel.com/marketplace" // replace with actual marketplace URL
                                     className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white shadow-sm"
                                     style={{ background: ACCENT }}
                                 >

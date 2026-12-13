@@ -22,6 +22,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${site}/integrations/vercel`, lastModified: updated, priority: 0.6 },
     { url: `${site}/integrations/vercel/docs`, lastModified: updated, priority: 0.5 },
     { url: `${site}/integrations/vercel/support`, lastModified: updated, priority: 0.5 },
+    { url: `${site}/topup`, lastModified: updated, priority: 0.5 },
     { url: getBlogIndexUrl(), lastModified: updated, priority: 0.7 },
   ];
 

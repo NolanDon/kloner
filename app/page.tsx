@@ -44,6 +44,9 @@ export default function Page() {
         name: "Kloner",
         url: "https://kloner.app/",
         logo: "https://kloner.app/images/kloner-wordmark.svg",
+        email: "support@kloner.app",
+        description: "AI website cloner for recreating, editing, and deploying websites from public URLs.",
+        sameAs: ["https://www.youtube.com/@klonerapp"],
       },
       {
         "@type": "WebSite",
@@ -61,10 +64,13 @@ export default function Page() {
         })),
       },
       {
-        "@type": "SoftwareApplication",
+        // Service, not SoftwareApplication: Google requires a rating or
+        // review for SoftwareApplication rich results and Kloner has no
+        // on-site ratings to mark up honestly (Ahrefs validation error).
+        "@type": "Service",
         name: "Kloner",
-        applicationCategory: "WebApplication",
-        operatingSystem: "Web",
+        serviceType: "AI website cloner",
+        provider: { "@id": "https://kloner.app/#organization" },
         description: "AI website cloner for recreating, editing, and deploying websites from public URLs.",
         url: "https://kloner.app/",
         image: "https://kloner.app/images/opengraph.jpg",
