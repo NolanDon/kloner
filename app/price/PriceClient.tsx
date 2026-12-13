@@ -600,7 +600,7 @@ export default function PriceClient(): JSX.Element {
                         {" · "}
                         <a
                             className="text-neutral-700 hover:text-neutral-900 underline underline-offset-2"
-                            href="https://stripe.com/docs"
+                            href="https://docs.stripe.com/"
                             target="_blank"
                             rel="noopener noreferrer"
                         >
