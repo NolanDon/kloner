@@ -648,6 +648,9 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
   const previewNotReadyRef = useRef(true);
   const applyRefreshStartedAtRef = useRef(0);
   const awaitingRenderProofRef = useRef(false);
+  // Certainty gate (don, Dec 14): Critical banner never on a single probe.
+  // Two blank observations, separated in time, both while ready+settled.
+  const blankConfirmationRef = useRef<{ scope: string; count: number; firstAt: number; lastAt: number } | null>(null);
   const scheduleWhiteScreenProbeRef = useRef<(url: string | null, delayMs?: number, attempt?: number) => void>(() => {});
   const isWhiteScreenReportDeferred = () => {
     if (previewNotReadyRef.current) return true;
@@ -1401,11 +1404,24 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
     runtime?: PreviewRuntimeEvidence;
   }) => {
     if (isWhiteScreenReportDeferred()) {
-      // Do not pin the banner mid-restart. Re-probe after ready; that probe
-      // reports only if the settled page is still blank.
+      // Transition observation: never counts toward certainty.
+      blankConfirmationRef.current = null;
       scheduleWhiteScreenProbeRef.current(payload.previewUrl || previewUrlRef.current || null, 3000);
       return;
     }
+    // Certainty: first settled blank only arms confirmation and re-probes.
+    // A second blank >=3s later, still settled, is required to surface.
+    const confirmScope = `${payload.code || pollingCodeRef.current || 'unknown'}:${String(payload.previewUrl || previewUrlRef.current || '')}`;
+    const priorBlank = blankConfirmationRef.current;
+    const nowMs = Date.now();
+    if (!priorBlank || priorBlank.scope !== confirmScope || nowMs - priorBlank.lastAt < 3000) {
+      if (!priorBlank || priorBlank.scope !== confirmScope) {
+        blankConfirmationRef.current = { scope: confirmScope, count: 1, firstAt: nowMs, lastAt: nowMs };
+      }
+      scheduleWhiteScreenProbeRef.current(payload.previewUrl || previewUrlRef.current || null, 4000);
+      return;
+    }
+    blankConfirmationRef.current = { scope: confirmScope, count: priorBlank.count + 1, firstAt: priorBlank.firstAt, lastAt: nowMs };
     if (lastWhiteScreenReportKeyRef.current === key) return;
     lastWhiteScreenReportKeyRef.current = key;
 
@@ -1688,6 +1704,7 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
         // zero warnings pinned the critical banner after successful display.
         if (!runtime.confirmedBlank) {
           awaitingRenderProofRef.current = false;
+          blankConfirmationRef.current = null;
           setRuntimePreviewFailure(null);
           lastWhiteScreenReportKeyRef.current = '';
           onPreviewIssueChange?.({ issue: null, resolved: true });
@@ -1714,6 +1731,7 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
       if (!result.blank) {
         {
           awaitingRenderProofRef.current = false;
+          blankConfirmationRef.current = null;
           setRuntimePreviewFailure(null);
           lastWhiteScreenReportKeyRef.current = '';
           onPreviewIssueChange?.({ issue: null, resolved: true });
@@ -5627,6 +5645,8 @@ export default function NavBar() {
   const previewStatus = previewPresentation.status;
   previewNotReadyRef.current = Boolean(
     isApplyRefreshing ||
+    isManualRefreshPending ||
+    pollNetworkWarning ||
     isLoading ||
     isPolling ||
     connectingToExisting ||
@@ -5847,7 +5867,7 @@ export default function NavBar() {
     const isProcessingPreview = previewGenerationStatus === 'processing';
     const isReadyPreview = previewGenerationStatus === 'ready';
     const issueText = previewGenerationUi?.userMessage || previewGenerationUi?.message || previewGenerationUi?.details || terminalPreviewErrorMessage;
-    const shouldSurfacePreviewIssue = (showTerminalPreviewErrorCard || previewGenerationUi?.status === 'warning' || previewGenerationUi?.status === 'error') && !isProcessingPreview && !isReadyPreview;
+    const shouldSurfacePreviewIssue = (showTerminalPreviewErrorCard || previewGenerationUi?.status === 'warning' || previewGenerationUi?.status === 'error') && !isProcessingPreview && !isReadyPreview && !previewNotReadyRef.current;
     const nextPayload = runtimePreviewFailure ? {
       status: 'error', issue: runtimePreviewFailure.message, diagnostics: runtimePreviewFailure.diagnostics,
       failure: runtimePreviewFailure.failure, recommendedActionLabel: 'Refresh', previewCode: currentPreviewCode,
