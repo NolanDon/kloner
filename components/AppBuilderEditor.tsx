@@ -3625,10 +3625,17 @@ export default function AppBuilderEditor({
         }
     }, [isGenerationProcessing]);
     const effectivePreviewFiles = useMemo(() => {
-        if (isGenerationProcessing) return generationPlaceholderFiles;
-        if (!isPreviewBootReady) return {};
-        const origin = typeof window !== "undefined" ? window.location.origin : "";
         const files = (app?.files || {}) as AppData["files"];
+        // A stale in-progress generation status must not hide real files
+        // that already exist (see shouldHoldCustomPreviewHtml below). The
+        // placeholder is only for a generation with no HTML yet.
+        const hasExistingHtmlContent = Object.entries(files).some(
+            ([path, record]) =>
+                /\.html?$/i.test(path) && String(record?.content || "").trim().length > 0,
+        );
+        if (isGenerationProcessing && !hasExistingHtmlContent) return generationPlaceholderFiles;
+        if (!isPreviewBootReady && !hasExistingHtmlContent) return {};
+        const origin = typeof window !== "undefined" ? window.location.origin : "";
         if (!origin) return files;
 
         const nextFiles: AppData["files"] = {};
@@ -3661,9 +3668,13 @@ export default function AppBuilderEditor({
         return String(app?.files?.[previewHtmlPath]?.content || "").trim();
     }, [app?.files, previewHtmlPath]);
 
+    // Hold only while there is no HTML to show. Gating on
+    // isGenerationProcessing as well hangs Custom forever on "Loading
+    // preview" (preview files 1/1) when a project doc carries a stale
+    // in-progress generation status that nothing clears, even though
+    // public/index.html content already exists.
     const shouldHoldCustomPreviewHtml =
-        isVisualEditorMode &&
-        (isGenerationProcessing || !previewHtmlPath || !previewHtmlContent);
+        isVisualEditorMode && (!previewHtmlPath || !previewHtmlContent);
 
     const usedPlaceholderRef = useRef(false);
     useEffect(() => {
