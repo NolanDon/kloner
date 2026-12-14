@@ -3676,6 +3676,19 @@ export default function AppBuilderEditor({
     const shouldHoldCustomPreviewHtml =
         isVisualEditorMode && (!previewHtmlPath || !previewHtmlContent);
 
+    // Existing HTML (from the Firestore doc listener or initial data) must
+    // preview even while the /files route is still syncing (202 poll) or
+    // hydrating server-side. isPreviewBootReady otherwise only flips on a
+    // /files 200, so a route that keeps returning 202 (stale generation
+    // status, no inline content server-side) or hangs in hydration left
+    // the AI preview blank and Custom on "Loading project files" forever,
+    // even with preview files 1/1. Background hydration still updates
+    // app.files when it lands; filesHydrated (download gate) is untouched.
+    useEffect(() => {
+        if (!previewHtmlContent) return;
+        setIsPreviewBootReady((prev) => (prev ? prev : true));
+    }, [previewHtmlContent]);
+
     const usedPlaceholderRef = useRef(false);
     useEffect(() => {
         if (isGenerationProcessing) usedPlaceholderRef.current = true;
@@ -5608,16 +5621,29 @@ export default function AppBuilderEditor({
                 }
 
                 if (!didCancel) {
-                    // Exhausting the initial sync poll is not an app-load failure.
-                    // Keep the normal project-file loader visible so this state does
-                    // not become the misleading “Failed to load app” dialog.
+                    // Poll exhausted: the /files route kept returning 202/409.
+                    // Nothing retries after this, so leaving the loader flags
+                    // false hung the editor on "Loading project files"
+                    // forever. Existing HTML already previews via the
+                    // previewHtmlContent effect; with no HTML, surface a
+                    // terminal syncing error instead of an infinite loader.
                     console.warn("App files are still syncing after the initial poll window", {
                         appId: normalizedAppId,
                         attempts: maxAttempts,
                     });
-                    setError(null);
-                    setFilesHydrated(false);
-                    setIsPreviewBootReady(false);
+                    const existingFiles = (appRef.current?.files || {}) as AppData["files"];
+                    const hasExistingHtml = Object.entries(existingFiles).some(
+                        ([path, record]) =>
+                            /\.html?$/i.test(path) && String(record?.content || "").trim().length > 0,
+                    );
+                    if (hasExistingHtml) {
+                        setError(null);
+                        setIsPreviewBootReady(true);
+                    } else {
+                        setError("This app is still syncing its files. Please reload in a moment.");
+                        setFilesHydrated(true);
+                        setIsPreviewBootReady(true);
+                    }
                 }
             } catch (err: any) {
                 if (didCancel) return;

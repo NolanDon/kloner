@@ -4905,7 +4905,10 @@ ${scoped} .kl-np-btn{display:inline-flex;align-items:center;justify-content:cent
     const iframeWrapperRef = useRef<HTMLDivElement | null>(null);
     const isSidebarOpen = shouldLockPreviewPanels || (isCompactLayout ? mobileTab === "panel" : !sidebarHidden);
     const showSidebarPanel = isCompactLayout ? mobileTab === "panel" : true;
-    const shouldShowFilesHydrationLoader = isFilesHydrationActive && mode !== "screenshot";
+    // No blur overlay once HTML is in hand: background hydration must not
+    // cover a usable editor while the /files route syncs or hangs.
+    const shouldShowFilesHydrationLoader =
+        isFilesHydrationActive && mode !== "screenshot" && !String(initialHtml || "").trim();
     const [filesHydrationAnchorRect, setFilesHydrationAnchorRect] = useState<{
         top: number;
         left: number;
@@ -7435,7 +7438,17 @@ export default function AppPreviewEditor({
         filesHydrationProgress < 100;
     const [debugHydrationLoaderOpen, setDebugHydrationLoaderOpen] = useState(false);
     const debugHydrationLoaderTimerRef = useRef<number | null>(null);
-    const isFilesStillHydrating = !isFilesHydrated || !isPreviewReady || hasActiveFilesHydrationProgress;
+    // Existing HTML content renders now; background hydration updates
+    // files in place. Gating on filesHydrated/previewReady/progress as
+    // well hung Custom on "Loading project files" forever when the
+    // /files route kept returning 202 or hung in server hydration,
+    // even though the HTML was already in hand.
+    const hasExistingHtmlContent = htmlPaths.some(
+        (path) => String(files?.[path]?.content || "").trim().length > 0,
+    );
+    const isFilesStillHydrating =
+        !hasExistingHtmlContent &&
+        (!isFilesHydrated || !isPreviewReady || hasActiveFilesHydrationProgress);
     const { isHtmlDiscoveryFallbackReady } = useHtmlDiscoveryFallbackGate({
         htmlPathCount: htmlPaths.length,
         isFilesStillHydrating,
