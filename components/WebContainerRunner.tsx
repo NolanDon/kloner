@@ -72,42 +72,9 @@ const getStoredContainerCode = async (appId: string, user: any): Promise<string 
   return null;
 };
 
-// Fingerprint of the HTML the editors currently hold. A stored machine
-// created from different HTML must not be reconnected: reconnect returns
-// the old disk content, so AI preview kept pre-edit HTML after reload
-// while Custom showed the edit (Dec 13 2026).
-const computeHtmlFilesRevision = (files: any): string => {
+const storeContainerCode = async (appId: string, code: string, user: any) => {
   try {
-    if (!files || typeof files !== 'object') return '';
-    const paths = Object.keys(files).filter((path) => /\.html?$/i.test(path)).sort();
-    let hash = 5381;
-    for (const path of paths) {
-      const content = String(files[path]?.content || '');
-      const input = `${path}\0${content.length}\0${content}`;
-      for (let i = 0; i < input.length; i++) {
-        hash = ((hash << 5) + hash + input.charCodeAt(i)) >>> 0;
-      }
-    }
-    return paths.length ? `${paths.join(',')}:${hash.toString(36)}` : '';
-  } catch {
-    return '';
-  }
-};
-
-const getStoredContainerFilesRevision = (appId: string): string | null => {
-  try {
-    const stored = localStorage.getItem(`webcontainer_${appId}`);
-    if (!stored) return null;
-    const parsed = JSON.parse(stored);
-    return typeof parsed?.filesRevision === 'string' ? parsed.filesRevision : null;
-  } catch {
-    return null;
-  }
-};
-
-const storeContainerCode = async (appId: string, code: string, user: any, filesRevision?: string) => {
-  try {
-    localStorage.setItem(`webcontainer_${appId}`, JSON.stringify({ code, timestamp: Date.now(), filesRevision: filesRevision || '' }));
+    localStorage.setItem(`webcontainer_${appId}`, JSON.stringify({ code, timestamp: Date.now() }));
   } catch {
     // Ignore storage errors
   }
@@ -1612,7 +1579,7 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
     }
   };
 
-  const scheduleWhiteScreenProbe = (previewUrlAtSchedule: string | null) => {
+  const scheduleWhiteScreenProbe = (previewUrlAtSchedule: string | null, delayMs = 2500) => {
     if (typeof window === 'undefined') return;
     if (iframeWhiteScreenProbeTimeoutRef.current) {
       clearTimeout(iframeWhiteScreenProbeTimeoutRef.current);
@@ -1659,7 +1626,7 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
       } catch {
         activeWhiteScreenInspectionRef.current = null;
       }
-    }, 2500);
+    }, delayMs);
   };
 
   const persistRuntimeEvidenceRef = useRef<(runtime: PreviewRuntimeEvidence, code: string) => void>(() => {});
@@ -1686,8 +1653,10 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
         if (runtime.startedAt < previewNavigationStartedRef.current - 2000 || (previous && runtime.startedAt < previous.startedAt)) return;
         runtimeEvidenceNavigationRef.current = { id: runtime.navigationId, startedAt: runtime.startedAt, capturedAt: runtime.capturedAt };
         persistRuntimeEvidenceRef.current(runtime, code);
-        const runtimeCounts = summarizePreviewIssues(JSON.stringify(runtime));
-        if (!runtime.confirmedBlank && !runtimeCounts?.critical && !runtimeCounts?.warnings) {
+        // A rendered (non-blank) page clears the white-screen banner even if
+        // warning events (console/CSP/404 noise) were captured. Requiring
+        // zero warnings pinned the critical banner after successful display.
+        if (!runtime.confirmedBlank) {
           setRuntimePreviewFailure(null);
           lastWhiteScreenReportKeyRef.current = '';
           onPreviewIssueChange?.({ issue: null, resolved: true });
@@ -1712,8 +1681,7 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
       if (!result) return;
       activeWhiteScreenInspectionRef.current = null;
       if (!result.blank) {
-        const resultCounts = summarizePreviewIssues(JSON.stringify(result.runtime || {}));
-        if (!resultCounts?.critical && !resultCounts?.warnings) {
+        {
           setRuntimePreviewFailure(null);
           lastWhiteScreenReportKeyRef.current = '';
           onPreviewIssueChange?.({ issue: null, resolved: true });
@@ -3135,26 +3103,11 @@ export default function NavBar() {
           return;
         }
 
-        // Reset duplicate-start guard if force fresh start is requested.
-        // Also force fresh when the stored machine was created from
-        // different HTML than the editors now hold (including machines
-        // stored before revisions existed): reconnecting would serve
-        // stale disk content that disagrees with the visual editor.
-        const currentHtmlRevision = computeHtmlFilesRevision(filesRef.current);
-        const storedHtmlRevision = getStoredContainerFilesRevision(appId);
-        const storedMachineIsStale = Boolean(
-          currentHtmlRevision && storedHtmlRevision !== currentHtmlRevision &&
-          (() => { try { return Boolean(localStorage.getItem(`webcontainer_${appId}`)); } catch { return false; } })(),
-        );
-        if (storedMachineIsStale) {
-          console.log('Stored preview machine HTML revision differs from editor files; forcing fresh start');
-        }
-        const isForceFreshStart = Boolean(
-          (forceFreshStart && forceFreshStart > lastForceFreshStartRef.current) || storedMachineIsStale,
-        );
+        // Reset duplicate-start guard if force fresh start is requested
+        const isForceFreshStart = forceFreshStart && forceFreshStart > lastForceFreshStartRef.current;
         if (isForceFreshStart) {
           console.log('🔄 Force fresh start detected, resetting component state');
-          if (forceFreshStart) lastForceFreshStartRef.current = forceFreshStart;
+          lastForceFreshStartRef.current = forceFreshStart;
           lastStartKeyRef.current = null;
           setPreviewUrl(null);
           setError(null);
@@ -3940,7 +3893,7 @@ export default function NavBar() {
         previewRegistrationGraceUntilRef.current = Date.now() + (isForceFreshStart ? 4 * 60_000 : 2 * 60_000);
 
         // Store the container code for future connections
-        await storeContainerCode(appId, code, user, computeHtmlFilesRevision(filesRef.current));
+        await storeContainerCode(appId, code, user);
 
         setIsPolling(true); // Enter polling state
         setLoadingStatus(''); // Clear loading status when entering polling state
@@ -6288,7 +6241,7 @@ export default function NavBar() {
               if (isApplyRefreshing && (backendReadyRef.current || hmrWsStatus === 'ok' || previewPresentation.shouldShowLivePreview)) {
                 setIsApplyRefreshing(false);
               }
-              scheduleWhiteScreenProbe(String(activePreviewUrl || previewUrl || ''));
+              scheduleWhiteScreenProbe(String(activePreviewUrl || previewUrl || ''), isApplyRefreshing ? 9000 : 2500);
 
               // For the chat UX we want to unlock when the preview is actually usable.
               // Backend `ready === true` is authoritative; the shared presentation helper
