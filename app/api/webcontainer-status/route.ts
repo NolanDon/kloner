@@ -80,7 +80,23 @@ async function probeCanonicalPreviewUrl(code: string): Promise<{ reachable: bool
   }
 }
 
-async function handleWebcontainerStatus(code: string, appId: string, uid?: string) {
+// The frontend poller treats a 404 PREVIEW_NOT_FOUND during preview
+// registration/restart as expected: it shows "Starting preview" and retries
+// up to its retry budget (default 15) times before giving up. Those
+// transient polls must not page Slack as ERRORs (card 388: seven false
+// alarms during Dec 14 editor-switch tests, preview recovered every time).
+// Only the terminal attempt (retry budget exhausted) still alerts, so a
+// genuinely missing preview is never hidden.
+const DEFAULT_MAX_EXPECTED_NOT_FOUND_ATTEMPTS = 15;
+const MAX_EXPECTED_NOT_FOUND_ATTEMPTS_CAP = 60;
+
+type StatusPollContext = {
+  pollAttempt: number | null;
+  pollMaxAttempts: number;
+  expectedNotFound: boolean;
+};
+
+async function handleWebcontainerStatus(code: string, appId: string, uid?: string, pollContext?: StatusPollContext) {
   try {
     const response = await callBackend({ headers: {} } as any, {
       path: `/api/v1/webcontainer/status/${code}?appId=${appId}`,
@@ -126,6 +142,15 @@ async function handleWebcontainerStatus(code: string, appId: string, uid?: strin
 
       const payload = (response.json && typeof response.json === 'object') ? response.json : {};
       const error = (payload as any)?.error || 'Backend error';
+      const isPreviewNotFound = response.status === 404 && (payload as any)?.code === 'PREVIEW_NOT_FOUND';
+      const withinRetryBudget =
+        pollContext?.expectedNotFound === true ||
+        (typeof pollContext?.pollAttempt === 'number' &&
+          pollContext.pollAttempt >= 1 &&
+          pollContext.pollAttempt < pollContext.pollMaxAttempts);
+      if (isPreviewNotFound && withinRetryBudget) {
+        responseHeaders.set('x-observability-skip-status-alert', '1');
+      }
       // Preserve backend diagnostics (uiTitle/uiMessage/events/etc) so the frontend can render them.
       return NextResponse.json({ ...payload, error }, { status: response.status, headers: responseHeaders });
     }
@@ -140,6 +165,17 @@ export async function GET(request: NextRequest) {
   const url = new URL(request.url);
   const code = url.searchParams.get('code');
   const appId = url.searchParams.get('appId');
+  const pollAttemptRaw = Number(url.searchParams.get('pollAttempt'));
+  const pollContext: StatusPollContext = {
+    pollAttempt: Number.isFinite(pollAttemptRaw) && pollAttemptRaw > 0 ? Math.floor(pollAttemptRaw) : null,
+    pollMaxAttempts: (() => {
+      const raw = Number(url.searchParams.get('pollMaxAttempts'));
+      return Number.isFinite(raw) && raw > 0
+        ? Math.min(Math.floor(raw), MAX_EXPECTED_NOT_FOUND_ATTEMPTS_CAP)
+        : DEFAULT_MAX_EXPECTED_NOT_FOUND_ATTEMPTS;
+    })(),
+    expectedNotFound: url.searchParams.get('expectedNotFound') === '1',
+  };
 
   if (!code || !appId) {
     return NextResponse.json({ error: 'Missing code or appId parameter' }, { status: 400 });
@@ -156,7 +192,7 @@ export async function GET(request: NextRequest) {
       request,
       async ({ uid, req: authedReq }) => {
         authedUid = uid;
-        return handleWebcontainerStatus(code, appId, uid);
+        return handleWebcontainerStatus(code, appId, uid, pollContext);
       },
       { csrf: false, methods: ['GET'] } // Status polling doesn't need CSRF
     );
@@ -179,7 +215,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const response = await handleWebcontainerStatus(code, appId);
+    const response = await handleWebcontainerStatus(code, appId, undefined, pollContext);
     if (response.status >= 500) {
       console.warn('[webcontainer-status] internal polling request diagnostics', {
         appId,

@@ -3259,7 +3259,7 @@ export default function NavBar() {
 
             try {
               const headers = await getAuthenticatedHeaders();
-              const statusResponse = await fetch(`/api/webcontainer-status?code=${existingCode}&appId=${appId}`, {
+              const statusResponse = await fetch(`/api/webcontainer-status?code=${existingCode}&appId=${appId}&expectedNotFound=1`, {
                 headers,
                 credentials: "include"
               });
@@ -3481,7 +3481,7 @@ export default function NavBar() {
                   try {
                     const headers = await getAuthenticatedHeaders();
                     const res = await fetch(
-                      `/api/webcontainer-status?code=${encodeURIComponent(existingCode)}&appId=${encodeURIComponent(appId)}`,
+                      `/api/webcontainer-status?code=${encodeURIComponent(existingCode)}&appId=${encodeURIComponent(appId)}&expectedNotFound=1`,
                       { method: 'GET', headers, credentials: 'include', cache: 'no-store' }
                     );
 
@@ -4032,7 +4032,7 @@ export default function NavBar() {
             // Keep all browser polling on the same-origin backend route boundary.
             hubStatusUrlRef.current = null;
             const headers = await getAuthenticatedHeaders();
-            statusResponse = await fetch(`/api/webcontainer-status?code=${code}&appId=${appId}`, {
+            statusResponse = await fetch(`/api/webcontainer-status?code=${code}&appId=${appId}&pollAttempt=${containerNotFoundCountRef.current + 1}&pollMaxAttempts=${Math.max(maxContainerNotFound, 15)}`, {
               headers,
               credentials: "include",
               cache: 'no-store',
