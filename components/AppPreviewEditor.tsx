@@ -1521,6 +1521,9 @@ export function AppPreviewEditorCore({
     const [iframeReady, setIframeReady] = useState(false);
     const [localRuntimeFailure, setLocalRuntimeFailure] = useState<PreviewRuntimeEvidence | null>(null);
     const [localRuntimeUnavailable, setLocalRuntimeUnavailable] = useState(false);
+    // Entry grace (don, Dec 14): this editor stays mounted but hidden in
+    // Chat mode, so failure state must never carry across a Custom entry.
+    const [localEntryGraceDone, setLocalEntryGraceDone] = useState(false);
     const [localPreviewReload, setLocalPreviewReload] = useState(0);
     const localRuntimeObservedRef = useRef(false);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -5196,6 +5199,19 @@ ${scoped} .kl-np-btn{display:inline-flex;align-items:center;justify-content:cent
         localRuntimeObservedRef.current = false;
         setLocalRuntimeFailure(null);
         setLocalRuntimeUnavailable(false);
+        setLocalEntryGraceDone(false);
+        // This component stays mounted while Chat mode hides it
+        // (AppBuilderEditor wrapper is display:none, not unmounted), so the
+        // hidden iframe kept reporting confirmedBlank and set a stale
+        // failure that flashed on Custom entry until fresh non-blank
+        // evidence cleared it. While hidden, collect nothing: no listener,
+        // no unavailable timeout, no confirmation. On entry this effect
+        // reruns, resetting failure and confirmation, and blank evidence
+        // is ignored for a 2s grace so only fresh post-entry evidence can
+        // arm the two-blank confirmation below.
+        if (viewMode !== "custom" && viewMode !== "images") return;
+        const entryAt = Date.now();
+        const graceTimer = window.setTimeout(() => setLocalEntryGraceDone(true), 2000);
         // Certainty gate (don, Dec 14): a single early confirmedBlank during
         // Custom entry/paint flashed this banner over a visible heading.
         // First blank only arms confirmation and re-inspects; a second blank
@@ -5217,6 +5233,9 @@ ${scoped} .kl-np-btn{display:inline-flex;align-items:center;justify-content:cent
                 return;
             }
             const nowMs = Date.now();
+            // Grace: blank evidence from the hidden period or entry paint
+            // never arms confirmation.
+            if (nowMs - entryAt < 2000) return;
             if (!blankFirstAt) {
                 blankFirstAt = nowMs;
                 confirmTimer = window.setTimeout(() => {
@@ -5232,12 +5251,12 @@ ${scoped} .kl-np-btn{display:inline-flex;align-items:center;justify-content:cent
         };
         window.addEventListener('message', listener);
         const timeout = window.setTimeout(() => { if (!localRuntimeObservedRef.current) setLocalRuntimeUnavailable(true); }, 11000);
-        return () => { window.removeEventListener('message', listener); window.clearTimeout(timeout); if (confirmTimer) window.clearTimeout(confirmTimer); };
-    }, [localPreviewSource, localPreviewReload, draftId]);
+        return () => { window.removeEventListener('message', listener); window.clearTimeout(timeout); window.clearTimeout(graceTimer); if (confirmTimer) window.clearTimeout(confirmTimer); };
+    }, [localPreviewSource, localPreviewReload, draftId, viewMode]);
 
     const iframeNode = (
         <>
-        {(localRuntimeFailure || localRuntimeUnavailable) && iframeReady && !applyingPreview ? (
+        {(localRuntimeFailure || localRuntimeUnavailable) && localEntryGraceDone && (viewMode === "custom" || viewMode === "images") && iframeReady && !applyingPreview ? (
             <div role="alert" className="border-b border-amber-200 bg-amber-50 p-3 text-sm text-neutral-900">
                 <p>{localRuntimeFailure ? 'This editor preview stopped displaying content. Reload it or open the live preview to compare.' : 'We couldn’t check this editor preview. If it appears blank, reload it.'}</p>
                 <button type="button" className="mt-2 mr-3 underline" onClick={() => setLocalPreviewReload(value => value + 1)}>Reload preview</button>
