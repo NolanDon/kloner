@@ -641,6 +641,22 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
   const iframePostLoadTimeoutRef = useRef<number | NodeJS.Timeout | null>(null); // Detect white-screen after iframe navigation
   const iframeWhiteScreenProbeTimeoutRef = useRef<number | NodeJS.Timeout | null>(null);
   const activeWhiteScreenInspectionRef = useRef<{ requestId: string; previewUrl: string } | null>(null);
+  // White-screen gate: a blank probe during apply-refresh/restart/reconnect
+  // is expected (loader/navigation gap), not a critical false positive.
+  // Reports defer until preview is ready/settled, then a post-ready probe
+  // must still see blank before the banner surfaces.
+  const previewNotReadyRef = useRef(true);
+  const applyRefreshStartedAtRef = useRef(0);
+  const awaitingRenderProofRef = useRef(false);
+  const scheduleWhiteScreenProbeRef = useRef<(url: string | null, delayMs?: number, attempt?: number) => void>(() => {});
+  const isWhiteScreenReportDeferred = () => {
+    if (previewNotReadyRef.current) return true;
+    // After an apply restart, parent flags can read settled while the iframe
+    // still shows Getting ready/Reconnecting. Require render proof, or a
+    // settled blank persisting 20s past restart start, before reporting.
+    if (awaitingRenderProofRef.current && Date.now() - applyRefreshStartedAtRef.current < 20_000) return true;
+    return false;
+  };
   const iframeRuntimeErrorCleanupRef = useRef<(() => void) | null>(null);
   const automaticRetryTimeoutRef = useRef<number | NodeJS.Timeout | null>(null); // Track automatic retry timeout
   const pollStartedAtRef = useRef<number>(0);
@@ -1384,6 +1400,12 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
     blockingOverlay?: PreviewBlockingOverlay | null;
     runtime?: PreviewRuntimeEvidence;
   }) => {
+    if (isWhiteScreenReportDeferred()) {
+      // Do not pin the banner mid-restart. Re-probe after ready; that probe
+      // reports only if the settled page is still blank.
+      scheduleWhiteScreenProbeRef.current(payload.previewUrl || previewUrlRef.current || null, 3000);
+      return;
+    }
     if (lastWhiteScreenReportKeyRef.current === key) return;
     lastWhiteScreenReportKeyRef.current = key;
 
@@ -1579,7 +1601,7 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
     }
   };
 
-  const scheduleWhiteScreenProbe = (previewUrlAtSchedule: string | null, delayMs = 2500) => {
+  const scheduleWhiteScreenProbe = (previewUrlAtSchedule: string | null, delayMs = 2500, attempt = 0) => {
     if (typeof window === 'undefined') return;
     if (iframeWhiteScreenProbeTimeoutRef.current) {
       clearTimeout(iframeWhiteScreenProbeTimeoutRef.current);
@@ -1589,6 +1611,12 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
     iframeWhiteScreenProbeTimeoutRef.current = window.setTimeout(() => {
       iframeWhiteScreenProbeTimeoutRef.current = null;
 
+      if (isWhiteScreenReportDeferred()) {
+        // Preview not ready/settled yet: keep deferring (bounded ~60s)
+        // instead of inspecting a loader/navigation gap as a white screen.
+        if (attempt < 20) scheduleWhiteScreenProbe(previewUrlAtSchedule, 3000, attempt + 1);
+        return;
+      }
       if (!iframeLoadedSuccessfullyRef.current) return;
       const probe = inspectIframeWhiteScreen();
       const currentUrl = previewUrlRef.current || previewUrlAtSchedule || '';
@@ -1629,6 +1657,8 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
     }, delayMs);
   };
 
+  scheduleWhiteScreenProbeRef.current = scheduleWhiteScreenProbe;
+
   const persistRuntimeEvidenceRef = useRef<(runtime: PreviewRuntimeEvidence, code: string) => void>(() => {});
   persistRuntimeEvidenceRef.current = (runtime, code) => {
     void getAuthenticatedHeaders().then(headers => fetch('/api/webcontainer-runtime-evidence', {
@@ -1657,6 +1687,7 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
         // warning events (console/CSP/404 noise) were captured. Requiring
         // zero warnings pinned the critical banner after successful display.
         if (!runtime.confirmedBlank) {
+          awaitingRenderProofRef.current = false;
           setRuntimePreviewFailure(null);
           lastWhiteScreenReportKeyRef.current = '';
           onPreviewIssueChange?.({ issue: null, resolved: true });
@@ -1682,6 +1713,7 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
       activeWhiteScreenInspectionRef.current = null;
       if (!result.blank) {
         {
+          awaitingRenderProofRef.current = false;
           setRuntimePreviewFailure(null);
           lastWhiteScreenReportKeyRef.current = '';
           onPreviewIssueChange?.({ issue: null, resolved: true });
@@ -5362,6 +5394,14 @@ export default function NavBar() {
 
   useEffect(() => {
     if (!isApplyRefreshing) return;
+    applyRefreshStartedAtRef.current = Date.now();
+    awaitingRenderProofRef.current = true;
+    // Post-ready probe: fires once settled (gate defers it until then).
+    scheduleWhiteScreenProbeRef.current(previewUrlRef.current || null, 2500);
+  }, [isApplyRefreshing]);
+
+  useEffect(() => {
+    if (!isApplyRefreshing) return;
     if (hmrWsStatus !== 'ok') return;
     if (!iframeLoadedSuccessfullyRef.current) return;
 
@@ -5585,6 +5625,16 @@ export default function NavBar() {
     externalPreviewMode,
   });
   const previewStatus = previewPresentation.status;
+  previewNotReadyRef.current = Boolean(
+    isApplyRefreshing ||
+    isLoading ||
+    isPolling ||
+    connectingToExisting ||
+    previewPresentation.restartPending ||
+    ['pending', 'starting', 'booting', 'creating_machine', 'creating_server', 'transitioning', 'restarting'].includes(previewPresentation.status) ||
+    ['pending', 'starting', 'booting', 'creating_machine', 'creating_server', 'transitioning', 'restarting'].includes(previewPresentation.uiStage) ||
+    /getting ready|reconnecting|restarting|still starting|temporarily unreachable/i.test(String(loadingStatus || '')),
+  );
   const terminalPreviewStatus = previewPresentation.shouldShowTerminalError;
   const previewInteractiveByStatus = previewPresentation.shouldShowLivePreview;
   const previewUrlAgeMs = previewUrlFirstSeenAtRef.current > 0 ? Date.now() - previewUrlFirstSeenAtRef.current : 0;
@@ -5603,6 +5653,7 @@ export default function NavBar() {
       isLoading ||
       isPolling ||
       connectingToExisting ||
+      isApplyRefreshing ||
       !iframeLoadedSuccessfullyRef.current
     ) return;
     let responseTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -5628,7 +5679,7 @@ export default function NavBar() {
       clearTimeout(responseTimeout);
       if (requestId && activeWhiteScreenInspectionRef.current?.requestId === requestId) activeWhiteScreenInspectionRef.current = null;
     };
-  }, [appId, activePreviewUrl, previewDocumentLoad, showPreviewSurface, externalPreviewMode, isLoading, isPolling, connectingToExisting]);
+  }, [appId, activePreviewUrl, previewDocumentLoad, showPreviewSurface, externalPreviewMode, isLoading, isPolling, connectingToExisting, isApplyRefreshing]);
   const showApplyRefreshingOverlay = showPreviewSurface && isApplyRefreshing;
   const terminalPreviewStatusData = terminalPreviewStatus ? (currentStatusData || lastBackendStatusRef.current || null) : null;
   const showTerminalPreviewErrorCard = Boolean(error) || terminalPreviewStatus;
