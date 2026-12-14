@@ -5,6 +5,7 @@ import { requireSessionAndMaybeCsrf } from "../../../_lib/route-guard";
 import { assertAppBuilderScope } from "../../../_lib/appBuilderScope";
 import {
     buildAppBuilderFileStoragePath,
+    hydrateAppBuilderFiles,
     writeStorageText,
 } from "../../../_lib/htmlStorage";
 
@@ -60,6 +61,52 @@ function normalizeJsTsConfig(path: string, content: string): { ok: true; content
 
 function usesShardedFileStorage(data: any): boolean {
     return data?.fileStorageMode === "sharded" || Boolean(data?.fileManifest) || Boolean(data?.fileStorageCollection);
+}
+
+function entryPathOf(record: any): string {
+    if (!record || typeof record !== "object") return "";
+    const raw = record.path || record.filePath || record.targetPath || record.htmlPath || record.entryPath;
+    return typeof raw === "string" ? raw.trim().replace(/^\/+/, "") : "";
+}
+
+// Hydration reads the manifest as an authoritative source. A save that
+// only writes the shard blob / files map leaves pre-edit inline content
+// in the manifest entry, and hydration resurrects it, silently
+// discarding the edit (visual editor sync loss, Dec 13 2026). Update
+// every manifest entry for the saved path in the same write.
+function updateManifestEntryContent(
+    manifest: any,
+    path: string,
+    content: string,
+    storagePath: string,
+    lastModified: number,
+): { manifest: any; matched: boolean } {
+    if (!manifest || typeof manifest !== "object") return { manifest, matched: false };
+    let cloned: any;
+    try {
+        cloned = JSON.parse(JSON.stringify(manifest));
+    } catch {
+        return { manifest, matched: false };
+    }
+    let matched = false;
+    const walk = (node: any) => {
+        if (!node || typeof node !== "object") return;
+        if (Array.isArray(node)) {
+            for (const item of node) walk(item);
+            return;
+        }
+        if (entryPathOf(node) === path && ("content" in node || "inline" in node || "storagePath" in node || "kind" in node)) {
+            node.content = storagePath ? "" : content;
+            node.inline = !storagePath;
+            if (storagePath) node.storagePath = storagePath;
+            else delete node.storagePath;
+            node.lastModified = lastModified;
+            matched = true;
+        }
+        for (const nested of Object.values(node)) walk(nested);
+    };
+    walk(cloned);
+    return { manifest: cloned, matched };
 }
 
 export async function POST(
@@ -125,50 +172,115 @@ export async function POST(
             });
         }
 
+        const savedAt = Date.now();
+
         if (usesShardedFiles) {
             const collectionName = typeof data?.fileStorageCollection === "string" && data.fileStorageCollection.trim()
                 ? data.fileStorageCollection.trim()
                 : "file_blobs";
             const blobCol = docRef.collection(collectionName);
-            const existing = await blobCol.where("path", "==", sanitizedPath).limit(1).get();
+            const existing = await blobCol.where("path", "==", sanitizedPath).get();
 
-            const existingDoc = !existing.empty ? existing.docs[0] : null;
-            const existingData = existingDoc?.data() || {};
+            const existingDocs = existing.empty ? [] : existing.docs;
+            const existingData = existingDocs[0]?.data() || {};
             const payload = {
                 ...existingData,
                 path: sanitizedPath,
                 content: shouldUseStorage ? "" : normalized.content,
                 encoding: "utf8",
-                inline: shouldUseStorage ? false : (typeof existingData?.inline === "boolean" ? existingData.inline : true),
+                inline: !shouldUseStorage,
                 kind: typeof existingData?.kind === "string" ? existingData.kind : "text",
                 ...(shouldUseStorage ? { storagePath } : {}),
-                lastModified: Date.now(),
+                lastModified: savedAt,
                 updatedAt: new Date(),
             };
+            if (!shouldUseStorage) delete (payload as any).storagePath;
 
-            if (existingDoc) {
-                await existingDoc.ref.set(payload, { merge: true });
+            if (existingDocs.length) {
+                // Update every duplicate blob doc for this path: hydration
+                // indexes by path and a stale duplicate can win.
+                for (const docSnap of existingDocs) {
+                    await docSnap.ref.set(payload, { merge: true });
+                }
             } else {
                 await blobCol.add(payload);
             }
+        }
 
-            await docRef.update({
-                updatedAt: new Date(),
+        // Write every authoritative source hydration reads, in one doc
+        // update: files map, manifest entry, and (for the primary HTML
+        // file) the htmlStoragePath blob. Writing only one source let
+        // hydration resurrect pre-edit content from another.
+        const nextFiles = { ...(data?.files || {}) };
+        nextFiles[sanitizedPath] = shouldUseStorage
+            ? {
+                content: "",
+                lastModified: savedAt,
+                storagePath,
+            }
+            : { content: normalized.content, lastModified: savedAt };
+
+        const manifestUpdate = updateManifestEntryContent(
+            data?.fileManifest,
+            sanitizedPath,
+            normalized.content,
+            shouldUseStorage ? storagePath : "",
+            savedAt,
+        );
+
+        const htmlStoragePath = typeof data?.htmlStoragePath === "string" ? data.htmlStoragePath.trim() : "";
+        const htmlPaths = Object.keys(data?.files || {}).filter((path) => /\.html?$/i.test(path));
+        const isPrimaryHtmlSave =
+            /\.html?$/i.test(sanitizedPath) &&
+            (htmlPaths.length <= 1 || !String(data?.files?.[sanitizedPath]?.content || "").trim());
+        if (htmlStoragePath && isPrimaryHtmlSave) {
+            await writeStorageText({
+                storagePath: htmlStoragePath,
+                content: normalized.content,
+                contentType: "text/html; charset=utf-8",
             });
-        } else {
-            const nextFiles = { ...(data?.files || {}) };
-            nextFiles[sanitizedPath] = shouldUseStorage
-                ? {
-                    content: "",
-                    lastModified: Date.now(),
-                    storagePath,
+        }
+
+        await docRef.update({
+            files: nextFiles,
+            ...(manifestUpdate.matched ? { fileManifest: manifestUpdate.manifest } : {}),
+            updatedAt: new Date(),
+        });
+
+        // Read-back verification: hydrate exactly as the files/preview
+        // routes do and confirm the saved content is what hydration
+        // returns. A mismatch must fail loudly (client alerts and vetoes
+        // the editor switch) instead of silently discarding the edit.
+        if (normalized.content.trim()) {
+            const verifyDoc = await docRef.get();
+            const verifyData = verifyDoc.exists ? verifyDoc.data() : null;
+            if (verifyData) {
+                const hydrated = await hydrateAppBuilderFiles({
+                    db,
+                    uid,
+                    appId,
+                    files: (verifyData.files || {}) as any,
+                    fileManifest: (verifyData as any).fileManifest || null,
+                    fileStorageCollection: typeof (verifyData as any).fileStorageCollection === "string" ? (verifyData as any).fileStorageCollection : null,
+                    fileStorageMode: typeof (verifyData as any).fileStorageMode === "string" ? (verifyData as any).fileStorageMode : null,
+                    containerCode: typeof (verifyData as any).containerCode === "string" ? (verifyData as any).containerCode : null,
+                    htmlStoragePath: (verifyData as any).htmlStoragePath || null,
+                    htmlEditIndex: (verifyData as any).htmlEditIndex,
+                });
+                const hydratedContent = String(hydrated?.[sanitizedPath]?.content || "");
+                if (hydratedContent.trim() !== normalized.content.trim()) {
+                    console.error("[app-builder/update-file] read-back verification failed", {
+                        appId,
+                        path: sanitizedPath,
+                        savedBytes: normalized.content.length,
+                        hydratedBytes: hydratedContent.length,
+                    });
+                    return NextResponse.json(
+                        { error: "Save did not persist. Please try again." },
+                        { status: 500 },
+                    );
                 }
-                : { content: normalized.content, lastModified: Date.now() };
-
-            await docRef.update({
-                files: nextFiles,
-                updatedAt: new Date(),
-            });
+            }
         }
 
         return NextResponse.json({ success: true });

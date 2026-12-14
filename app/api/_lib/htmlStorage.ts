@@ -283,6 +283,17 @@ function extractLastModified(record: unknown): number {
     return toTimestamp(record.lastModified || record.updatedAt || record.createdAt);
 }
 
+// Timestamp for precedence only: absent means unknown (0), never "now".
+// extractLastModified defaults to now, which would let a stale manifest
+// entry with no timestamp outrank a just-saved shard record.
+function extractRawTimestamp(record: unknown): number {
+    if (!isPlainObject(record)) return 0;
+    const value = record.lastModified || record.updatedAt || record.createdAt;
+    if (!value) return 0;
+    const ts = toTimestamp(value);
+    return Number.isFinite(ts) ? ts : 0;
+}
+
 // Bound independent storage reads and reuse them only within this hydration.
 // A process-wide cache could return stale source after an edit or restore.
 async function mapStorageReads<T, R>(values: T[], read: (value: T) => Promise<R>): Promise<R[]> {
@@ -360,7 +371,13 @@ async function loadShardIndex(params: {
             if (!data) return;
             const path = getEntryPath(data) || asTrimmedString(doc.id);
             if (!path) return;
-            byPath.set(path.replace(/^\/+/, ""), data);
+            const key = path.replace(/^\/+/, "");
+            const existing = byPath.get(key);
+            // Duplicate blob docs for one path: newest write wins, not
+            // whichever doc the snapshot happens to iterate last.
+            if (!existing || extractRawTimestamp(data) >= extractRawTimestamp(existing)) {
+                byPath.set(key, data);
+            }
         });
         return byPath;
     } catch (error) {
@@ -389,13 +406,23 @@ async function hydrateManifestEntry(params: {
     const entryContent = getResolvedRecordContent(entry, encoding);
     const shardContent = getResolvedRecordContent(shardRecord, encoding);
 
+    // Newest write wins. update-file writes the shard blob (and now the
+    // manifest too), but older saves only wrote the shard while the
+    // manifest entry kept pre-edit inline content; preferring entry
+    // content on inline===true resurrected that stale HTML on every
+    // hydration, silently discarding visual edits. Ties go to the
+    // shard, which is the write target.
+    const entryTs = extractRawTimestamp(entry);
+    const shardTs = extractRawTimestamp(shardRecord);
     let content = "";
-    if (inline === true) {
+    if (entryContent && shardContent && entryContent !== shardContent) {
+        content = shardTs >= entryTs ? shardContent : entryContent;
+    } else if (inline === true) {
         content = entryContent || shardContent;
     } else if (inline === false) {
         content = shardContent || entryContent;
     } else {
-        content = entryContent || shardContent;
+        content = shardContent || entryContent;
     }
 
     if (!content && storagePath) {
@@ -417,7 +444,7 @@ async function hydrateManifestEntry(params: {
         content = decodeStoredText(content, encoding);
     }
 
-    const lastModified = extractLastModified(entry) || extractLastModified(shardRecord);
+    const lastModified = Math.max(extractRawTimestamp(entry), extractRawTimestamp(shardRecord)) || extractLastModified(entry);
     return {
         content: content || "",
         lastModified,
@@ -580,7 +607,19 @@ export async function hydrateAppBuilderFiles(params: {
         const hydrated = await hydrateManifestEntry({ entry, shardRecord: shardIndex.get(path) || null, reads });
         return [path, { content: hydrated.content || current?.content || "", lastModified: hydrated.lastModified || current?.lastModified || Date.now() }] as const;
     });
-    for (const item of hydratedEntries) if (item) nextFiles[item[0]] = item[1];
+    for (const item of hydratedEntries) {
+        if (!item) continue;
+        const current = nextFiles[item[0]];
+        if (
+            current &&
+            String(current.content || "").trim() &&
+            current.content !== item[1].content &&
+            extractRawTimestamp(current) >= extractRawTimestamp(item[1])
+        ) {
+            continue;
+        }
+        nextFiles[item[0]] = item[1];
+    }
 
     // Preserve any extra inline files that are not described in the manifest.
     for (const [path, record] of Object.entries(inlineFiles)) {

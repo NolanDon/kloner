@@ -23,3 +23,10 @@ test('keeps authoritative inline source and does not download its manifest fallb
  const result=await hydrateAppBuilderFiles({files:{'index.html':{content:'<h1>Keep my edit</h1>',lastModified:1}},fileManifest:{files:[{path:'index.html',inline:true,storagePath:'old-source'}]}});
  expect(result['index.html'].content).toBe('<h1>Keep my edit</h1>');expect(mockDownload).not.toHaveBeenCalled();
 });
+
+test('newer shard content beats stale manifest inline content', async () => {
+ const shardDocs=[{id:'blob1',data:()=>({path:'public/index.html',content:'<h1>SYNC TEST 123</h1>',inline:true,lastModified:2000})}];
+ const db={collection:()=>({doc:()=>({collection:()=>({doc:()=>({collection:()=>({get:async()=>({forEach:(fn:any)=>shardDocs.forEach(fn)})})})})})})};
+ const result=await hydrateAppBuilderFiles({db,uid:'u1',appId:'a1',files:{'public/index.html':{content:'',lastModified:1}},fileManifest:{files:[{path:'public/index.html',content:'<h1>Welcome to Example Domain</h1>',inline:true,lastModified:1000}]},fileStorageMode:'sharded',fileStorageCollection:'file_blobs'});
+ expect(result['public/index.html'].content).toBe('<h1>SYNC TEST 123</h1>');
+});

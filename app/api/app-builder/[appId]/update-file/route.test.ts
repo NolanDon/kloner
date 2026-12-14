@@ -25,6 +25,7 @@ const blobAdd = jest.fn();
 const blobSet = jest.fn();
 const buildAppBuilderFileStoragePath = jest.fn(() => "kloner_app_files/uid_1/app_123/storage-object.txt");
 const writeStorageText = jest.fn().mockResolvedValue(undefined);
+const hydrateAppBuilderFiles = jest.fn(async ({ files }: any) => files);
 const blobCol = {
     where: (...args: any[]) => blobWhere(...args),
     add: (...args: any[]) => blobAdd(...args),
@@ -73,6 +74,7 @@ jest.mock("../../../_lib/htmlStorage", () => {
         __esModule: true,
         buildAppBuilderFileStoragePath,
         writeStorageText,
+        hydrateAppBuilderFiles,
     };
 });
 
@@ -89,22 +91,45 @@ describe("POST /api/app-builder/[appId]/update-file", () => {
         collectionKlonerApps.mockClear();
         getAdminDb.mockClear();
 
-        blobWhere.mockReturnValue({ limit: blobLimit });
+        blobWhere.mockReturnValue({ limit: blobLimit, get: blobGet });
         blobLimit.mockReturnValue({ get: blobGet });
         blobGet.mockResolvedValue({ empty: true, docs: [] });
         blobAdd.mockResolvedValue(undefined);
         blobSet.mockResolvedValue(undefined);
         buildAppBuilderFileStoragePath.mockClear();
         writeStorageText.mockClear();
+        hydrateAppBuilderFiles.mockClear();
+        // Read-back sees the doc after docRef.update, like real Firestore.
+        hydrateAppBuilderFiles.mockImplementation(async ({ files }: any) => {
+            const updates = appRefUpdate.mock.calls;
+            const lastFiles = updates.length ? updates[updates.length - 1][0]?.files : null;
+            if (!lastFiles) return files;
+            // Oversized records hydrate from storage; simulate that read.
+            const storageWrites = writeStorageText.mock.calls;
+            const stored = storageWrites.length ? storageWrites[storageWrites.length - 1][0]?.content : null;
+            if (!stored) return lastFiles;
+            const hydrated: any = {};
+            for (const [path, record] of Object.entries<any>(lastFiles)) {
+                hydrated[path] = record?.storagePath && !record?.content
+                    ? { ...record, content: stored }
+                    : record;
+            }
+            return hydrated;
+        });
         appRefUpdate.mockResolvedValue(undefined);
     });
 
-    it("writes sharded files to the shard collection without rewriting the full files map", async () => {
+    it("writes sharded files to shard, files map, and manifest so hydration cannot resurrect stale content", async () => {
         appRefGet.mockResolvedValue({
             exists: true,
             data: () => ({
                 fileStorageMode: "sharded",
                 fileStorageCollection: "file_blobs",
+                fileManifest: {
+                    files: [
+                        { path: "index.html", content: "<html><body>old</body></html>", inline: true, lastModified: 1 },
+                    ],
+                },
                 files: {
                     "index.html": { content: "", lastModified: 1 },
                 },
@@ -134,12 +159,42 @@ describe("POST /api/app-builder/[appId]/update-file", () => {
             inline: true,
         });
         expect(appRefUpdate).toHaveBeenCalledTimes(1);
-        expect(appRefUpdate.mock.calls[0][0]).toEqual(
-            expect.objectContaining({
-                updatedAt: expect.any(Date),
-            })
-        );
-        expect(appRefUpdate.mock.calls[0][0]).not.toHaveProperty("files");
+        expect(appRefUpdate.mock.calls[0][0]).toMatchObject({
+            files: {
+                "index.html": { content: "<html><body>updated</body></html>", lastModified: expect.any(Number) },
+            },
+            fileManifest: {
+                files: [
+                    expect.objectContaining({ path: "index.html", content: "<html><body>updated</body></html>", inline: true }),
+                ],
+            },
+            updatedAt: expect.any(Date),
+        });
+    });
+
+    it("fails loudly when read-back hydration does not return the saved content", async () => {
+        appRefGet.mockResolvedValue({
+            exists: true,
+            data: () => ({
+                files: {
+                    "index.html": { content: "<html>old</html>", lastModified: 1 },
+                },
+            }),
+        });
+        hydrateAppBuilderFiles.mockResolvedValue({
+            "index.html": { content: "<html>old</html>", lastModified: 1 },
+        });
+
+        const { POST } = await import("./route");
+        const req: any = {
+            json: async () => ({
+                path: "index.html",
+                content: "<html>new</html>",
+            }),
+        };
+
+        const res: any = await POST(req, { params: Promise.resolve({ appId: "app_123" }) });
+        expect(res.status).toBe(500);
     });
 
     it("still rewrites inline files for non-sharded apps", async () => {
