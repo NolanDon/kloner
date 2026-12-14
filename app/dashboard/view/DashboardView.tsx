@@ -1581,17 +1581,17 @@ function MiniDashboardEntry({
                     </div>
 
                     <div className="my-4 flex flex-wrap gap-2 text-sm">
-                        {/* <span className="inline-flex items-center rounded-full bg-neutral-100 px-2.5 py-1 text-neutral-700">
-                            Screenshot credits:&nbsp;
+                        <span className="inline-flex items-center rounded-full bg-neutral-100 px-3.5 py-2 text-sm text-neutral-700">
+                            Scan credits:&nbsp;
                             <span className="font-semibold text-neutral-900">
                                 {screenshotRemaining === null || !screenshotLimitDisplay
                                     ? "-"
                                     : `${screenshotRemaining}/${screenshotLimitDisplay}`}
                             </span>
-                        </span> */}
+                        </span>
 
                         <span className="inline-flex items-center rounded-full bg-neutral-100 px-3.5 py-2 text-sm text-neutral-700">
-                            Scan credits:&nbsp;
+                            Preview credits:&nbsp;
                             <span className="font-semibold text-neutral-900">
                                 {previewRemaining === null || !previewLimitDisplay
                                     ? "-"

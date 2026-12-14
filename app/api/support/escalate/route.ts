@@ -120,19 +120,7 @@ export async function POST(req: NextRequest) {
         const chatSnap = await chatRef.get();
 
         if (!chatSnap.exists) {
-          await captureCriticalEvent({
-            source: "vercel",
-            severity: "error",
-            statusCode: 404,
-            route: req.nextUrl?.pathname,
-            method: "POST",
-            action: "support.escalate",
-            message: "Chat not found",
-            service: "support-chat",
-            url: req.url,
-            userId: uid,
-            extra: { chatId },
-          });
+          // Expected stale-client state, same as support chat GET.
           return NextResponse.json(
             { ok: false, error: "Chat not found" },
             { status: 404 },

@@ -348,18 +348,9 @@ export async function GET(req: NextRequest) {
         const chatRef = db.collection(CHAT_COLLECTION).doc(chatId);
         const chatSnap = await chatRef.get();
         if (!chatSnap.exists) {
-            await captureCriticalEvent({
-                source: "vercel",
-                severity: "error",
-                statusCode: 404,
-                route: req.nextUrl?.pathname,
-                method: "GET",
-                action: "support.chat.get",
-                message: "Chat not found",
-                service: "support-chat",
-                url: req.url,
-                extra: { chatId },
-            });
+            // Expected stale-client state: widget saved a chatId in
+            // localStorage that no longer exists. It clears it on 404.
+            // Do not log as an error (matches ownership-mismatch below).
             return NextResponse.json({ ok: false, error: "Chat not found" }, { status: 404 });
         }
 
