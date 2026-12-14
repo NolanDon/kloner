@@ -221,6 +221,16 @@ async function handleWebcontainerPost(body: any, uid?: string) {
         : { files: safeFiles as Record<string, any> }),
     };
 
+    // Evidence log: which contract actually went to the backend.
+    // Explicit files must carry content; backend legacy_files startup
+    // historically used only the keys and re-hydrated its own source.
+    console.info('[webcontainer] startup contract', {
+      appId,
+      contract: isStrategyStartup ? startupStrategy : 'explicit_files',
+      fileCount: paths.length,
+      entryPaths: paths.filter((p) => /\.html?$/i.test(p)),
+    });
+
     const response = await callBackend({ headers: {} } as any, {
       path: "/api/v1/webcontainer",
       method: "POST",

@@ -291,6 +291,12 @@ export async function POST(
         await docRef.update({
             files: nextFiles,
             ...(manifestUpdate.matched ? { fileManifest: manifestUpdate.manifest } : {}),
+            // Backend loadShardedAppFiles caches by
+            // fileStorageUpdatedAt || updatedAt (120s TTL). Bumping only
+            // updatedAt left the cache key unchanged when
+            // fileStorageUpdatedAt existed, so machine hydration could
+            // serve pre-edit HTML after a visual-editor save.
+            fileStorageUpdatedAt: new Date(),
             updatedAt: new Date(),
         });
 
