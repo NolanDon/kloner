@@ -1460,7 +1460,9 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
     const previewIssueText = String(previewIssue || '').trim();
     const hasPreviewIssue = Boolean(previewIssueText);
     const previewIssueKey = `${appId}:${previewIssueText}`;
-    const shouldShowPreviewIssue = hasPreviewIssue && dismissedPreviewIssueKey !== previewIssueKey;
+    // Certainty gate: never render during Getting ready/Reconnecting or any
+    // not-ready transition, and counts alone never render Critical.
+    const shouldShowPreviewIssue = hasPreviewIssue && previewReady !== false && dismissedPreviewIssueKey !== previewIssueKey;
     const previewIssueSummary = previewIssueText.split(/\r?\n/).map((line) => line.trim()).find(Boolean) || "Something went wrong building website.";
     const adminPreviewIssueEvidence = useMemo(
         () => isAdmin ? buildPreviewIssueEvidence(previewIssueDiagnostics, previewIssueCounts) : null,

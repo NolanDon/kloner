@@ -5196,6 +5196,12 @@ ${scoped} .kl-np-btn{display:inline-flex;align-items:center;justify-content:cent
         localRuntimeObservedRef.current = false;
         setLocalRuntimeFailure(null);
         setLocalRuntimeUnavailable(false);
+        // Certainty gate (don, Dec 14): a single early confirmedBlank during
+        // Custom entry/paint flashed this banner over a visible heading.
+        // First blank only arms confirmation and re-inspects; a second blank
+        // >=3s later is required. Any non-blank evidence resets it.
+        let blankFirstAt = 0;
+        let confirmTimer: number | null = null;
         const listener = (event: MessageEvent) => {
             if (event.source !== iframeRef.current?.contentWindow || event.origin !== window.location.origin
                 || !['kloner:preview-runtime-state', 'kloner:preview-inspection-result'].includes(event.data?.type)
@@ -5204,16 +5210,34 @@ ${scoped} .kl-np-btn{display:inline-flex;align-items:center;justify-content:cent
             if (!evidence) return;
             localRuntimeObservedRef.current = true;
             setLocalRuntimeUnavailable(false);
-            setLocalRuntimeFailure(evidence.confirmedBlank ? evidence : null);
+            if (!evidence.confirmedBlank) {
+                blankFirstAt = 0;
+                if (confirmTimer) { window.clearTimeout(confirmTimer); confirmTimer = null; }
+                setLocalRuntimeFailure(null);
+                return;
+            }
+            const nowMs = Date.now();
+            if (!blankFirstAt) {
+                blankFirstAt = nowMs;
+                confirmTimer = window.setTimeout(() => {
+                    confirmTimer = null;
+                    iframeRef.current?.contentWindow?.postMessage(
+                        { type: 'kloner:preview-inspect', requestId: `local-editor-confirm:${draftId || 'local-editor'}` },
+                        window.location.origin,
+                    );
+                }, 4000);
+                return;
+            }
+            if (nowMs - blankFirstAt >= 3000) setLocalRuntimeFailure(evidence);
         };
         window.addEventListener('message', listener);
         const timeout = window.setTimeout(() => { if (!localRuntimeObservedRef.current) setLocalRuntimeUnavailable(true); }, 11000);
-        return () => { window.removeEventListener('message', listener); window.clearTimeout(timeout); };
+        return () => { window.removeEventListener('message', listener); window.clearTimeout(timeout); if (confirmTimer) window.clearTimeout(confirmTimer); };
     }, [localPreviewSource, localPreviewReload, draftId]);
 
     const iframeNode = (
         <>
-        {localRuntimeFailure || localRuntimeUnavailable ? (
+        {(localRuntimeFailure || localRuntimeUnavailable) && iframeReady && !applyingPreview ? (
             <div role="alert" className="border-b border-amber-200 bg-amber-50 p-3 text-sm text-neutral-900">
                 <p>{localRuntimeFailure ? 'This editor preview stopped displaying content. Reload it or open the live preview to compare.' : 'We couldn’t check this editor preview. If it appears blank, reload it.'}</p>
                 <button type="button" className="mt-2 mr-3 underline" onClick={() => setLocalPreviewReload(value => value + 1)}>Reload preview</button>

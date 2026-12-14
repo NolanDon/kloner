@@ -2761,6 +2761,15 @@ export default function AppBuilderEditor({
         () => summarizePreviewIssues(previewIssueDiagnostics) || ((previewIssue || autoPreviewError || previewError) ? { critical: 1, warnings: 0 } : null),
         [autoPreviewError, previewError, previewIssue, previewIssueDiagnostics],
     );
+    // Certainty gate: stale diagnostics from before a mode switch must not
+    // carry into the transition or the new settled state.
+    useEffect(() => {
+        setPreviewIssue(null);
+        setPreviewIssueDiagnostics(null);
+        setPreviewIssueFailure(null);
+        setPreviewIssuePreviewCode(null);
+        setPreviewIssueActionLabel(null);
+    }, [viewMode]);
     useEffect(() => {
         if (previousPreviewIssueAppIdRef.current === appId) return;
         previousPreviewIssueAppIdRef.current = appId;
@@ -8334,8 +8343,8 @@ export default function AppBuilderEditor({
                                         onRestoreApplied={handleRestoreApplied}
                                         creditError={agentCreditError}
                                         previewReady={previewMode !== "webcontainer" ? true : isWebPreviewReady}
-                                        previewIssue={previewMode !== "webcontainer" ? null : (previewIssue || autoPreviewError || previewError)}
-                                        previewIssueCounts={previewMode !== "webcontainer" ? null : previewIssueCounts}
+                                        previewIssue={previewMode !== "webcontainer" || isModeSwitching || isRefreshing || isPreviewBuilding ? null : (previewIssue || autoPreviewError || previewError)}
+                                        previewIssueCounts={previewMode !== "webcontainer" || isModeSwitching || isRefreshing || isPreviewBuilding ? null : previewIssueCounts}
                                         previewIssueActionLabel={previewIssueActionLabel}
                                         onPreviewIssueAction={() => {
                                             const normalizedPreviewIssueAction = String(previewIssueActionLabel || "").trim().toLowerCase();
@@ -8359,8 +8368,8 @@ export default function AppBuilderEditor({
                                     onRestoreApplied={handleRestoreApplied}
                                     creditError={agentCreditError}
                                     previewReady={previewMode !== "webcontainer" ? true : isWebPreviewReady}
-                                    previewIssue={previewMode !== "webcontainer" ? null : (previewIssue || autoPreviewError || previewError)}
-                                    previewIssueCounts={previewMode !== "webcontainer" ? null : previewIssueCounts}
+                                    previewIssue={previewMode !== "webcontainer" || isModeSwitching || isRefreshing || isPreviewBuilding ? null : (previewIssue || autoPreviewError || previewError)}
+                                    previewIssueCounts={previewMode !== "webcontainer" || isModeSwitching || isRefreshing || isPreviewBuilding ? null : previewIssueCounts}
                                     previewIssueDiagnostics={previewMode !== "webcontainer" ? null : previewIssueDiagnostics}
                                     previewIssueFailure={previewMode !== "webcontainer" ? null : previewIssueFailure}
                                     previewIssueActionLabel={previewIssueActionLabel}

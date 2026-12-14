@@ -5348,6 +5348,20 @@ export default function NavBar() {
     };
   }, [appId, filesReady, startAttempt, manualStartNonce, restartToken, reconnectToken, forceFreshStart, isDeleting]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Certainty gate: switch/restart/reconnect/reload start clears any stale
+  // diagnostics issue so it cannot render during the transition that follows.
+  const lastIssueResetTokensRef = useRef<string | null>(null);
+  useEffect(() => {
+    const tokenKey = [reloadToken ?? 0, restartToken ?? 0, reconnectToken ?? 0].join(':');
+    if (lastIssueResetTokensRef.current === null) { lastIssueResetTokensRef.current = tokenKey; return; }
+    if (lastIssueResetTokensRef.current === tokenKey) return;
+    lastIssueResetTokensRef.current = tokenKey;
+    blankConfirmationRef.current = null;
+    lastWhiteScreenReportKeyRef.current = '';
+    setRuntimePreviewFailure(null);
+    try { onPreviewIssueChange?.({ issue: null, resolved: true }); } catch { }
+  }, [reloadToken, restartToken, reconnectToken, onPreviewIssueChange]);
+
   // Reload the iframe without tearing down the underlying server/process.
   useEffect(() => {
     if (typeof reloadToken !== 'number') return;
@@ -5414,6 +5428,13 @@ export default function NavBar() {
     if (!isApplyRefreshing) return;
     applyRefreshStartedAtRef.current = Date.now();
     awaitingRenderProofRef.current = true;
+    // Certainty gate: a stale issue from before the restart must not carry
+    // into the transition. Clear it; only a fresh settled+confirmed blank
+    // after this restart may surface a banner again.
+    blankConfirmationRef.current = null;
+    lastWhiteScreenReportKeyRef.current = '';
+    setRuntimePreviewFailure(null);
+    try { onPreviewIssueChange?.({ issue: null, resolved: true }); } catch { }
     // Post-ready probe: fires once settled (gate defers it until then).
     scheduleWhiteScreenProbeRef.current(previewUrlRef.current || null, 2500);
   }, [isApplyRefreshing]);
@@ -5651,9 +5672,9 @@ export default function NavBar() {
     isPolling ||
     connectingToExisting ||
     previewPresentation.restartPending ||
-    ['pending', 'starting', 'booting', 'creating_machine', 'creating_server', 'transitioning', 'restarting'].includes(previewPresentation.status) ||
-    ['pending', 'starting', 'booting', 'creating_machine', 'creating_server', 'transitioning', 'restarting'].includes(previewPresentation.uiStage) ||
-    /getting ready|reconnecting|restarting|still starting|temporarily unreachable/i.test(String(loadingStatus || '')),
+    ['pending', 'starting', 'booting', 'creating_machine', 'creating_server', 'transitioning', 'restarting', 'installing', 'updating', 'processing', 'compiling', 'building', 'reconnecting', 'loading'].includes(previewPresentation.status) ||
+    ['pending', 'starting', 'booting', 'creating_machine', 'creating_server', 'transitioning', 'restarting', 'installing', 'updating', 'processing', 'compiling', 'building', 'reconnecting', 'loading'].includes(previewPresentation.uiStage) ||
+    /getting ready|reconnecting|restarting|still starting|temporarily unreachable|updating|installing|compiling|building|loading/i.test(String(loadingStatus || '')),
   );
   const terminalPreviewStatus = previewPresentation.shouldShowTerminalError;
   const previewInteractiveByStatus = previewPresentation.shouldShowLivePreview;
@@ -5868,7 +5889,7 @@ export default function NavBar() {
     const isReadyPreview = previewGenerationStatus === 'ready';
     const issueText = previewGenerationUi?.userMessage || previewGenerationUi?.message || previewGenerationUi?.details || terminalPreviewErrorMessage;
     const shouldSurfacePreviewIssue = (showTerminalPreviewErrorCard || previewGenerationUi?.status === 'warning' || previewGenerationUi?.status === 'error') && !isProcessingPreview && !isReadyPreview && !previewNotReadyRef.current;
-    const nextPayload = runtimePreviewFailure ? {
+    const nextPayload = runtimePreviewFailure && !previewNotReadyRef.current && !isProcessingPreview ? {
       status: 'error', issue: runtimePreviewFailure.message, diagnostics: runtimePreviewFailure.diagnostics,
       failure: runtimePreviewFailure.failure, recommendedActionLabel: 'Refresh', previewCode: currentPreviewCode,
     } : shouldSurfacePreviewIssue
@@ -5915,7 +5936,10 @@ export default function NavBar() {
     lastPreviewIssueEmitSignatureRef.current = nextSignature;
 
     try {
-      onPreviewIssueChange?.(nextPayload);
+      // Emit an explicit resolved payload, never bare null: the parent only
+      // clears its diagnostics issue on resolved, so a null left the stale
+      // Critical/Warnings banner rendering through the next transition.
+      onPreviewIssueChange?.(nextPayload ?? { issue: null, resolved: true });
     } catch {
       // ignore
     }
