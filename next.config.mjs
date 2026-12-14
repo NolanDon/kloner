@@ -32,6 +32,11 @@ const cspHeader = [
 /** @type {import('next').NextConfig} */
 const nextConfig = {
     outputFileTracingRoot: path.resolve("."),
+    // Card 371: let proxy.ts own trailing-slash redirects so
+    // /blog/app/sitemap.ts/ goes straight to /sitemap.xml in one hop
+    // instead of first 308ing to the non-slash path. Proxy strips the
+    // trailing slash for every other path, matching prior behavior.
+    skipTrailingSlashRedirect: true,
     images: {
         qualities: [70, 75, 82],
         formats: ['image/avif', 'image/webp'],

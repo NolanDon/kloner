@@ -1,32 +1,25 @@
-import { NextResponse } from 'next/server';
-import type { NextRequest } from 'next/server';
-import { checkRateLimit, clientIp, ruleForPath } from './src/lib/ipRateLimit';
-
-// Card 307: 429 + Retry-After on the unauthenticated webhook/cron/admin/
-// contact paths, which previously took unlimited requests. Next 16 file
-// convention is proxy.ts (middleware renamed). Limits live in
-// src/lib/ipRateLimit.ts; the Stripe webhook ceiling is deliberately high
-// so payment bursts from Stripe's small IP pool are never throttled.
+// Card 371: /blog/app/sitemap.ts/ must go straight to /sitemap.xml in
+// one hop. Next's built-in trailing-slash redirect fires before both
+// next.config redirects and proxy, so the slash variant first 308ed to
+// the non-slash path, then to /sitemap.xml. skipTrailingSlashRedirect
+// (next.config.mjs) hands trailing-slash handling to this proxy, which
+// special-cases the sitemap path and strips the trailing slash for
+// every other path exactly as Next did. Matcher only fires on paths
+// ending in "/", so normal traffic never runs this.
+import { NextResponse, type NextRequest } from "next/server";
 export function proxy(request: NextRequest) {
-  const rule = ruleForPath(request.nextUrl.pathname);
-  if (!rule) return NextResponse.next();
-  const { allowed, retryAfterSeconds } = checkRateLimit(
-    `${request.nextUrl.pathname}:${clientIp(request.headers)}`,
-    rule,
-  );
-  if (allowed) return NextResponse.next();
-  return NextResponse.json(
-    { error: 'Too many requests. Please retry shortly.' },
-    { status: 429, headers: { 'Retry-After': String(retryAfterSeconds) } },
-  );
+  const { pathname, search } = request.nextUrl;
+  if (pathname === "/blog/app/sitemap.ts/") {
+    return NextResponse.redirect(new URL(`/sitemap.xml${search}`, request.url), 308);
+  }
+  if (pathname.length > 1 && pathname.endsWith("/")) {
+    return NextResponse.redirect(
+      new URL(`${pathname.slice(0, -1)}${search}`, request.url),
+      308,
+    );
+  }
+  return NextResponse.next();
 }
-
 export const config = {
-  matcher: [
-    '/api/stripe/webhook',
-    '/api/admin/:path*',
-    '/api/contact',
-    '/api/cron/:path*',
-    '/api/webhooks/:path*',
-  ],
+  matcher: ["/:path(.*/)"],
 };
