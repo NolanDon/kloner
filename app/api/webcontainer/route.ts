@@ -7,6 +7,7 @@ import { getAdminDb } from '../_lib/auth';
 import { FieldValue } from 'firebase-admin/firestore';
 import crypto from 'node:crypto';
 import { captureCriticalEvent } from '@/lib/observability';
+import { hydrateAppBuilderFiles } from '../_lib/htmlStorage';
 
 // Preview startup hydrates the full project from storage on the backend,
 // which can take longer than the default function budget on large projects
@@ -110,14 +111,60 @@ async function handleWebcontainerPost(body: any, uid?: string) {
     return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
   }
 
-  const isStrategyStartup = Boolean(startupStrategy);
+  let isStrategyStartup = Boolean(startupStrategy);
   if (!isStrategyStartup && (!files || typeof files !== 'object')) {
     return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
   }
 
+  // Hydrate here, with the exact code the visual editor reads
+  // (hydrateAppBuilderFiles, same as /files and the update-file
+  // read-back), and hand the backend explicit files. Delegating
+  // hydration to the backend let it resolve a different source
+  // (stale htmlStoragePath blob / duplicate entry copy) than the
+  // editor saved to, so AI preview kept pre-edit HTML while Custom
+  // showed the edit (Dec 13 2026). Large projects keep backend
+  // hydration: explicit files are capped at the legacy limit.
+  let hydratedFiles: Record<string, any> | null = null;
+  if (isStrategyStartup && startupStrategy === 'hydrate_server_files' && uid) {
+    try {
+      const db = getAdminDb();
+      const appRef = db.collection('kloner_users').doc(uid).collection('kloner_apps').doc(appId);
+      const snap = await appRef.get();
+      const data: any = snap.exists ? snap.data() || {} : null;
+      if (data) {
+        const hydrated = await hydrateAppBuilderFiles({
+          db,
+          uid,
+          appId,
+          files: (data.files || {}) as any,
+          fileManifest: data.fileManifest || null,
+          fileStorageCollection: typeof data.fileStorageCollection === 'string' ? data.fileStorageCollection : null,
+          fileStorageMode: typeof data.fileStorageMode === 'string' ? data.fileStorageMode : null,
+          containerCode: typeof data.containerCode === 'string' ? data.containerCode : null,
+          htmlStoragePath: data.htmlStoragePath || null,
+          htmlEditIndex: data.htmlEditIndex,
+        });
+        const entries = Object.entries(hydrated || {});
+        let totalBytes = 0;
+        for (const [, record] of entries) {
+          totalBytes += Buffer.byteLength(String((record as any)?.content || ''), 'utf8');
+        }
+        if (entries.length > 0 && entries.length <= 500 && totalBytes <= 4 * 1024 * 1024) {
+          hydratedFiles = hydrated as Record<string, any>;
+          isStrategyStartup = false;
+        }
+      }
+    } catch (err) {
+      console.warn('[webcontainer] route hydration failed, delegating to backend', {
+        appId,
+        error: err instanceof Error ? err.message : String(err || 'unknown_error'),
+      });
+    }
+  }
+
   const safeFiles = isStrategyStartup
     ? null
-    : ensureNextConfigFiles(files as Record<string, any>);
+    : ensureNextConfigFiles((hydratedFiles || files) as Record<string, any>);
 
   // Basic payload limits to reduce abuse.
   const paths = safeFiles ? Object.keys(safeFiles) : [];

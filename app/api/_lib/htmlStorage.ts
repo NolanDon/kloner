@@ -493,6 +493,10 @@ function rewriteFirebaseStorageUrlsInHtml(html: string): string {
     );
 }
 
+export async function readAppBuilderHtmlStorageText(storagePath: string): Promise<string | null> {
+    return readHtmlFromStorage(storagePath);
+}
+
 async function readHtmlFromStorage(storagePath: string): Promise<string | null> {
     const path = String(storagePath || "").trim();
     if (!path) return null;
@@ -590,7 +594,7 @@ export async function hydrateAppBuilderFiles(params: {
     }
 
     const shardIndex =
-        params.fileStorageMode === "sharded" || params.fileManifest
+        params.fileStorageMode === "sharded" || params.fileManifest || params.fileStorageCollection
             ? await loadShardIndex({
                 db: params.db,
                 uid: params.uid,
@@ -673,7 +677,7 @@ export async function hydrateAppBuilderFilesByPaths(params: {
     }
 
     const shardIndex =
-        params.fileStorageMode === "sharded" || params.fileManifest
+        params.fileStorageMode === "sharded" || params.fileManifest || params.fileStorageCollection
             ? await loadShardIndex({
                 db: params.db,
                 uid: params.uid,

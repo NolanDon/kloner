@@ -6,6 +6,7 @@ import { assertAppBuilderScope } from "../../../_lib/appBuilderScope";
 import {
     buildAppBuilderFileStoragePath,
     hydrateAppBuilderFiles,
+    readAppBuilderHtmlStorageText,
     writeStorageText,
 } from "../../../_lib/htmlStorage";
 
@@ -61,6 +62,37 @@ function normalizeJsTsConfig(path: string, content: string): { ok: true; content
 
 function usesShardedFileStorage(data: any): boolean {
     return data?.fileStorageMode === "sharded" || Boolean(data?.fileManifest) || Boolean(data?.fileStorageCollection);
+}
+
+// The visual editor and the AI machine preview can resolve the site
+// entry through different paths: Custom edits the file it was given
+// (often public/index.html) while the machine serves the other copy
+// (index.html), or the reverse. Saving only one copy leaves the two
+// editors permanently diverged (Dec 13 2026 live test: Custom showed
+// the edit, AI preview kept the full pre-edit original). An entry save
+// therefore mirrors to every existing entry copy.
+function entryMirrorPaths(data: any, sanitizedPath: string): string[] {
+    const lower = sanitizedPath.toLowerCase();
+    const isEntry = lower === "index.html" || lower === "index.htm" ||
+        lower === "public/index.html" || lower === "public/index.htm";
+    if (!isEntry) return [sanitizedPath];
+    const known = new Set<string>([sanitizedPath]);
+    for (const candidate of ["index.html", "index.htm", "public/index.html", "public/index.htm"]) {
+        if (data?.files && Object.prototype.hasOwnProperty.call(data.files, candidate)) {
+            known.add(candidate);
+        }
+    }
+    // Only mirror to copies that already exist: inventing a root
+    // index.html in a Next app could change what the machine serves.
+    // The htmlStoragePath blob refresh below covers synthesized entry
+    // copies that have no files-map record.
+    return Array.from(known);
+}
+
+function isEntryHtmlPath(path: string): boolean {
+    const lower = String(path || "").toLowerCase();
+    return lower === "index.html" || lower === "index.htm" ||
+        lower === "public/index.html" || lower === "public/index.htm";
 }
 
 function entryPathOf(record: any): string {
@@ -174,36 +206,40 @@ export async function POST(
 
         const savedAt = Date.now();
 
+        const mirrorPaths = entryMirrorPaths(data, sanitizedPath);
+
         if (usesShardedFiles) {
             const collectionName = typeof data?.fileStorageCollection === "string" && data.fileStorageCollection.trim()
                 ? data.fileStorageCollection.trim()
                 : "file_blobs";
             const blobCol = docRef.collection(collectionName);
-            const existing = await blobCol.where("path", "==", sanitizedPath).get();
+            for (const mirrorPath of mirrorPaths) {
+                const existing = await blobCol.where("path", "==", mirrorPath).get();
 
-            const existingDocs = existing.empty ? [] : existing.docs;
-            const existingData = existingDocs[0]?.data() || {};
-            const payload = {
-                ...existingData,
-                path: sanitizedPath,
-                content: shouldUseStorage ? "" : normalized.content,
-                encoding: "utf8",
-                inline: !shouldUseStorage,
-                kind: typeof existingData?.kind === "string" ? existingData.kind : "text",
-                ...(shouldUseStorage ? { storagePath } : {}),
-                lastModified: savedAt,
-                updatedAt: new Date(),
-            };
-            if (!shouldUseStorage) delete (payload as any).storagePath;
+                const existingDocs = existing.empty ? [] : existing.docs;
+                const existingData = existingDocs[0]?.data() || {};
+                const payload = {
+                    ...existingData,
+                    path: mirrorPath,
+                    content: shouldUseStorage ? "" : normalized.content,
+                    encoding: "utf8",
+                    inline: !shouldUseStorage,
+                    kind: typeof existingData?.kind === "string" ? existingData.kind : "text",
+                    ...(shouldUseStorage ? { storagePath } : {}),
+                    lastModified: savedAt,
+                    updatedAt: new Date(),
+                };
+                if (!shouldUseStorage) delete (payload as any).storagePath;
 
-            if (existingDocs.length) {
-                // Update every duplicate blob doc for this path: hydration
-                // indexes by path and a stale duplicate can win.
-                for (const docSnap of existingDocs) {
-                    await docSnap.ref.set(payload, { merge: true });
+                if (existingDocs.length) {
+                    // Update every duplicate blob doc for this path: hydration
+                    // indexes by path and a stale duplicate can win.
+                    for (const docSnap of existingDocs) {
+                        await docSnap.ref.set(payload, { merge: true });
+                    }
+                } else if (mirrorPath === sanitizedPath) {
+                    await blobCol.add(payload);
                 }
-            } else {
-                await blobCol.add(payload);
             }
         }
 
@@ -212,27 +248,38 @@ export async function POST(
         // file) the htmlStoragePath blob. Writing only one source let
         // hydration resurrect pre-edit content from another.
         const nextFiles = { ...(data?.files || {}) };
-        nextFiles[sanitizedPath] = shouldUseStorage
-            ? {
-                content: "",
-                lastModified: savedAt,
-                storagePath,
-            }
-            : { content: normalized.content, lastModified: savedAt };
+        for (const mirrorPath of mirrorPaths) {
+            nextFiles[mirrorPath] = shouldUseStorage
+                ? {
+                    content: "",
+                    lastModified: savedAt,
+                    storagePath,
+                }
+                : { content: normalized.content, lastModified: savedAt };
+        }
 
-        const manifestUpdate = updateManifestEntryContent(
-            data?.fileManifest,
-            sanitizedPath,
-            normalized.content,
-            shouldUseStorage ? storagePath : "",
-            savedAt,
-        );
+        let manifestUpdate = { manifest: data?.fileManifest, matched: false };
+        for (const mirrorPath of mirrorPaths) {
+            const step = updateManifestEntryContent(
+                manifestUpdate.manifest,
+                mirrorPath,
+                normalized.content,
+                shouldUseStorage ? storagePath : "",
+                savedAt,
+            );
+            manifestUpdate = { manifest: step.manifest, matched: manifestUpdate.matched || step.matched };
+        }
 
         const htmlStoragePath = typeof data?.htmlStoragePath === "string" ? data.htmlStoragePath.trim() : "";
         const htmlPaths = Object.keys(data?.files || {}).filter((path) => /\.html?$/i.test(path));
+        // Entry saves ALWAYS refresh the htmlStoragePath blob. The old
+        // gate skipped it whenever multiple HTML files existed and the
+        // saved path already had content, which is exactly the shape of
+        // a cloned site: Custom reload read the updated files map while
+        // backend machine hydration kept serving the pre-edit blob.
         const isPrimaryHtmlSave =
-            /\.html?$/i.test(sanitizedPath) &&
-            (htmlPaths.length <= 1 || !String(data?.files?.[sanitizedPath]?.content || "").trim());
+            isEntryHtmlPath(sanitizedPath) ||
+            (/\.html?$/i.test(sanitizedPath) && htmlPaths.length <= 1);
         if (htmlStoragePath && isPrimaryHtmlSave) {
             await writeStorageText({
                 storagePath: htmlStoragePath,
@@ -267,13 +314,21 @@ export async function POST(
                     htmlStoragePath: (verifyData as any).htmlStoragePath || null,
                     htmlEditIndex: (verifyData as any).htmlEditIndex,
                 });
-                const hydratedContent = String(hydrated?.[sanitizedPath]?.content || "");
-                if (hydratedContent.trim() !== normalized.content.trim()) {
+                const mismatched = mirrorPaths.filter(
+                    (mirrorPath) => String(hydrated?.[mirrorPath]?.content || "").trim() !== normalized.content.trim(),
+                );
+                let blobMismatch = false;
+                if (htmlStoragePath && isPrimaryHtmlSave) {
+                    const blobContent = await readAppBuilderHtmlStorageText(htmlStoragePath);
+                    blobMismatch = String(blobContent || "").trim() !== normalized.content.trim();
+                }
+                if (mismatched.length || blobMismatch) {
                     console.error("[app-builder/update-file] read-back verification failed", {
                         appId,
                         path: sanitizedPath,
+                        mismatched,
+                        blobMismatch,
                         savedBytes: normalized.content.length,
-                        hydratedBytes: hydratedContent.length,
                     });
                     return NextResponse.json(
                         { error: "Save did not persist. Please try again." },

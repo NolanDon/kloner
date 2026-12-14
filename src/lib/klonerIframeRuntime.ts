@@ -625,6 +625,12 @@ export function installKlonerIframeApi(
         const head = htmlClone.querySelector("head");
         const bodyClone = htmlClone.querySelector("body")!;
 
+        // Never serialize the editor-injected route filter into saved
+        // HTML: it display:none's every main.page-root except the
+        // Custom-active route, hiding content (e.g. the paragraph in
+        // another page-root) in both editors after save.
+        htmlClone.querySelectorAll("style#kloner-active-route").forEach((n) => n.remove());
+
         // 1) Bake per-device padding into the clone so export has real padding
         try {
             const livePadNodes = doc.body.querySelectorAll<HTMLElement>("[data-kl-pad]");

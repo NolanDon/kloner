@@ -3311,7 +3311,14 @@ export function AppPreviewEditorCore({
             return;
         }
 
-        setActivePageId(allPages[0].id);
+        // Prefer the site root route: allPages[0] can be a duplicate
+        // or archived page-root (heading only), which hides the real
+        // home content (paragraph) behind the route filter.
+        const preferred =
+            allPages.find((p) => p.id === "/") ||
+            allPages.find((p) => p.id === "/index" || p.id === "/index.html") ||
+            allPages[0];
+        setActivePageId(preferred.id);
     }, [allPages, activePageId, initialPageId]);
 
     const activePage = useMemo(
@@ -3957,8 +3964,15 @@ ${scoped} .kl-np-btn{display:inline-flex;align-items:center;justify-content:cent
             body.querySelectorAll("meta, title").forEach((n) => n.remove());
         }
 
-        // IMPORTANT: do NOT touch <head> here.
-        // We keep all styles/fonts/scripts so exported pages render correctly.
+        // Keep head styles/fonts/scripts so exported pages render
+        // correctly, EXCEPT the editor-injected route filter. Saving
+        // style#kloner-active-route (display:none on every
+        // main.page-root except the Custom-active route) into the file
+        // hides the other page-roots in the AI machine preview too:
+        // heading visible, paragraph in another page-root gone in both
+        // editors after save (Dec 13 2026). The filter is editor state,
+        // not site content; renderHtml re-injects it per active page.
+        docClone.querySelectorAll("style#kloner-active-route").forEach((n) => n.remove());
 
         return "<!doctype html>\n" + (docClone as any).outerHTML;
     }

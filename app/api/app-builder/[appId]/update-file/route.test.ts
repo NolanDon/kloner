@@ -26,6 +26,10 @@ const blobSet = jest.fn();
 const buildAppBuilderFileStoragePath = jest.fn(() => "kloner_app_files/uid_1/app_123/storage-object.txt");
 const writeStorageText = jest.fn().mockResolvedValue(undefined);
 const hydrateAppBuilderFiles = jest.fn(async ({ files }: any) => files);
+const readAppBuilderHtmlStorageText = jest.fn(async (_storagePath: string) => {
+    const writes = writeStorageText.mock.calls.filter((c: any) => c[0]?.storagePath === _storagePath);
+    return writes.length ? writes[writes.length - 1][0].content : null;
+});
 const blobCol = {
     where: (...args: any[]) => blobWhere(...args),
     add: (...args: any[]) => blobAdd(...args),
@@ -75,6 +79,7 @@ jest.mock("../../../_lib/htmlStorage", () => {
         buildAppBuilderFileStoragePath,
         writeStorageText,
         hydrateAppBuilderFiles,
+        readAppBuilderHtmlStorageText,
     };
 });
 
@@ -99,6 +104,7 @@ describe("POST /api/app-builder/[appId]/update-file", () => {
         buildAppBuilderFileStoragePath.mockClear();
         writeStorageText.mockClear();
         hydrateAppBuilderFiles.mockClear();
+        readAppBuilderHtmlStorageText.mockClear();
         // Read-back sees the doc after docRef.update, like real Firestore.
         hydrateAppBuilderFiles.mockImplementation(async ({ files }: any) => {
             const updates = appRefUpdate.mock.calls;
@@ -271,5 +277,52 @@ describe("POST /api/app-builder/[appId]/update-file", () => {
             content: "",
             inline: false,
         });
+    });
+
+    it("mirrors entry saves to duplicate entry copies and always refreshes htmlStoragePath blob", async () => {
+        appRefGet.mockResolvedValue({
+            exists: true,
+            data: () => ({
+                htmlStoragePath: "kloner_app_files/uid_1/app_123/index.html",
+                fileManifest: {
+                    files: [
+                        { path: "index.html", content: "<html><h1>Welcome</h1><p>para</p></html>", inline: true, lastModified: 1 },
+                        { path: "public/index.html", content: "<html><h1>Welcome</h1><p>para</p></html>", inline: true, lastModified: 1 },
+                        { path: "about.html", content: "<html>about</html>", inline: true, lastModified: 1 },
+                    ],
+                },
+                files: {
+                    "index.html": { content: "<html><h1>Welcome</h1><p>para</p></html>", lastModified: 1 },
+                    "public/index.html": { content: "<html><h1>Welcome</h1><p>para</p></html>", lastModified: 1 },
+                    "about.html": { content: "<html>about</html>", lastModified: 1 },
+                },
+            }),
+        });
+
+        const { POST } = await import("./route");
+        const req: any = {
+            json: async () => ({
+                path: "public/index.html",
+                content: "<html><h1>SYNC TEST 123</h1><p>para</p></html>",
+            }),
+        };
+
+        const res: any = await POST(req, { params: Promise.resolve({ appId: "app_123" }) });
+        expect(res.status).toBe(200);
+        // Blob refreshed even though multiple HTML files exist and the
+        // saved path already had content (the old gate skipped this).
+        expect(writeStorageText).toHaveBeenCalledWith({
+            storagePath: "kloner_app_files/uid_1/app_123/index.html",
+            content: "<html><h1>SYNC TEST 123</h1><p>para</p></html>",
+            contentType: "text/html; charset=utf-8",
+        });
+        const update = appRefUpdate.mock.calls[0][0];
+        expect(update.files["public/index.html"].content).toContain("SYNC TEST 123");
+        expect(update.files["index.html"].content).toContain("SYNC TEST 123");
+        expect(update.files["about.html"].content).toBe("<html>about</html>");
+        const manifestByPath = Object.fromEntries(update.fileManifest.files.map((f: any) => [f.path, f.content]));
+        expect(manifestByPath["index.html"]).toContain("SYNC TEST 123");
+        expect(manifestByPath["public/index.html"]).toContain("SYNC TEST 123");
+        expect(manifestByPath["about.html"]).toBe("<html>about</html>");
     });
 });

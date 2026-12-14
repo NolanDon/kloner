@@ -72,9 +72,42 @@ const getStoredContainerCode = async (appId: string, user: any): Promise<string 
   return null;
 };
 
-const storeContainerCode = async (appId: string, code: string, user: any) => {
+// Fingerprint of the HTML the editors currently hold. A stored machine
+// created from different HTML must not be reconnected: reconnect returns
+// the old disk content, so AI preview kept pre-edit HTML after reload
+// while Custom showed the edit (Dec 13 2026).
+const computeHtmlFilesRevision = (files: any): string => {
   try {
-    localStorage.setItem(`webcontainer_${appId}`, JSON.stringify({ code, timestamp: Date.now() }));
+    if (!files || typeof files !== 'object') return '';
+    const paths = Object.keys(files).filter((path) => /\.html?$/i.test(path)).sort();
+    let hash = 5381;
+    for (const path of paths) {
+      const content = String(files[path]?.content || '');
+      const input = `${path}\0${content.length}\0${content}`;
+      for (let i = 0; i < input.length; i++) {
+        hash = ((hash << 5) + hash + input.charCodeAt(i)) >>> 0;
+      }
+    }
+    return paths.length ? `${paths.join(',')}:${hash.toString(36)}` : '';
+  } catch {
+    return '';
+  }
+};
+
+const getStoredContainerFilesRevision = (appId: string): string | null => {
+  try {
+    const stored = localStorage.getItem(`webcontainer_${appId}`);
+    if (!stored) return null;
+    const parsed = JSON.parse(stored);
+    return typeof parsed?.filesRevision === 'string' ? parsed.filesRevision : null;
+  } catch {
+    return null;
+  }
+};
+
+const storeContainerCode = async (appId: string, code: string, user: any, filesRevision?: string) => {
+  try {
+    localStorage.setItem(`webcontainer_${appId}`, JSON.stringify({ code, timestamp: Date.now(), filesRevision: filesRevision || '' }));
   } catch {
     // Ignore storage errors
   }
@@ -3102,11 +3135,26 @@ export default function NavBar() {
           return;
         }
 
-        // Reset duplicate-start guard if force fresh start is requested
-        const isForceFreshStart = forceFreshStart && forceFreshStart > lastForceFreshStartRef.current;
+        // Reset duplicate-start guard if force fresh start is requested.
+        // Also force fresh when the stored machine was created from
+        // different HTML than the editors now hold (including machines
+        // stored before revisions existed): reconnecting would serve
+        // stale disk content that disagrees with the visual editor.
+        const currentHtmlRevision = computeHtmlFilesRevision(filesRef.current);
+        const storedHtmlRevision = getStoredContainerFilesRevision(appId);
+        const storedMachineIsStale = Boolean(
+          currentHtmlRevision && storedHtmlRevision !== currentHtmlRevision &&
+          (() => { try { return Boolean(localStorage.getItem(`webcontainer_${appId}`)); } catch { return false; } })(),
+        );
+        if (storedMachineIsStale) {
+          console.log('Stored preview machine HTML revision differs from editor files; forcing fresh start');
+        }
+        const isForceFreshStart = Boolean(
+          (forceFreshStart && forceFreshStart > lastForceFreshStartRef.current) || storedMachineIsStale,
+        );
         if (isForceFreshStart) {
           console.log('🔄 Force fresh start detected, resetting component state');
-          lastForceFreshStartRef.current = forceFreshStart;
+          if (forceFreshStart) lastForceFreshStartRef.current = forceFreshStart;
           lastStartKeyRef.current = null;
           setPreviewUrl(null);
           setError(null);
@@ -3892,7 +3940,7 @@ export default function NavBar() {
         previewRegistrationGraceUntilRef.current = Date.now() + (isForceFreshStart ? 4 * 60_000 : 2 * 60_000);
 
         // Store the container code for future connections
-        await storeContainerCode(appId, code, user);
+        await storeContainerCode(appId, code, user, computeHtmlFilesRevision(filesRef.current));
 
         setIsPolling(true); // Enter polling state
         setLoadingStatus(''); // Clear loading status when entering polling state
