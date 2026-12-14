@@ -2578,7 +2578,10 @@ export default function AppBuilderEditor({
         const builderHasChanges = Boolean(getHasUnsavedChangesRef.current?.());
         
         setIsModeSwitching(true);
-        
+        // The finally below switches mode; sync failures must veto that,
+        // or the switch proceeds anyway and the unsaved edit is discarded.
+        let shouldSwitch = true;
+
         try {
             if (leavingVisual) {
                 let previewHadChanges = false;
@@ -2587,6 +2590,7 @@ export default function AppBuilderEditor({
                         previewHadChanges = await previewEditorFlushRef.current();
                     } catch (err) {
                         console.error("[app-builder] pre-switch preview flush failed", err);
+                        shouldSwitch = false;
                         await showAlert("Could not sync your latest visual edits. Please save again and retry.", "Sync failed");
                         return;
                     }
@@ -2597,11 +2601,13 @@ export default function AppBuilderEditor({
                 }
 
                 try {
+                    // Local edited content wins over a stale rehydrate: the
+                    // /files route can return pre-save content (or 202/null
+                    // on a stale generation doc), and setApp(synced) would
+                    // clobber the just-applied edit in both editors.
+                    const localFilesBeforeSync = (appRef.current?.files || {}) as any;
                     const synced = await fetchAndHydrateAppFiles({ forceRefreshToken: true });
                     if (synced?.files) {
-                        setApp(synced);
-                        buildFileTree(synced.files);
-
                         const preferredEditedPath = String(lastVisualEditedHtmlPathRef.current || "").trim();
                         const resolvedEditedPath = preferredEditedPath
                             ? canonicalizeEditPath(preferredEditedPath, synced.files as any)
@@ -2613,10 +2619,29 @@ export default function AppBuilderEditor({
                                     ? currentFileRef.current
                                     : "");
 
+                        const localEditedContent = targetPath
+                            ? localFilesBeforeSync?.[targetPath]?.content
+                            : undefined;
+                        const mergedFiles = { ...(synced.files as any) };
+                        if (
+                            previewHadChanges &&
+                            targetPath &&
+                            typeof localEditedContent === "string" &&
+                            mergedFiles[targetPath]?.content !== localEditedContent
+                        ) {
+                            mergedFiles[targetPath] = {
+                                ...mergedFiles[targetPath],
+                                content: localEditedContent,
+                                lastModified: Date.now(),
+                            };
+                        }
+                        setApp({ ...synced, files: mergedFiles });
+                        buildFileTree(mergedFiles);
+
                         if (targetPath) {
                             setPreviewPagePath(targetPath);
                             if (currentFileRef.current !== targetPath) setCurrentFile(targetPath);
-                            const nextContent = (synced.files as any)?.[targetPath]?.content;
+                            const nextContent = mergedFiles[targetPath]?.content;
                             if (typeof nextContent === "string") {
                                 setCode(nextContent);
 
@@ -2633,9 +2658,18 @@ export default function AppBuilderEditor({
                         setPreviewMode("webcontainer");
                         setReconnectKey((k) => k + 1);
                         setRefreshKey((k) => k + 1);
+                    } else if (previewHadChanges) {
+                        // Rehydrate returned nothing (202 poll exhausted on a
+                        // stale generation doc). The edit is saved and in
+                        // app.files; rebuild the machine preview from local
+                        // files instead of leaving it on pre-edit HTML.
+                        setPreviewMode("webcontainer");
+                        setReconnectKey((k) => k + 1);
+                        setRefreshKey((k) => k + 1);
                     }
                 } catch (rehydrateErr) {
                     console.error("[app-builder] post-flush rehydrate failed", rehydrateErr);
+                    shouldSwitch = false;
                     await showAlert("Your latest edits were saved, but reload from source failed. Please retry.", "Sync warning");
                     return;
                 }
@@ -2658,8 +2692,9 @@ export default function AppBuilderEditor({
                 }
             }
         } finally {
-            // Change mode AFTER rehydration completes
-            setViewMode(nextMode);
+            // Change mode AFTER rehydration completes, unless sync failed
+            // and vetoed the switch above.
+            if (shouldSwitch) setViewMode(nextMode);
             setIsModeSwitching(false);
         }
     }, [buildFileTree, fetchAndHydrateAppFiles, showAlert, viewMode, isModeSwitching]);

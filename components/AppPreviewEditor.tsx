@@ -1413,6 +1413,10 @@ export function AppPreviewEditorCore({
     // or flush-before-exit sees dirty=false and never persists the edit,
     // leaving the AI editor preview showing stale HTML.
     const lastEmittedLiveHtmlRef = useRef<string>("");
+    const dirtyRef = useRef(false);
+    useEffect(() => {
+        dirtyRef.current = dirty;
+    }, [dirty]);
     const emitLive = useCallback(
         (html: string) => {
             lastEmittedLiveHtmlRef.current = html;
@@ -2558,11 +2562,29 @@ export function AppPreviewEditorCore({
         // AI editor preview would stay stale. External changes (AI edits,
         // restores) do not match the last emitted HTML and still reset.
         const lastEmitted = lastEmittedLiveHtmlRef.current;
+        // Compare through the SAME strip pipeline as baseHtml. The emitted
+        // HTML still carries the local-preview observer script, site
+        // scripts, data-kloner-* attributes and inline handlers, all of
+        // which baseHtml strips; normalizing the raw emitted HTML kept
+        // them (snapshotClean leaves <head> untouched), so the echo never
+        // matched, dirty was cleared, flush-before-exit skipped the save,
+        // and the edit was lost on switch/reload (Dec 13 live test).
+        const emittedBaseHtml = lastEmitted
+            ? preserveRuntimeScripts
+                ? stripEditorArtifacts(lastEmitted)
+                : stripScripts(stripEditorArtifacts(lastEmitted))
+            : "";
         if (
-            lastEmitted &&
+            emittedBaseHtml &&
             normalizePreviewHtmlForDirtyCheck(baseHtml) ===
-                normalizePreviewHtmlForDirtyCheck(lastEmitted)
+                normalizePreviewHtmlForDirtyCheck(emittedBaseHtml)
         ) {
+            return;
+        }
+        // Never clobber an unsaved local edit with incoming HTML (stale
+        // Firestore/hydration echo, external refresh). The local draft
+        // wins until it is applied; resetting here silently discards it.
+        if (dirtyRef.current) {
             return;
         }
         setHtmlDraft(baseHtml);
@@ -2840,12 +2862,12 @@ export function AppPreviewEditorCore({
 
     const [aiEditing, setAiEditing] = useState(false);
 
-    async function doSave(options?: { applyToPreview?: boolean; persistToSource?: boolean; skipMachineApply?: boolean }) {
-        if (savingDraft || applyingPreview || exporting) return;
+    async function doSave(options?: { applyToPreview?: boolean; persistToSource?: boolean; skipMachineApply?: boolean }): Promise<boolean> {
+        if (savingDraft || applyingPreview || exporting) return false;
 
         if (!draftId) {
             console.error("doSave called without draftId");
-            return;
+            return false;
         }
 
         try {
@@ -2857,7 +2879,7 @@ export function AppPreviewEditorCore({
                 draftId,
             });
             if (!imagesReady) {
-                return;
+                return false;
             }
 
             setSavingDraft(true);
@@ -2900,7 +2922,7 @@ export function AppPreviewEditorCore({
                 }
 
                 setDirty(false);
-                return;
+                return true;
             }
 
 
@@ -2957,6 +2979,7 @@ export function AppPreviewEditorCore({
             }
 
             setDirty(false);
+            return true;
         } finally {
             setSavingDraft(false);
             setApplyingPreview(false);
@@ -2965,8 +2988,14 @@ export function AppPreviewEditorCore({
 
     useEffect(() => {
         const flushBeforeExit = async (): Promise<boolean> => {
-            if (!dirty || savingDraft || applyingPreview || exporting) return false;
-            await doSave({ persistToSource: true });
+            if (!dirty) return false;
+            // A dirty edit that cannot save must fail loudly: returning
+            // true/false here previously let the mode switch proceed and
+            // silently discard the edit.
+            const saved = await doSave({ persistToSource: true });
+            if (!saved) {
+                throw new Error("Visual edits could not be saved before switching editors.");
+            }
             return true;
         };
 
