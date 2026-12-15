@@ -7,10 +7,6 @@
   ],
   "crons": [
     {
-      "path": "/api/cron/daily-url-scan-report",
-      "schedule": "0 0 * * *"
-    },
-    {
       "path": "/api/private/send-journey-emails",
       "schedule": "0 14 * * *"
     }
