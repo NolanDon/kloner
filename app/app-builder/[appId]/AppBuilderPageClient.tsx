@@ -6,6 +6,7 @@ import { useAppActivityHeartbeat } from "@/src/hooks/useAppActivityHeartbeat";
 import AppBuilderEditor from "@/components/AppBuilderEditorRouted";
 import { isDashboardProjectAccessLocked } from "@/app/dashboard/view/subscriptionAccess";
 import type { UserTier } from "@/src/lib/credits";
+import { fetchBillingTier } from "@/lib/billing-tier-client";
 
 type BillingState = "free" | "active" | "trialing" | "trial_cancelled";
 
@@ -74,13 +75,9 @@ export default function AppBuilderPageClient({
     useEffect(() => {
         let cancelled = false;
 
-        void fetch("/api/billing/tier", {
-            method: "GET",
-            credentials: "include",
-            cache: "no-store",
-        }).then(async (response) => {
-            if (!response.ok) throw new Error("Unable to load subscription access.");
-            const data = await response.json().catch(() => ({}));
+        // Shared 45s cache; dashboard shell usually already paid for this.
+        void fetchBillingTier().then(async (data) => {
+            if (!data) throw new Error("Unable to load subscription access.");
             if (cancelled) return;
 
             const state = normalizeBillingState(data?.billingState);

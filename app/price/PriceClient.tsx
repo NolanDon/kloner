@@ -11,6 +11,8 @@ import { useAuth } from "@/src/hooks/useAuth";
 import { useAppActivityHeartbeat } from "@/src/hooks/useAppActivityHeartbeat";
 import { BASIC_MONTHLY_PRICE_USD, BILLING_STARTS_TODAY_CTA, ONE_CLICK_UPGRADE_CHARGE_NOTE, STRIPE_TRIAL_DAYS, TRIAL_CTA_LABEL, viewerBillsImmediately } from "@/src/lib/billingAccess";
 import { Loader2 } from "lucide-react";
+import { ensureSessionAndCsrf } from "@/lib/auth-client";
+import { fetchBillingTier } from "@/lib/billing-tier-client";
 import SuccessConfetti from "@/components/tools/SuccessConfetti";
 
 const ACCENT = "#FF8D21";
@@ -20,28 +22,9 @@ const TRIAL_ENABLED = STRIPE_TRIAL_DAYS > 0;
 /* ───────── CSRF helper (reuse / centralize later) ───────── */
 
 
-let csrfPromise: Promise<string | null> | null = null;
-
-async function fetchCsrf(): Promise<string | null> {
-    try {
-        const res = await fetch("/api/auth/csrf", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            credentials: "include",
-            cache: "no-store",
-        });
-        if (!res.ok) return null;
-        const data = await res.json().catch(() => null);
-        return (data && data.csrf) || null;
-    } catch {
-        return null;
-    }
-}
-
-async function ensureCsrf(): Promise<string | null> {
-    if (!csrfPromise) csrfPromise = fetchCsrf();
-    return csrfPromise;
-}
+// Central CSRF cache (30 min TTL + dedupe); a page-local copy paid a fresh
+// /api/auth/csrf POST on every price-page mount.
+const ensureCsrf = () => ensureSessionAndCsrf();
 
 /* ───────── Pricing config ───────── */
 
@@ -156,10 +139,11 @@ export default function PriceClient(): JSX.Element {
         }
         let cancelled = false;
         setBillingResolved(false);
-        void fetch("/api/billing/tier", { credentials: "include", cache: "no-store" })
-            .then(async (res) => {
-                if (!res.ok) return;
-                const data = await res.json().catch(() => ({}));
+        // Returning from checkout/topup must not read a pre-payment cached tier.
+        const returningFromCheckout = /[?&](topup|session_id|checkout)=/.test(window.location.search);
+        void fetchBillingTier({ force: returningFromCheckout })
+            .then(async (data) => {
+                if (!data) return;
                 if (cancelled) return;
                 setBillingState(typeof data?.billingState === "string" ? data.billingState : "free");
                 setHasSubscriptionHistory(data?.hasSubscriptionHistory === true);

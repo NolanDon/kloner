@@ -4,25 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/src/hooks/useAuth";
 import { useModal } from "@/components/ui/ModalContext";
 import SuccessConfetti from "@/components/tools/SuccessConfetti";
+import { ensureSessionAndCsrf } from "@/lib/auth-client";
 
 const TOPUP_RETURN_HANDLED_PREFIX = "kloner.topup.return.handled:";
 
-async function fetchCsrf(): Promise<string | null> {
-    try {
-        const res = await fetch("/api/auth/csrf", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            credentials: "include",
-            cache: "no-store",
-        });
-        if (!res.ok) return null;
-        const data = await res.json().catch(() => null);
-        const csrf = (data as any)?.csrf;
-        return typeof csrf === "string" && csrf ? csrf : null;
-    } catch {
-        return null;
-    }
-}
+// Central CSRF cache (30 min TTL + dedupe). This handler mounts app-wide,
+// so its uncached fetch paid a /api/auth/csrf POST on every topup return.
+const fetchCsrf = () => ensureSessionAndCsrf();
 
 export default function CreditTopupReturnHandler(): JSX.Element | null {
     const { user, loading: authLoading } = useAuth();

@@ -11,6 +11,8 @@ export type AppRecord = {
 };
 
 let csrfPromise: Promise<string | null> | null = null;
+let csrfCachedAtMs = 0;
+const CSRF_TTL_MS = 30 * 60_000;
 
 async function fetchCsrf(): Promise<string | null> {
     try {
@@ -30,7 +32,16 @@ async function fetchCsrf(): Promise<string | null> {
 
 async function ensureCsrf(forceRefresh = false): Promise<string | null> {
     if (forceRefresh) csrfPromise = null;
-    if (!csrfPromise) csrfPromise = fetchCsrf();
+    // A resolved promise used to be cached forever; a null (failed) result
+    // was also cached forever. Expire after 30 min and never keep failures.
+    if (csrfPromise && Date.now() - csrfCachedAtMs > CSRF_TTL_MS) csrfPromise = null;
+    if (!csrfPromise) {
+        csrfCachedAtMs = Date.now();
+        csrfPromise = fetchCsrf().then((token) => {
+            if (!token) csrfPromise = null;
+            return token;
+        });
+    }
     return csrfPromise;
 }
 

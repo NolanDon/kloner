@@ -153,12 +153,15 @@ async function fetchCsrfWithStatus(): Promise<{ token: string | null; status: nu
     }
 }
 
-export async function ensureSessionAndCsrf(): Promise<string | null> {
+export async function ensureSessionAndCsrf(
+    opts: { forceRefresh?: boolean } = {},
+): Promise<string | null> {
     const state = getState();
     const now = Date.now();
 
-    // Cache CSRF for 30 minutes to reduce chatter.
-    if (state.csrf.token && state.csrf.expiryMs > now) {
+    // Cache CSRF for 30 minutes to reduce chatter. Callers that just saw a
+    // CSRF 403 pass forceRefresh to mint a fresh token instead.
+    if (!opts.forceRefresh && state.csrf.token && state.csrf.expiryMs > now) {
         return state.csrf.token;
     }
 

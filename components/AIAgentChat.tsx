@@ -35,6 +35,12 @@ import {
 } from "@/src/lib/projectFramework";
 import { BASIC_MONTHLY_PRICE_USD } from "@/src/lib/billingAccess";
 
+// App-scope cookie lasts ~30 min; re-issuing it before every ai-chat /
+// restore-points call was pure Vercel CPU. Cache per appId for 10 min,
+// dedupe in-flight, and force only on a real scope 403.
+const APP_SCOPE_TTL_MS = 10 * 60_000;
+const appScopeCache = new Map<string, { okAtMs: number; inflight: Promise<boolean> | null }>();
+
 type Message = {
     id: string;
     role: "user" | "assistant";
@@ -1088,22 +1094,10 @@ export default function AIAgentChat({ appId, files, onFileEdit, onFilesReplace, 
     }, []);
 
     const withCsrfHeaders = useCallback(async () => {
-        // Always fetch a fresh CSRF token to avoid stale token issues
-        let csrf: string | null = null;
-        try {
-            const res = await fetch("/api/auth/csrf", {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                credentials: "include",
-                cache: "no-store",
-            });
-            if (res.ok) {
-                const data = await res.json().catch(() => null);
-                csrf = data?.csrf || null;
-            }
-        } catch (error) {
-            console.warn("Failed to fetch CSRF token:", error);
-        }
+        // Central cache (30 min TTL, in-flight dedupe, session bootstrap on
+        // 401). Fetching a fresh token here paid one /api/auth/csrf POST
+        // for every editor action.
+        const csrf = await ensureSessionAndCsrf().catch(() => null);
 
         const headers: Record<string, string> = {
             "Content-Type": "application/json",
@@ -1353,25 +1347,38 @@ export default function AIAgentChat({ appId, files, onFileEdit, onFilesReplace, 
     // app was ever saved). App-scoped calls for such an app can only fail.
     const scopeAppMissingRef = useRef(false);
 
-    const bootstrapAppScope = useCallback(async (): Promise<boolean> => {
+    const bootstrapAppScope = useCallback(async (force = false): Promise<boolean> => {
         // The app-scope cookie can be missing on fresh sessions (or expire ~30 min),
-        // so we (re-)issue it before calling app-scoped routes.
-        try {
-            await ensureSessionAndCsrf().catch(() => null);
-            const res = await fetch(`/api/app-builder/${appId}/scope`, {
-                method: "GET",
-                credentials: "include",
-                cache: "no-store",
-            });
-            if (res.status === 404) {
-                scopeAppMissingRef.current = true;
-            } else if (res.ok) {
-                scopeAppMissingRef.current = false;
-            }
-            return res.ok;
-        } catch {
-            return false;
+        // so we (re-)issue it before calling app-scoped routes, but at most
+        // once per APP_SCOPE_TTL_MS per app unless a scope 403 forces it.
+        const entry = appScopeCache.get(appId) || { okAtMs: 0, inflight: null };
+        appScopeCache.set(appId, entry);
+        if (!force && entry.okAtMs && Date.now() - entry.okAtMs < APP_SCOPE_TTL_MS) {
+            return true;
         }
+        if (entry.inflight) return entry.inflight;
+        entry.inflight = (async () => {
+            try {
+                await ensureSessionAndCsrf().catch(() => null);
+                const res = await fetch(`/api/app-builder/${appId}/scope`, {
+                    method: "GET",
+                    credentials: "include",
+                    cache: "no-store",
+                });
+                if (res.status === 404) {
+                    scopeAppMissingRef.current = true;
+                } else if (res.ok) {
+                    scopeAppMissingRef.current = false;
+                    entry.okAtMs = Date.now();
+                }
+                return res.ok;
+            } catch {
+                return false;
+            } finally {
+                entry.inflight = null;
+            }
+        })();
+        return entry.inflight;
     }, [appId]);
 
     const notifyScopeRecoveryFailure = useCallback(
@@ -1433,7 +1440,7 @@ export default function AIAgentChat({ appId, files, onFileEdit, onFilesReplace, 
             const isScope = code === "MISSING_APP_SCOPE" || code === "INVALID_APP_SCOPE";
             if (!isScope) return res;
 
-            const ok = await bootstrapAppScope();
+            const ok = await bootstrapAppScope(true);
             dispatchAiAgentEvent("app_scope_recovery", {
                 appId,
                 userId: user?.uid || null,

@@ -158,6 +158,12 @@ export default function ChatWidgetProvider() {
 
         const tick = async () => {
             if (cancelled) return;
+            // Hidden tab: skip the fetch entirely, just reschedule. The
+            // poll only matters while the user can see the reply land.
+            if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+                timeoutId = setTimeout(tick, 5000);
+                return;
+            }
 
             try {
                 const token = await user.getIdToken().catch(() => null);
@@ -209,7 +215,7 @@ export default function ChatWidgetProvider() {
             } catch {
                 // ignore
             } finally {
-                if (!cancelled) timeoutId = setTimeout(tick, 2500);
+                if (!cancelled) timeoutId = setTimeout(tick, 5000);
             }
         };
 

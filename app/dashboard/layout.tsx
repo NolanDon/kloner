@@ -9,6 +9,7 @@ import {
 } from "firebase/auth";
 import { auth, db } from "@/lib/firebase";
 import { bootstrapServerSession, resetAuthClientCaches } from "@/lib/auth-client";
+import { fetchBillingTier } from "@/lib/billing-tier-client";
 import { collection, onSnapshot, DocumentData } from "firebase/firestore";
 import { useAppActivityHeartbeat } from "@/src/hooks/useAppActivityHeartbeat";
 import Link from "next/link";
@@ -712,8 +713,12 @@ export default function AppShellLayout({ children }: { children: ReactNode }) {
         return;
       }
 
+      // Was minIntervalMs: 0, which bypassed the session cache on every
+      // onAuthStateChanged fire (mount, remount, hourly token refresh) and
+      // paid a /api/auth/session POST each time. 60s still re-checks on a
+      // fresh mount (in-memory cache is empty after reload).
       const hasServerSession = await bootstrapServerSession({
-        minIntervalMs: 0,
+        minIntervalMs: 60_000,
         timeoutMs: 12_000,
         reason: "dashboard_auth_guard",
       });
@@ -748,17 +753,11 @@ export default function AppShellLayout({ children }: { children: ReactNode }) {
 
     let cancelled = false;
 
-    (async () => {
+    const loadTier = async () => {
       try {
-        const res = await fetch("/api/billing/tier", {
-          method: "GET",
-          credentials: "include",
-          cache: "no-store",
-        });
-
-        if (!res.ok) return;
-
-        const data = await res.json().catch(() => null);
+        // Shared 45s cache: editor/price/settings mounts reuse this result
+        // instead of each paying their own /api/billing/tier lookup.
+        const data = await fetchBillingTier();
         if (cancelled || !data) return;
 
         setUserTier(
@@ -783,10 +782,21 @@ export default function AppShellLayout({ children }: { children: ReactNode }) {
           setBillingState("free");
         }
       }
-    })();
+    };
+
+    void loadTier();
+    // Billing freshness on return to the tab; the 45s cache makes this a
+    // no-op unless the cached tier is actually stale.
+    const onFocus = () => {
+      if (document.visibilityState === "visible") void loadTier();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
 
     return () => {
       cancelled = true;
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
     };
   }, [ready]);
 

@@ -21,6 +21,7 @@ import {
 import { useRouter, useSearchParams } from "next/navigation";
 import { useVercelIntegration } from "@/src/hooks/useVercelIntegration";
 import { bootstrapServerSession, ensureSessionAndCsrf } from "@/lib/auth-client";
+import { fetchBillingTier, invalidateBillingTierCache } from "@/lib/billing-tier-client";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { useModal } from "@/components/ui/ModalContext";
 
@@ -430,7 +431,10 @@ export default function SettingsPage(): JSX.Element {
     }
   }
 
-  const loadTier = async (signal?: AbortSignal) => {
+  // Mount reads use the shared 45s tier cache. Only post-action reads
+  // (cancel/renew/reset) force ?refresh=1, which also re-syncs from Stripe;
+  // paying that on every settings mount was the expensive path.
+  const loadTier = async (signal?: AbortSignal, forceRefresh = false) => {
     setTierLoading(true);
     setTierError(null);
     setCancelError(null);
@@ -439,15 +443,22 @@ export default function SettingsPage(): JSX.Element {
     setRenewSuccess(null);
 
     try {
-      const res = await fetch("/api/billing/tier?refresh=1", {
-        method: "GET",
-        credentials: "include",
-        signal,
-      });
-
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-      const data: TierResponse = await res.json();
+      let data: TierResponse;
+      if (forceRefresh) {
+        const res = await fetch("/api/billing/tier?refresh=1", {
+          method: "GET",
+          credentials: "include",
+          signal,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        data = await res.json();
+        invalidateBillingTierCache();
+      } else {
+        const cached = await fetchBillingTier();
+        if (signal?.aborted) return;
+        if (!cached) throw new Error("Unable to load subscription details");
+        data = cached as TierResponse;
+      }
 
       setTier(data.tier);
       setBillingState(data.billingState ?? "free");
@@ -1079,7 +1090,7 @@ export default function SettingsPage(): JSX.Element {
       setCancelFeedback("");
       // Refresh first: loadTier clears the banner states, so the result
       // message has to be set after it or it is wiped before it is seen.
-      await loadTier();
+      await loadTier(undefined, true);
       setCancelSuccess(successMessage);
       setShowRetentionOffer(false);
       setShowCancelFeedbackPopup(false);
@@ -1128,7 +1139,7 @@ export default function SettingsPage(): JSX.Element {
 
       // Refresh first: loadTier clears the banner states, so the result
       // message has to be set after it or it is wiped before it is seen.
-      await loadTier();
+      await loadTier(undefined, true);
       setRenewSuccess(
         "Cancellation removed. Subscription will continue normally.",
       );
@@ -1180,7 +1191,7 @@ export default function SettingsPage(): JSX.Element {
       setBillingResetSuccess(
         "Stripe customer deleted and billing reset to free.",
       );
-      await loadTier();
+      await loadTier(undefined, true);
     } catch (err: any) {
       console.error("Dev reset Stripe customer error", err);
       setBillingResetError(err?.message || "Reset failed.");

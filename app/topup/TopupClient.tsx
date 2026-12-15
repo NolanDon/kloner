@@ -8,6 +8,7 @@ import BillingBanner from "@/components/BillingBanner";
 import { useAuth } from "@/src/hooks/useAuth";
 import { useModal } from "@/components/ui/ModalContext";
 import { Check, Loader2 } from "lucide-react";
+import { ensureSessionAndCsrf } from "@/lib/auth-client";
 
 const ACCENT = "#FF8D21";
 const AI_EDIT_CREDIT_COST = 3;
@@ -31,28 +32,8 @@ type TopupCatalog = {
     presets: TopupPreset[];
 };
 
-let csrfPromise: Promise<string | null> | null = null;
-
-async function fetchCsrf(): Promise<string | null> {
-    try {
-        const res = await fetch("/api/auth/csrf", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            credentials: "include",
-            cache: "no-store",
-        });
-        if (!res.ok) return null;
-        const data = await res.json().catch(() => null);
-        return (data && (data as any).csrf) || null;
-    } catch {
-        return null;
-    }
-}
-
-async function ensureCsrf(): Promise<string | null> {
-    if (!csrfPromise) csrfPromise = fetchCsrf();
-    return csrfPromise;
-}
+// Central CSRF cache (30 min TTL + dedupe), shared with the rest of the app.
+const ensureCsrf = () => ensureSessionAndCsrf();
 
 function Bullet({ children }: { children: React.ReactNode }) {
     return (
