@@ -4,13 +4,20 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/src/hooks/useAuth";
 import { useModal } from "@/components/ui/ModalContext";
 import SuccessConfetti from "@/components/tools/SuccessConfetti";
-import { ensureSessionAndCsrf } from "@/lib/auth-client";
 
 const TOPUP_RETURN_HANDLED_PREFIX = "kloner.topup.return.handled:";
 
 // Central CSRF cache (30 min TTL + dedupe). This handler mounts app-wide,
 // so its uncached fetch paid a /api/auth/csrf POST on every topup return.
-const fetchCsrf = () => ensureSessionAndCsrf();
+// The import must stay dynamic: lib/auth-client statically imports
+// firebase/auth and lib/firebase, so a static import here initializes
+// Firebase Auth on every public page and brings back the 94 KiB auth
+// iframe the Dec 3 gate in auth-provider.tsx exists to keep off them.
+// This only runs on an actual topup return, when the user is signed in.
+const fetchCsrf = async () => {
+    const { ensureSessionAndCsrf } = await import("@/lib/auth-client");
+    return ensureSessionAndCsrf();
+};
 
 export default function CreditTopupReturnHandler(): JSX.Element | null {
     const { user, loading: authLoading } = useAuth();

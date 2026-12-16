@@ -80,7 +80,7 @@ export default function AiInstructionsPage(): JSX.Element {
                                 Kloner is an AI website cloner. Paste the URL of a public website
                                 and Kloner turns it into an editable preview. Change text, colors,
                                 images, and sections in a visual editor or with an AI agent, then
-                                download the code or deploy the site. Kloner has more than 5,000
+                                download the code or deploy the site. Kloner has more than 6,000
                                 users.
                             </p>
                             <p className="mt-3 text-sm leading-relaxed text-neutral-700">

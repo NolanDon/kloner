@@ -1,6 +1,6 @@
 # Kloner
 
-> Kloner is an AI website cloner. Paste a public website URL and get an editable preview you can customize and deploy. Free preview; editing and publishing from $29/mo.
+> Kloner is an AI website cloner. Paste a public website URL and get an editable preview you can customize and deploy. Free preview; editing and publishing from $29/mo. Used by 6,000+ users.
 
 ## Key pages
 

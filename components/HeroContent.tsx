@@ -145,6 +145,10 @@ export default function HeroContent({
           </p>
         )}
 
+        <p className="hero-summary mx-auto mt-[clamp(0.75rem,1.8vh,1.25rem)] max-w-3xl text-base font-normal text-white/80 sm:text-lg">
+          Kloner turns a public website URL into an editable layout you can make your own. Preview it free, change the words, images, and design in the editor, then publish on a plan. Built for redesigns, migrations, and starting from a layout that already works.
+        </p>
+
         <form onSubmit={onSubmit} className="hero-url-form mx-auto mt-[clamp(1.75rem,4vh,3rem)] w-full max-w-[800px] space-y-3">
           <label htmlFor="hero-url-input" className="sr-only">
             Website URL
@@ -193,7 +197,7 @@ export default function HeroContent({
           </div>
         </form>
         <p className="hero-social-proof mt-3 text-sm text-white/70">
-          Join 5,000+ users who clone, edit and publish their sites with Kloner
+          Join 6,000+ users who clone, edit and publish their sites with Kloner
         </p>
 
         <div className="mt-[clamp(1rem,3.8vh,3rem)] flex justify-center">
