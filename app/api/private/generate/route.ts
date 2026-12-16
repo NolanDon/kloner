@@ -13,6 +13,8 @@ import {
     consumeUserCredit,
 } from "../../_lib/credits-server";
 import { shouldRequireEarlyGenerationPaywall } from "../../_lib/earlyGenerationGate";
+import { reserveFreeFirstScan, releaseFreeFirstScan, getRequestIp } from "../../_lib/freeFirstScan";
+import { trackFunnelEventServer } from "../../_lib/funnelEvents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -258,24 +260,61 @@ export async function POST(req: NextRequest) {
                 );
             }
 
+            // Option A: US free account, one preview scan before any card ask.
+            // This snapshot step reserves the free scan; generation consumes
+            // it. Failure here releases it, so a failed scan never burns it.
             const earlyPaywall = shouldRequireEarlyGenerationPaywall(req);
+            let freeScanReservationId: string | null = null;
             if (tier === "free") {
-                return jsonNoStatusAlert(
-                    {
-                        error: "Start your free trial before scanning a website.",
-                        code: "EARLY_GENERATION_PAYWALL_REQUIRED",
-                        paywallRequired: true,
-                        paywallReason: earlyPaywall.reason || "trial_required",
-                        upgrade: { requiredPlan: "pro", action: "upgrade" },
-                    },
-                    { status: 402, headers: { "Cache-Control": "private, no-store" } },
-                );
+                const reservation = await reserveFreeFirstScan({
+                    uid: decoded.uid,
+                    country: earlyPaywall.country,
+                    ip: getRequestIp(req),
+                    url: normalizedUrl,
+                });
+                if (!reservation.ok) {
+                    trackFunnelEventServer("paywall_viewed", decoded.uid, {
+                        tier,
+                        country: earlyPaywall.country,
+                        trigger: reservation.reason === "already_used" ? "second_scan" : "first_scan_gate",
+                        reason_class: reservation.reason,
+                        route: "/api/private/generate",
+                    });
+                    return jsonNoStatusAlert(
+                        {
+                            error:
+                                reservation.reason === "already_used"
+                                    ? "Your free first scan is done. Start your 7-day free trial to scan another website. Pro is $29/month after the trial."
+                                    : "Start your free trial before scanning a website.",
+                            code: "EARLY_GENERATION_PAYWALL_REQUIRED",
+                            paywallRequired: true,
+                            paywallReason: earlyPaywall.reason || "trial_required",
+                            upgrade: { requiredPlan: "pro", action: "upgrade" },
+                        },
+                        { status: 402, headers: { "Cache-Control": "private, no-store" } },
+                    );
+                }
+                freeScanReservationId = reservation.reservationId;
             }
+            const isFreeFirstScan = freeScanReservationId !== null;
+            const releaseFreeScan = async () => {
+                if (freeScanReservationId) {
+                    await releaseFreeFirstScan({ uid: decoded.uid, reservationId: freeScanReservationId });
+                    freeScanReservationId = null;
+                }
+            };
+            trackFunnelEventServer("scan_started", decoded.uid, {
+                tier,
+                country: earlyPaywall.country,
+                is_free_first_scan: isFreeFirstScan,
+                stage: "snapshot",
+                route: "/api/private/generate",
+            });
 
             // Hard gate: do not even hit Fly if out of snapshot
             try {
                 const peek = await peekUserCredit(decoded.uid, tier, "snapshot");
-                if (!peek.ok || (peek.remaining !== null && peek.remaining <= 0)) {
+                if (!isFreeFirstScan && (!peek.ok || (peek.remaining !== null && peek.remaining <= 0))) {
                     return jsonNoStatusAlert(
                         {
                             error: "Monthly snapshot limit reached for your plan.",
@@ -380,8 +419,11 @@ export async function POST(req: NextRequest) {
                     okField !== false &&
                     (totalPlanned === null || totalPlanned > 0);
 
-                // Backend failed or produced no captures → no credit burn
+                // Backend failed or produced no captures: no credit burn, and
+                // the free first scan is released for a retry.
                 if (!logicalOk) {
+                    await releaseFreeScan();
+                    trackFunnelEventServer("scan_failed", decoded.uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "snapshot_failed", route: "/api/private/generate" });
                     const status =
                         r.status && r.status >= 400
                             ? r.status
@@ -517,6 +559,8 @@ export async function POST(req: NextRequest) {
                     },
                 });
             } catch (e: any) {
+                await releaseFreeScan();
+                trackFunnelEventServer("scan_failed", decoded.uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "snapshot_proxy_failed", route: "/api/private/generate" });
                 await captureUrlScanFailure({
                     uid: decoded.uid,
                     targetUrl: normalizedUrl,

@@ -9,6 +9,7 @@ import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { captureCriticalEvent, captureException } from "@/lib/observability";
 import { resolveMonthlyPriceId } from "@/app/api/_lib/monthlyPrice";
 import { shouldRequireEarlyGenerationPaywall } from "@/app/api/_lib/earlyGenerationGate";
+import { trackFunnelEventServer } from "@/app/api/_lib/funnelEvents";
 import { hasPriorSubscriptionHistoryForAccount } from "@/app/api/_lib/freeTrial";
 import { parseFirstTouch, attributionToStripeMeta } from "@/lib/attribution";
 import {
@@ -741,6 +742,10 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
         }
     }
 
+    trackFunnelEventServer("checkout_started", uid, {
+        include_trial: includeTrial,
+        route: "/api/billing/create-checkout-session",
+    });
     return NextResponse.json({ url: session.url, trial: includeTrial, trialReason }, { status: 200 });
 }
 

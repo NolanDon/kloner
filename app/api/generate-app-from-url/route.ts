@@ -9,6 +9,13 @@ import { peekUserCredit, consumeUserCredit } from "../_lib/credits-server";
 import { validateAndNormalizePublicHttpUrl, getPublicHttpUrlRejectionReason } from "@/src/lib/publicHttpUrl";
 import { captureCriticalEvent } from "@/lib/observability";
 import { shouldRequireEarlyGenerationPaywall } from "../_lib/earlyGenerationGate";
+import {
+  reserveFreeFirstScan,
+  consumeFreeFirstScan,
+  releaseFreeFirstScan,
+  getRequestIp,
+} from "../_lib/freeFirstScan";
+import { trackFunnelEventServer } from "../_lib/funnelEvents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -199,27 +206,61 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Stop before credit consumption, backend work, or LLM-backed promotion.
-    // This is an operational routing control, not a country-based denial.
+    // Option A: a US free account gets one preview scan before any card or
+    // trial ask. The reservation is atomic, consumed only when the scan job
+    // is accepted, and released on failure so a failed scan never burns it.
     const earlyPaywall = shouldRequireEarlyGenerationPaywall(req);
+    let freeScanReservationId: string | null = null;
     if (tier === "free") {
-      return NextResponse.json(
-        {
-          error: "Start your free trial before generating a website.",
-          code: "EARLY_GENERATION_PAYWALL_REQUIRED",
-          paywallRequired: true,
-          paywallReason: earlyPaywall.reason || "trial_required",
-          upgrade: { requiredPlan: "pro", action: "upgrade" },
-        },
-        { status: 402, headers: { "Cache-Control": "private, no-store" } },
-      );
+      const reservation = await reserveFreeFirstScan({
+        uid: decoded.uid,
+        country: earlyPaywall.country,
+        ip: getRequestIp(req),
+        url: normalizedUrl,
+      });
+      if (!reservation.ok) {
+        trackFunnelEventServer("paywall_viewed", decoded.uid, {
+          tier,
+          country: earlyPaywall.country,
+          trigger: reservation.reason === "already_used" ? "second_scan" : "first_scan_gate",
+          reason_class: reservation.reason,
+          route: "/api/generate-app-from-url",
+        });
+        return NextResponse.json(
+          {
+            error:
+              reservation.reason === "already_used"
+                ? "Your free first scan is done. Start your 7-day free trial to scan another website. Pro is $29/month after the trial."
+                : "Start your free trial before generating a website.",
+            code: "EARLY_GENERATION_PAYWALL_REQUIRED",
+            paywallRequired: true,
+            paywallReason: earlyPaywall.reason || "trial_required",
+            upgrade: { requiredPlan: "pro", action: "upgrade" },
+          },
+          { status: 402, headers: { "Cache-Control": "private, no-store" } },
+        );
+      }
+      freeScanReservationId = reservation.reservationId;
     }
+    const isFreeFirstScan = freeScanReservationId !== null;
+    const releaseFreeScan = async () => {
+      if (freeScanReservationId) {
+        await releaseFreeFirstScan({ uid: decoded.uid, reservationId: freeScanReservationId });
+        freeScanReservationId = null;
+      }
+    };
+    trackFunnelEventServer("scan_started", decoded.uid, {
+      tier,
+      country: earlyPaywall.country,
+      is_free_first_scan: isFreeFirstScan,
+      route: "/api/generate-app-from-url",
+    });
 
 
     // Hard gate: app generation with createPreview consumes preview credits.
     try {
       const peek = await peekUserCredit(decoded.uid, tier, "preview");
-      if (!peek.ok || (peek.remaining !== null && peek.remaining <= 0)) {
+      if (!isFreeFirstScan && (!peek.ok || (peek.remaining !== null && peek.remaining <= 0))) {
         await reportZipGenerationFailure({
           req,
           uid: decoded.uid,
@@ -273,6 +314,8 @@ export async function POST(req: NextRequest) {
       });
 
       if (isBackendFetchFailed(appResponse)) {
+        await releaseFreeScan();
+        trackFunnelEventServer("scan_failed", decoded.uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "backend_unreachable", route: "/api/generate-app-from-url" });
         const hint = backendConfigHint();
         await reportZipGenerationFailure({
           req,
@@ -326,6 +369,8 @@ export async function POST(req: NextRequest) {
           appData?.details?.stage === "archive_preflight";
 
         if (isTerminalFailure || !acceptedAppId || !acceptedJobId) {
+          await releaseFreeScan();
+          trackFunnelEventServer("scan_failed", decoded.uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "backend_terminal_failure", route: "/api/generate-app-from-url" });
           const message =
             typeof appData?.error === "string" && appData.error.trim()
               ? appData.error.trim()
@@ -360,6 +405,19 @@ export async function POST(req: NextRequest) {
             { status: appData?.code === "gemini_input_too_large" ? 413 : isTerminalFailure ? 409 : 502 },
           );
         }
+
+        // Scan accepted: the free first scan is now used, exactly once.
+        if (freeScanReservationId) {
+          await consumeFreeFirstScan({ uid: decoded.uid, reservationId: freeScanReservationId });
+          freeScanReservationId = null;
+        }
+        trackFunnelEventServer("scan_completed", decoded.uid, {
+          tier,
+          country: earlyPaywall.country,
+          is_free_first_scan: isFreeFirstScan,
+          stage: "accepted",
+          route: "/api/generate-app-from-url",
+        });
 
         // Charge one preview credit when generation is accepted with an appId.
         if (acceptedAppId && acceptedJobId) {
@@ -476,6 +534,8 @@ export async function POST(req: NextRequest) {
       const upstreamStatus = appResponse.status || 502;
 
       if (appData?.code === "SCAN_POLICY_BLOCKED") {
+        await releaseFreeScan();
+        trackFunnelEventServer("scan_failed", decoded.uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "policy_blocked", route: "/api/generate-app-from-url" });
         await reportZipGenerationFailure({
           req,
           uid: decoded.uid,
@@ -505,6 +565,8 @@ export async function POST(req: NextRequest) {
         appData?.paywallRequired === true &&
         appData?.code === "ARCHIVE_SIZE_LIMIT_REACHED"
       ) {
+        await releaseFreeScan();
+        trackFunnelEventServer("scan_failed", decoded.uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "archive_size_limit", route: "/api/generate-app-from-url" });
         await reportZipGenerationFailure({
           req,
           uid: decoded.uid,
@@ -530,6 +592,8 @@ export async function POST(req: NextRequest) {
       }
 
       if (upstreamStatus === 404) {
+        await releaseFreeScan();
+        trackFunnelEventServer("scan_failed", decoded.uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "backend_route_not_found", route: "/api/generate-app-from-url" });
         const routePath = typeof appData?.path === "string" && appData.path.trim() ? appData.path.trim() : null;
         const routeScope = typeof appData?.scope === "string" && appData.scope.trim() ? appData.scope.trim() : null;
         const backendMessage = appData.error || appData.message || "Not found";
@@ -565,6 +629,8 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      await releaseFreeScan();
+      trackFunnelEventServer("scan_failed", decoded.uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "backend_rejected", route: "/api/generate-app-from-url" });
       await reportZipGenerationFailure({
         req,
         uid: decoded.uid,
@@ -595,6 +661,8 @@ export async function POST(req: NextRequest) {
       );
 
     } catch (e: any) {
+      await releaseFreeScan();
+      trackFunnelEventServer("scan_failed", decoded.uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "request_failed", route: "/api/generate-app-from-url" });
       await reportZipGenerationFailure({
         req,
         uid: decoded.uid,

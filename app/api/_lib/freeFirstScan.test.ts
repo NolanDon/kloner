@@ -1,0 +1,138 @@
+/**
+ * Option A eligibility: US free first scan, exactly once, fail closed.
+ */
+const mockRunTransaction = jest.fn();
+const mockCollection = jest.fn(() => ({ doc: jest.fn(() => ({})) }));
+
+jest.mock("./auth", () => ({
+    getAdminDb: () => ({
+        collection: mockCollection,
+        runTransaction: mockRunTransaction,
+    }),
+}));
+
+import {
+    evaluateFreeFirstScan,
+    freeFirstScanStateForClient,
+    reserveFreeFirstScan,
+    FREE_FIRST_SCAN_RESERVATION_MS,
+} from "./freeFirstScan";
+
+const NOW = Date.UTC(2026, 11, 16, 17, 0, 0);
+
+describe("evaluateFreeFirstScan", () => {
+    it("allows a US free account that has not used the free scan", () => {
+        expect(evaluateFreeFirstScan({ country: "US", userData: {}, nowMs: NOW })).toEqual({
+            eligible: true,
+            reason: "eligible",
+        });
+    });
+
+    it("blocks the second scan once the free scan is used", () => {
+        expect(
+            evaluateFreeFirstScan({
+                country: "US",
+                userData: { freeFirstScanUsedAt: new Date(NOW - 1000) },
+                nowMs: NOW,
+            }),
+        ).toEqual({ eligible: false, reason: "already_used" });
+    });
+
+    it("leaves non-US accounts on the current gate", () => {
+        for (const country of ["CA", "GB", "IN", "DE"]) {
+            expect(evaluateFreeFirstScan({ country, userData: {}, nowMs: NOW }).eligible).toBe(false);
+        }
+    });
+
+    it("fails closed when country is unknown", () => {
+        expect(evaluateFreeFirstScan({ country: null, userData: {}, nowMs: NOW })).toEqual({
+            eligible: false,
+            reason: "country_not_eligible",
+        });
+    });
+
+    it("blocks a concurrent second request while a reservation is live", () => {
+        expect(
+            evaluateFreeFirstScan({
+                country: "US",
+                userData: {
+                    freeFirstScanReservationId: "res-1",
+                    freeFirstScanReservedAt: new Date(NOW - 1000),
+                },
+                nowMs: NOW,
+            }),
+        ).toEqual({ eligible: false, reason: "already_reserved" });
+    });
+
+    it("a failed scan does not burn the free scan: expired reservation is eligible again", () => {
+        expect(
+            evaluateFreeFirstScan({
+                country: "US",
+                userData: {
+                    freeFirstScanReservationId: "res-1",
+                    freeFirstScanReservedAt: new Date(NOW - FREE_FIRST_SCAN_RESERVATION_MS - 1),
+                },
+                nowMs: NOW,
+            }).eligible,
+        ).toBe(true);
+    });
+});
+
+describe("freeFirstScanStateForClient", () => {
+    it("reports eligible and not used for a fresh US account", () => {
+        expect(freeFirstScanStateForClient({ country: "US", userData: {}, nowMs: NOW })).toEqual({
+            eligible: true,
+            used: false,
+        });
+    });
+
+    it("reports used after consumption", () => {
+        expect(
+            freeFirstScanStateForClient({
+                country: "US",
+                userData: { freeFirstScanUsedAt: new Date(NOW) },
+                nowMs: NOW,
+            }),
+        ).toEqual({ eligible: false, used: true });
+    });
+});
+
+describe("reserveFreeFirstScan", () => {
+    beforeEach(() => jest.clearAllMocks());
+
+    it("does not touch Firestore for ineligible countries", async () => {
+        const result = await reserveFreeFirstScan({ uid: "u1", country: "CA", ip: "1.2.3.4", nowMs: NOW });
+        expect(result).toEqual({ ok: false, reason: "country_not_eligible" });
+        expect(mockRunTransaction).not.toHaveBeenCalled();
+    });
+
+    it("reserves for an eligible US account and counts the IP attempt", async () => {
+        const sets: unknown[] = [];
+        mockRunTransaction.mockImplementation(async (fn: any) =>
+            fn({
+                get: async () => ({ exists: true, data: () => ({}) }),
+                set: (_ref: unknown, data: unknown) => sets.push(data),
+            }),
+        );
+        const result = await reserveFreeFirstScan({ uid: "u1", country: "US", ip: "1.2.3.4", nowMs: NOW });
+        expect(result.ok).toBe(true);
+        expect(sets).toHaveLength(2);
+    });
+
+    it("throttles when the IP hourly limit is reached", async () => {
+        let call = 0;
+        mockRunTransaction.mockImplementation(async (fn: any) =>
+            fn({
+                get: async () => {
+                    call += 1;
+                    return call === 1
+                        ? { exists: true, data: () => ({}) }
+                        : { exists: true, data: () => ({ count: 5 }) };
+                },
+                set: jest.fn(),
+            }),
+        );
+        const result = await reserveFreeFirstScan({ uid: "u1", country: "US", ip: "1.2.3.4", nowMs: NOW });
+        expect(result).toEqual({ ok: false, reason: "ip_throttled" });
+    });
+});

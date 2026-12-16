@@ -26,6 +26,7 @@ import {
 import { deliverRecoveryOfferEmail } from "@/app/api/_lib/recoveryOfferDelivery";
 import { buildRecoveryOfferEmail } from "@/app/api/_lib/recoveryOfferEmail";
 import { checkStripeCheckoutAbuse } from "@/app/api/_lib/stripeCheckoutAbuse";
+import { trackFunnelEventServer } from "@/app/api/_lib/funnelEvents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -1364,6 +1365,7 @@ export async function POST(req: NextRequest) {
         });
 
         if (event.type === "customer.subscription.created" && status === "trialing") {
+          trackFunnelEventServer("trial_started", uid, { tier, route: "/api/stripe/webhook" });
           await sendTrialStartedSlackAlert(uid, sub.id);
         }
 

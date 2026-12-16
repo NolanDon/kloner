@@ -57,7 +57,7 @@ export const BASIC_MONTHLY_PRICE_USD = Math.max(
     1,
     readFloatEnv(
         process.env.NEXT_PUBLIC_BASIC_MONTHLY_PRICE_USD,
-        readFloatEnv(process.env.NEXT_PUBLIC_PRO_MONTHLY_PRICE_USD, 29.99),
+        readFloatEnv(process.env.NEXT_PUBLIC_PRO_MONTHLY_PRICE_USD, 29),
     ),
 );
 

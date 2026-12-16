@@ -134,6 +134,7 @@ import WebsitePrePaywall from "@/components/WebsitePrePaywall";
 import { BILLING_STARTS_TODAY_CTA, BILLING_STARTS_TODAY_NOTE, EARLY_GENERATION_PAYWALL_ENABLED, hasSubscriptionAccess, ONE_CLICK_UPGRADE_CHARGE_NOTE, STRIPE_TRIAL_DAYS, TRIAL_CTA_LABEL, viewerBillsImmediately } from "@/src/lib/billingAccess";
 import { getPublicHttpUrlRejectionReason, validateAndNormalizePublicHttpUrl } from "@/src/lib/publicHttpUrl";
 import { recordDeployAnalytics } from "@/components/analytics";
+import { trackMixpanel } from "@/lib/mixpanel";
 
 const VERCEL_INTEGRATION_SLUG =
     process.env.NEXT_PUBLIC_VERCEL_INTEGRATION_SLUG || "kloner";
@@ -4219,6 +4220,9 @@ export default function PreviewPage(): JSX.Element {
     const [stripeCancelAtPeriodEnd, setStripeCancelAtPeriodEnd] = useState<boolean>(false);
     const [billingState, setBillingState] = useState<"free" | "active" | "trialing" | "trial_cancelled">("free");
     const [hasSubscriptionHistory, setHasSubscriptionHistory] = useState<boolean>(false);
+    // Option A eligibility from the server (billing tier response). Null
+    // until known, so the pre-paywall never flashes before the answer lands.
+    const [freeFirstScanEligible, setFreeFirstScanEligible] = useState<boolean | null>(null);
     const [billingResolved, setBillingResolved] = useState<boolean>(false);
     const [dashboardCompactLayout, setDashboardCompactLayout] = useState<boolean>(false);
     const [showArchivedApps, setShowArchivedApps] = useState<boolean>(false);
@@ -4262,6 +4266,22 @@ export default function PreviewPage(): JSX.Element {
             setDevEarlyGenerationPaywallLoaded(true);
         }
     }, []);
+
+    // Funnel: one paywall_viewed per paywall opening, trigger named.
+    const paywallViewedRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (!showCreditsPaywall) {
+            paywallViewedRef.current = null;
+            return;
+        }
+        if (paywallViewedRef.current === showCreditsPaywall) return;
+        paywallViewedRef.current = showCreditsPaywall;
+        trackMixpanel("paywall_viewed", {
+            trigger: showCreditsPaywall === "early_generation" ? "first_scan_gate" : showCreditsPaywall,
+            tier: userTier,
+            billing_state: billingState,
+        });
+    }, [showCreditsPaywall, userTier, billingState]);
 
     useEffect(() => {
         if (showCreditsPaywall !== "early_generation") {
@@ -4803,6 +4823,7 @@ export default function PreviewPage(): JSX.Element {
                         : null;
                 setBillingState(nextBillingState);
                 setHasSubscriptionHistory((data as any)?.hasSubscriptionHistory === true);
+                setFreeFirstScanEligible((data as any)?.freeFirstScan?.eligible === true);
                 setBillingResolved(true);
                 setStripeStatus(nextStripeStatus);
                 setStripeCancelAtPeriodEnd(!!data?.cancelAtPeriodEnd);
@@ -5480,6 +5501,7 @@ export default function PreviewPage(): JSX.Element {
                             : null;
                     setBillingState(nextBillingState);
                     setHasSubscriptionHistory((data as any)?.hasSubscriptionHistory === true);
+                    setFreeFirstScanEligible((data as any)?.freeFirstScan?.eligible === true);
                     setBillingResolved(true);
                     setStripeStatus(nextStripeStatus);
                     setStripeCancelAtPeriodEnd(!!data?.cancelAtPeriodEnd);
@@ -6501,7 +6523,7 @@ export default function PreviewPage(): JSX.Element {
         if (!user) return;
 
         const hasTrialOrPaidAccess = hasSubscriptionAccess(billingState);
-        if (mode === "url" && ((isAdmin && devEarlyGenerationPaywallEnabled) || (EARLY_GENERATION_PAYWALL_ENABLED && !hasTrialOrPaidAccess))) {
+        if (mode === "url" && ((isAdmin && devEarlyGenerationPaywallEnabled) || (EARLY_GENERATION_PAYWALL_ENABLED && !hasTrialOrPaidAccess && freeFirstScanEligible === false))) {
             setShowCreditsPaywall("early_generation");
             return null;
         }
@@ -7987,11 +8009,13 @@ export default function PreviewPage(): JSX.Element {
     const editRemaining = credits.editRemaining;
 
     function canUseScreenshotCredit(): boolean {
+        if (freeFirstScanEligible === true) return true; // Option A free first scan
         if (screenshotRemaining === null) return true; // unlimited
         return screenshotRemaining > 0;
     }
 
     function canUsePreviewCredit(): boolean {
+        if (freeFirstScanEligible === true) return true; // Option A free first scan
         if (previewRemaining === null) return true; // unlimited
         return previewRemaining > 0;
     }
@@ -8287,11 +8311,11 @@ export default function PreviewPage(): JSX.Element {
         if (loading || userTier === "unknown") return;
 
         const hasTrialOrPaidAccess = hasSubscriptionAccess(billingState);
-        if (hasTrialOrPaidAccess || signupPaywallShownRef.current) return;
+        if (hasTrialOrPaidAccess || freeFirstScanEligible !== false || signupPaywallShownRef.current) return;
 
         signupPaywallShownRef.current = true;
         setShowCreditsPaywall("early_generation");
-    }, [billingState, loading, signupPaywallRequested, user?.uid, userTier]);
+    }, [billingState, freeFirstScanEligible, loading, signupPaywallRequested, user?.uid, userTier]);
 
     const startNextJsAppBuilder = useCallback(async (url: string) => {
         await handleCreateApp("url", undefined, url, {
@@ -8354,7 +8378,7 @@ export default function PreviewPage(): JSX.Element {
             const hasTrialOrPaidAccess = hasSubscriptionAccess(billingState);
             if (
                 normalized &&
-                (forceEarlyPaywall || (EARLY_GENERATION_PAYWALL_ENABLED && !hasTrialOrPaidAccess))
+                (forceEarlyPaywall || (EARLY_GENERATION_PAYWALL_ENABLED && !hasTrialOrPaidAccess && freeFirstScanEligible === false))
             ) {
                 setErr("");
                 setInfo("");
@@ -8444,7 +8468,7 @@ export default function PreviewPage(): JSX.Element {
         }
 
         const hasTrialOrPaidAccess = hasSubscriptionAccess(billingState);
-        if ((isAdmin && devEarlyGenerationPaywallEnabled) || (EARLY_GENERATION_PAYWALL_ENABLED && !hasTrialOrPaidAccess)) {
+        if ((isAdmin && devEarlyGenerationPaywallEnabled) || (EARLY_GENERATION_PAYWALL_ENABLED && !hasTrialOrPaidAccess && freeFirstScanEligible === false)) {
             setShowCreditsPaywall("early_generation");
             return;
         }
@@ -9302,7 +9326,7 @@ export default function PreviewPage(): JSX.Element {
             }
 
             const hasTrialOrPaidAccess = hasSubscriptionAccess(billingState);
-            if ((isAdmin && devEarlyGenerationPaywallEnabled) || (EARLY_GENERATION_PAYWALL_ENABLED && !hasTrialOrPaidAccess)) {
+            if ((isAdmin && devEarlyGenerationPaywallEnabled) || (EARLY_GENERATION_PAYWALL_ENABLED && !hasTrialOrPaidAccess && freeFirstScanEligible === false)) {
                 setErr("");
                 setInfo("");
                 setShowCreditsPaywall("early_generation");
@@ -10849,6 +10873,7 @@ export default function PreviewPage(): JSX.Element {
                             : null;
                     setBillingState(nextBillingState);
                     setHasSubscriptionHistory((data as any)?.hasSubscriptionHistory === true);
+                    setFreeFirstScanEligible((data as any)?.freeFirstScan?.eligible === true);
                     setBillingResolved(true);
                     setStripeStatus(nextStripeStatus);
                     setStripeCancelAtPeriodEnd(!!data?.cancelAtPeriodEnd);
@@ -11944,7 +11969,7 @@ export default function PreviewPage(): JSX.Element {
         }
 
         const hasTrialOrPaidAccess = hasSubscriptionAccess(billingState);
-        if ((isAdmin && devEarlyGenerationPaywallEnabled) || (EARLY_GENERATION_PAYWALL_ENABLED && !hasTrialOrPaidAccess)) {
+        if ((isAdmin && devEarlyGenerationPaywallEnabled) || (EARLY_GENERATION_PAYWALL_ENABLED && !hasTrialOrPaidAccess && freeFirstScanEligible === false)) {
             setShowCreditsPaywall("early_generation");
             return;
         }

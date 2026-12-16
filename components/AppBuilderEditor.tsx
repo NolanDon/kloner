@@ -21,7 +21,7 @@ import WebContainerRunner from "./WebContainerRunner";
 import EditorColorSchemes from "./EditorColorSchemes";
 import { WorkspaceAgentLoader } from "./WorkspaceAgentActivity";
 import { bootstrapServerSession, ensureSessionAndCsrf, resetAuthClientCaches } from "@/lib/auth-client";
-import { createApiDebugHeaders, getMixpanelDebugContext } from "@/lib/mixpanel";
+import { createApiDebugHeaders, getMixpanelDebugContext, trackMixpanel } from "@/lib/mixpanel";
 import { shouldBypassEditorNavigationGuard } from "@/lib/editorNavigation";
 import { useVercelIntegration } from "@/src/hooks/useVercelIntegration";
 import { auth, db, storage } from "@/lib/firebase";
@@ -1631,6 +1631,14 @@ export default function AppBuilderEditor({
         if (!onCanonicalAppIdResolved) return;
         onCanonicalAppIdResolved(appId);
     }, [onCanonicalAppIdResolved, appId]);
+
+    // Funnel: preview viewed once per app opening.
+    const previewViewedAppIdRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (!appId || previewViewedAppIdRef.current === appId) return;
+        previewViewedAppIdRef.current = appId;
+        trackMixpanel("preview_viewed", { app_id: appId });
+    }, [appId]);
 
     useEffect(() => {
         onMissingAppRef.current = onMissingApp;
@@ -4322,6 +4330,7 @@ export default function AppBuilderEditor({
 
     const handleDownloadCode = async () => {
         if (isDownloadingCode) return;
+        trackMixpanel("download_clicked", { app_id: appId });
         setIsDownloadingCode(true);
         try {
             const csrf = await ensureSessionAndCsrf();
@@ -4335,6 +4344,7 @@ export default function AppBuilderEditor({
                 setDownloadBillingState(data.billingState || "free");
                 setUpgradePaywallCopy(DOWNLOAD_UPGRADE_PAYWALL_COPY);
                 setShowDeployUpgradePaywall(true);
+                trackMixpanel("paywall_viewed", { trigger: "download", app_id: appId });
                 void sendKlonerSlackEvent("editor_download_paywall_shown", {
                     email: user?.email,
                     billingState: data.billingState || "free",
@@ -6921,6 +6931,7 @@ export default function AppBuilderEditor({
 
     const handleDeploy = async () => {
         if (!app || isDeploying || deployInFlightRef.current) return;
+        trackMixpanel("deploy_clicked", { app_id: appId, deploy_locked: deployLocked });
         deployInFlightRef.current = true;
         if (deployLocked) {
             if (deployPaywallEventAppIdRef.current !== appId) {
@@ -6949,6 +6960,7 @@ export default function AppBuilderEditor({
                     console.warn("[app-builder] failed to report deploy paywall view", error);
                 });
             }
+            trackMixpanel("paywall_viewed", { trigger: "deploy", app_id: appId });
             openDeployUpgradePaywall();
             deployInFlightRef.current = false;
             return;

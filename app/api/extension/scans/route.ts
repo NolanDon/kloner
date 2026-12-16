@@ -29,6 +29,8 @@ import { getAdminAuth, getAdminDb } from "../../_lib/auth";
 import type { UserTier } from "@/src/lib/credits";
 import { peekUserCredit, consumeUserCredit } from "../../_lib/credits-server";
 import { shouldRequireEarlyGenerationPaywall } from "../../_lib/earlyGenerationGate";
+import { reserveFreeFirstScan, consumeFreeFirstScan, releaseFreeFirstScan, getRequestIp } from "../../_lib/freeFirstScan";
+import { trackFunnelEventServer } from "../../_lib/funnelEvents";
 import { EXTENSION_SCAN_PREVIEW_COST } from "../../_lib/extension-costs";
 
 export const runtime = "nodejs";
@@ -292,20 +294,55 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Same trial gate as a web scan: free tier starts a trial first.
+    // Option A, same as a web scan: a US free account gets one preview scan
+    // before any card ask, consumed only when the capture job is accepted.
     const earlyPaywall = shouldRequireEarlyGenerationPaywall(authedReq);
+    let freeScanReservationId: string | null = null;
     if (tier === "free") {
-      return NextResponse.json(
-        {
-          error: "Start your free trial before generating a website.",
-          code: "EARLY_GENERATION_PAYWALL_REQUIRED",
-          paywallRequired: true,
-          paywallReason: earlyPaywall.reason || "trial_required",
-          upgrade: { requiredPlan: "pro", action: "upgrade" },
-        },
-        { status: 402, headers: { "Cache-Control": "private, no-store" } },
-      );
+      const reservation = await reserveFreeFirstScan({
+        uid,
+        country: earlyPaywall.country,
+        ip: getRequestIp(authedReq),
+        url: typeof url === "string" ? url.trim() : null,
+      });
+      if (!reservation.ok) {
+        trackFunnelEventServer("paywall_viewed", uid, {
+          tier,
+          country: earlyPaywall.country,
+          trigger: reservation.reason === "already_used" ? "second_scan" : "first_scan_gate",
+          reason_class: reservation.reason,
+          route: "/api/extension/scans",
+        });
+        return NextResponse.json(
+          {
+            error:
+              reservation.reason === "already_used"
+                ? "Your free first scan is done. Start your 7-day free trial to scan another website. Pro is $29/month after the trial."
+                : "Start your free trial before generating a website.",
+            code: "EARLY_GENERATION_PAYWALL_REQUIRED",
+            paywallRequired: true,
+            paywallReason: earlyPaywall.reason || "trial_required",
+            upgrade: { requiredPlan: "pro", action: "upgrade" },
+          },
+          { status: 402, headers: { "Cache-Control": "private, no-store" } },
+        );
+      }
+      freeScanReservationId = reservation.reservationId;
     }
+    const isFreeFirstScan = freeScanReservationId !== null;
+    const releaseFreeScan = async () => {
+      if (freeScanReservationId) {
+        await releaseFreeFirstScan({ uid, reservationId: freeScanReservationId });
+        freeScanReservationId = null;
+      }
+    };
+    trackFunnelEventServer("scan_started", uid, {
+      tier,
+      country: earlyPaywall.country,
+      is_free_first_scan: isFreeFirstScan,
+      stage: "extension",
+      route: "/api/extension/scans",
+    });
 
     const db = getAdminDb();
     const appsRef = db.collection("kloner_users").doc(uid).collection("kloner_apps");
@@ -327,6 +364,10 @@ export async function POST(req: NextRequest) {
     ).toLowerCase();
     const existingFailed = existingStatus === "failed" || existingStatus === "error";
     if (existingDoc && !existingFailed) {
+      if (freeScanReservationId) {
+        await consumeFreeFirstScan({ uid, reservationId: freeScanReservationId });
+        freeScanReservationId = null;
+      }
       const peek = await peekUserCredit(uid, tier, "preview").catch(() => null);
       return NextResponse.json(
         {
@@ -350,7 +391,7 @@ export async function POST(req: NextRequest) {
     // Hard gate: one preview credit per scan, same cost as a web scan.
     try {
       const peek = await peekUserCredit(uid, tier, "preview");
-      if (!peek.ok || (peek.remaining !== null && peek.remaining < EXTENSION_SCAN_PREVIEW_COST)) {
+      if (!isFreeFirstScan && (!peek.ok || (peek.remaining !== null && peek.remaining < EXTENSION_SCAN_PREVIEW_COST))) {
         return NextResponse.json(
           {
             error: "Monthly preview limit reached for your plan.",
@@ -393,6 +434,8 @@ export async function POST(req: NextRequest) {
         acceptOnTimeout: true,
       });
     } catch (e: any) {
+      await releaseFreeScan();
+      trackFunnelEventServer("scan_failed", uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "extension_backend_unreachable", route: "/api/extension/scans" });
       return NextResponse.json(
         { error: e?.message || "Failed to reach the backend generation service." },
         { status: 502 },
@@ -404,6 +447,8 @@ export async function POST(req: NextRequest) {
       backendResponse.status === 502 &&
       String(backendData?.error || "") === "Backend fetch failed";
     if (backendFailedFetch) {
+      await releaseFreeScan();
+      trackFunnelEventServer("scan_failed", uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "extension_backend_unreachable", route: "/api/extension/scans" });
       return NextResponse.json(
         { error: "Failed to reach the backend generation service.", code: "BACKEND_UNREACHABLE" },
         { status: 502 },
@@ -414,6 +459,8 @@ export async function POST(req: NextRequest) {
     // A backend that predates the capture branch answers 202 without it;
     // that is not an extension scan, so fail closed and charge nothing.
     if (backendResponse.status < 200 || backendResponse.status >= 300) {
+      await releaseFreeScan();
+      trackFunnelEventServer("scan_failed", uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "extension_backend_rejected", route: "/api/extension/scans" });
       const upstreamStatus = backendResponse.status || 502;
       return NextResponse.json(
         {
@@ -429,6 +476,8 @@ export async function POST(req: NextRequest) {
       );
     }
     if (backendData.captureAccepted !== true) {
+      await releaseFreeScan();
+      trackFunnelEventServer("scan_failed", uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "extension_capture_not_deployed", route: "/api/extension/scans" });
       return NextResponse.json(
         {
           error:
@@ -448,11 +497,26 @@ export async function POST(req: NextRequest) {
         ? backendData.jobId.trim()
         : "";
     if (!acceptedAppId || !acceptedJobId) {
+      await releaseFreeScan();
+      trackFunnelEventServer("scan_failed", uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "extension_missing_job_id", route: "/api/extension/scans" });
       return NextResponse.json(
         { error: "App generation started without a job id.", code: "INVALID_ACCEPTED_RESPONSE" },
         { status: 502 },
       );
     }
+
+    // Capture job accepted: the free first scan is now used, exactly once.
+    if (freeScanReservationId) {
+      await consumeFreeFirstScan({ uid, reservationId: freeScanReservationId });
+      freeScanReservationId = null;
+    }
+    trackFunnelEventServer("scan_completed", uid, {
+      tier,
+      country: earlyPaywall.country,
+      is_free_first_scan: isFreeFirstScan,
+      stage: "extension_accepted",
+      route: "/api/extension/scans",
+    });
 
     // Charge one preview credit when the capture job is accepted.
     let remaining: number | null = null;

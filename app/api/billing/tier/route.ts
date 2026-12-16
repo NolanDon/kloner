@@ -9,6 +9,8 @@ import { isStoredTierStale } from "../../_lib/tierFreshness";
 import { monthlyLimitFor } from "@/src/lib/credits";
 import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { getAdminDb } from "../../_lib/auth";
+import { getRequestCountry } from "../../_lib/earlyGenerationGate";
+import { freeFirstScanStateForClient } from "../../_lib/freeFirstScan";
 import {
     sendSiteAccessSuspendedEmail,
     shouldEnforceLiveSiteAccess,
@@ -159,6 +161,7 @@ export async function GET(req: NextRequest) {
                             tier: overrideTier,
                             billingState,
                             hasSubscriptionHistory: hasSubscriptionHistory(userData),
+                        freeFirstScan: freeFirstScanStateForClient({ country: getRequestCountry(req), userData }),
                             stripeStatus: userData.stripeStatus ?? null,
                             stripeSubscriptionId: userData.stripeSubscriptionId ?? null,
                             currentPeriodEnd: userData.stripeCurrentPeriodEnd ?? null,
@@ -197,6 +200,7 @@ export async function GET(req: NextRequest) {
                         tier: devTier,
                         billingState,
                         hasSubscriptionHistory: hasSubscriptionHistory(userData),
+                        freeFirstScan: freeFirstScanStateForClient({ country: getRequestCountry(req), userData }),
                         stripeStatus: devStatus,
                         stripeSubscriptionId: devBilling.subscriptionId ?? null,
                         currentPeriodEnd: devBilling.currentPeriodEnd ?? null,
@@ -349,6 +353,7 @@ export async function GET(req: NextRequest) {
                         tier,
                         billingState,
                         hasSubscriptionHistory: hasSubscriptionHistory(userData),
+                        freeFirstScan: freeFirstScanStateForClient({ country: getRequestCountry(req), userData }),
                         stripeStatus: userData.stripeStatus ?? null,
                         stripeSubscriptionId: userData.stripeSubscriptionId ?? null,
                         currentPeriodEnd: userData.stripeCurrentPeriodEnd ?? null,

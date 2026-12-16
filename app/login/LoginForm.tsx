@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import KlonerWordmark from "@/components/KlonerWordmark";
+import { identifyMixpanel, trackMixpanel } from "@/lib/mixpanel";
 import { auth, db } from "@/lib/firebase";
 import {
     GoogleAuthProvider,
@@ -609,6 +610,8 @@ export default function LoginPage(): JSX.Element {
             await setSessionCookie();
 
             if (isNew) {
+                identifyMixpanel(cred.user.uid);
+                trackMixpanel("signup_completed", { method: "google" });
                 await recordSignupConsent("google");
                 void Promise.allSettled([
                     ensureUserCreatedAt(cred.user),
@@ -659,6 +662,8 @@ export default function LoginPage(): JSX.Element {
                     resetAuthClientCaches();
                     throw error;
                 }
+                identifyMixpanel(cred.user.uid);
+                trackMixpanel("signup_completed", { method: "email" });
                 void Promise.allSettled([
                     ensureUserCreatedAt(cred.user),
                     attachAffiliateToUserDoc(cred.user),
