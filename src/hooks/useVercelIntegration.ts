@@ -12,9 +12,11 @@ type VercelStatusResponse = {
 };
 
 // Module cache: every mount used to pay a fresh /api/vercel/status lookup
-// (Firestore read server-side). 60s TTL + in-flight dedupe for mounts;
-// the exported refresh() still forces, for after-OAuth/action rechecks.
-const STATUS_TTL_MS = 60_000;
+// (Firestore read server-side). CPU trim (Dec 16, 2026): TTL 60s to
+// 10 minutes + in-flight dedupe for mounts; the exported refresh() still
+// forces, and connect/disconnect/OAuth actions already call it, so the
+// longer TTL only affects ordinary mounts.
+const STATUS_TTL_MS = 10 * 60_000;
 let cached: { data: VercelStatusResponse; atMs: number } | null = null;
 let inflight: Promise<VercelStatusResponse | null> | null = null;
 

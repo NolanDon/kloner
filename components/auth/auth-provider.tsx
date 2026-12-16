@@ -50,6 +50,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [userTier, setUserTier] = useState<UserTier>(null);
 
     const bootstrappedOnceRef = useRef(false);
+    const lastUidRef = useRef<string | null>(null);
 
     useEffect(() => {
         if (!hasSignedInSession()) {
@@ -75,7 +76,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 if (authUser) {
                     // Switching accounts in the same tab should start from a clean
                     // client auth cache so stale CSRF/session state cannot leak across users.
-                    resetAuthClientCaches();
+                    // CPU trim (Dec 16, 2026): only reset on an actual uid change.
+                    // This callback also fires on first load and hourly token
+                    // refresh for the same user, and resetting then wiped the
+                    // sessionStorage bootstrap stamp and billing tier cache,
+                    // forcing a /api/auth/session POST on every reload.
+                    if (lastUidRef.current && lastUidRef.current !== authUser.uid) {
+                        resetAuthClientCaches();
+                        bootstrappedOnceRef.current = false;
+                    }
+                    lastUidRef.current = authUser.uid;
 
                     // no forced refresh here; if token refresh fails, keep the
                     // signed-in user and fall back to conservative defaults.
@@ -108,6 +118,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                         });
                     }
                 } else {
+                    lastUidRef.current = null;
                     resetAuthClientCaches();
                     setUser(null);
                     setIsAdmin(false);

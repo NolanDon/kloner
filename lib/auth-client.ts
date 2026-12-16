@@ -2,6 +2,7 @@
 
 import { getIdToken } from "firebase/auth";
 import { auth } from "@/lib/firebase";
+import { invalidateBillingTierCache } from "@/lib/billing-tier-client";
 
 type SessionBootstrapOptions = {
     forceRefresh?: boolean;
@@ -22,6 +23,65 @@ type GlobalAuthClientState = {
         expiryMs: number;
     };
 };
+
+// CPU trim (Dec 16, 2026): the in-memory session throttle dies on every
+// reload, so each reload paid a /api/auth/session POST (revocation check
+// server-side, unchanged). A sessionStorage stamp keyed by uid survives
+// reloads in the same tab session: skip the POST for 15 minutes after a
+// successful bootstrap for that uid. forceRefresh always bypasses, a uid
+// change always re-bootstraps, and resetAuthClientCaches() (sign out and
+// account switch paths) clears every stamp, so a deleted session cookie
+// is never masked by a stale stamp after sign out.
+const SESSION_STAMP_PREFIX = "kloner.sessionBootstrap.";
+const SESSION_STAMP_TTL_MS = 15 * 60_000;
+
+function readSessionStamp(uid: string): number {
+    try {
+        const raw = sessionStorage.getItem(SESSION_STAMP_PREFIX + uid);
+        const atMs = raw ? Number(raw) : 0;
+        return Number.isFinite(atMs) ? atMs : 0;
+    } catch {
+        return 0;
+    }
+}
+
+function writeSessionStamp(uid: string): void {
+    try {
+        sessionStorage.setItem(SESSION_STAMP_PREFIX + uid, String(Date.now()));
+    } catch {
+        // Storage blocked: fall back to the in-memory throttle only.
+    }
+}
+
+function clearSessionStamps(): void {
+    try {
+        const keys: string[] = [];
+        for (let i = 0; i < sessionStorage.length; i++) {
+            const key = sessionStorage.key(i);
+            if (key && key.startsWith(SESSION_STAMP_PREFIX)) keys.push(key);
+        }
+        keys.forEach((key) => sessionStorage.removeItem(key));
+    } catch {
+        // Storage blocked: nothing to clear.
+    }
+}
+
+// CPU trim (Dec 16, 2026): the CSRF cookie is JS-readable by design
+// (httpOnly false, 1 day, 64 hex chars) and the route returns the existing
+// value unchanged, so read it first and POST only when it is missing or
+// malformed. forceRefresh still POSTs, for callers that just saw a 403.
+function readCsrfCookie(): string | null {
+    try {
+        const match = document.cookie
+            .split(";")
+            .map((part) => part.trim())
+            .find((part) => part.startsWith("csrf="));
+        const value = match ? decodeURIComponent(match.slice("csrf=".length)) : "";
+        return /^[a-f0-9]{64}$/i.test(value) ? value : null;
+    } catch {
+        return null;
+    }
+}
 
 function getState(): GlobalAuthClientState {
     const g = globalThis as any;
@@ -100,6 +160,12 @@ export async function bootstrapServerSession(
         if (state.session.lastOkAtMs && now - state.session.lastOkAtMs < minIntervalMs) {
             return true;
         }
+        const stampAtMs = readSessionStamp(u.uid);
+        if (stampAtMs && now - stampAtMs < SESSION_STAMP_TTL_MS) {
+            state.session.lastOkAtMs = stampAtMs;
+            state.session.lastUid = u.uid;
+            return true;
+        }
     }
 
     if (state.session.inflight) return state.session.inflight;
@@ -126,6 +192,7 @@ export async function bootstrapServerSession(
 
             state.session.lastOkAtMs = Date.now();
             state.session.lastUid = u.uid;
+            writeSessionStamp(u.uid);
             return true;
         } catch {
             return false;
@@ -163,6 +230,15 @@ export async function ensureSessionAndCsrf(
     // CSRF 403 pass forceRefresh to mint a fresh token instead.
     if (!opts.forceRefresh && state.csrf.token && state.csrf.expiryMs > now) {
         return state.csrf.token;
+    }
+
+    if (!opts.forceRefresh) {
+        const cookieToken = readCsrfCookie();
+        if (cookieToken) {
+            state.csrf.token = cookieToken;
+            state.csrf.expiryMs = now + 30 * 60 * 1000;
+            return cookieToken;
+        }
     }
 
     if (state.csrf.inflight) return state.csrf.inflight;
@@ -212,4 +288,9 @@ export function resetAuthClientCaches(): void {
     state.csrf.inflight = null;
     state.csrf.token = null;
     state.csrf.expiryMs = 0;
+    clearSessionStamps();
+    // Sign out and account switch paths call this; the billing tier cache
+    // must not carry the previous account's tier into the next session,
+    // especially with its TTL now at 5 minutes (Dec 16, 2026 CPU trim).
+    invalidateBillingTierCache();
 }

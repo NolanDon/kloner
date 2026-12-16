@@ -53,3 +53,41 @@ test("session bootstrap reports no session when Firebase restores a signed-out s
     await expect(bootstrapServerSession()).resolves.toBe(false);
     expect(mockedGetIdToken).not.toHaveBeenCalled();
 });
+
+test("session bootstrap skips the POST when a fresh sessionStorage stamp exists", async () => {
+    const store = new Map<string, string>();
+    (global as any).sessionStorage = {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+        removeItem: (k: string) => void store.delete(k),
+        key: (i: number) => [...store.keys()][i] ?? null,
+        get length() {
+            return store.size;
+        },
+    };
+    try {
+        store.set("kloner.sessionBootstrap.user-1", String(Date.now()));
+        mockedAuth.currentUser = { uid: "user-1" };
+        const fetchMock = jest.spyOn(global, "fetch");
+        await expect(bootstrapServerSession()).resolves.toBe(true);
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(mockedGetIdToken).not.toHaveBeenCalled();
+        // Sign out path clears the stamp, so the next bootstrap POSTs again.
+        resetAuthClientCaches();
+        expect(store.size).toBe(0);
+    } finally {
+        delete (global as any).sessionStorage;
+    }
+});
+
+test("CSRF reads the JS-readable cookie before POSTing", async () => {
+    const token = "a".repeat(64);
+    (global as any).document = { cookie: `other=1; csrf=${token}` };
+    try {
+        const fetchMock = jest.spyOn(global, "fetch");
+        await expect(ensureSessionAndCsrf()).resolves.toBe(token);
+        expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+        delete (global as any).document;
+    }
+});

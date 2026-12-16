@@ -755,7 +755,7 @@ export default function AppShellLayout({ children }: { children: ReactNode }) {
 
     const loadTier = async () => {
       try {
-        // Shared 45s cache: editor/price/settings mounts reuse this result
+        // Shared 5-minute cache: editor/price/settings mounts reuse this result
         // instead of each paying their own /api/billing/tier lookup.
         const data = await fetchBillingTier();
         if (cancelled || !data) return;

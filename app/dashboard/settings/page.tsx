@@ -431,7 +431,7 @@ export default function SettingsPage(): JSX.Element {
     }
   }
 
-  // Mount reads use the shared 45s tier cache. Only post-action reads
+  // Mount reads use the shared 5-minute tier cache. Only post-action reads
   // (cancel/renew/reset) force ?refresh=1, which also re-syncs from Stripe;
   // paying that on every settings mount was the expensive path.
   const loadTier = async (signal?: AbortSignal, forceRefresh = false) => {

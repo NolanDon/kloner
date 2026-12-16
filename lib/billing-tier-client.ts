@@ -2,14 +2,19 @@
 
 // Shared /api/billing/tier cache. Dashboard layout, price page, app-builder
 // shell and settings each used to fetch tier on mount with no sharing, so
-// one navigation chain paid for the same lookup 3-4 times. 45s TTL keeps
-// billing fresh on mount/focus while deduping remounts and route changes.
+// one navigation chain paid for the same lookup 3-4 times. CPU trim
+// (Dec 16, 2026): TTL 45s to 5 minutes, Vercel team CPU headroom must last
+// to the early January rolloff and mount reads were still paying the route.
 // Post-action reads (cancel/renew/checkout return) must pass force, or use
-// ?refresh=1 directly and then invalidateBillingTierCache().
+// ?refresh=1 directly and then invalidateBillingTierCache(). Ordinary
+// dashboard/settings mounts already use this cache and do not force.
+// Wrong-account guard: resetAuthClientCaches() in lib/auth-client.ts calls
+// invalidateBillingTierCache() on sign out and account switch, so the
+// longer TTL never shows the previous account's tier to the next one.
 
 export type BillingTierResponse = Record<string, any>;
 
-const TTL_MS = 45_000;
+const TTL_MS = 5 * 60_000;
 let cached: { data: BillingTierResponse; atMs: number } | null = null;
 let inflight: Promise<BillingTierResponse | null> | null = null;
 
