@@ -551,6 +551,14 @@ export async function POST(req: NextRequest) {
                     backendSource: (payload as any)?.source || null,
                 });
 
+                trackFunnelEventServer("scan_completed", decoded.uid, {
+                    tier,
+                    country: earlyPaywall.country,
+                    is_free_first_scan: isFreeFirstScan,
+                    stage: "snapshot",
+                    route: "/api/private/generate",
+                });
+
                 return NextResponse.json(payload, {
                     status: 200,
                     headers: {
