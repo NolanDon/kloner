@@ -294,7 +294,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Option A, same as a web scan: a US free account gets one preview scan
+    // Option A, same as a web scan: a US or Canada free account gets one preview scan
     // before any card ask, consumed only when the capture job is accepted.
     const earlyPaywall = shouldRequireEarlyGenerationPaywall(authedReq);
     let freeScanReservationId: string | null = null;

@@ -260,7 +260,7 @@ export async function POST(req: NextRequest) {
                 );
             }
 
-            // Option A: US free account, one preview scan before any card ask.
+            // Option A: US or Canada free account, one preview scan before any card ask.
             // This snapshot step reserves the free scan; generation consumes
             // it. Failure here releases it, so a failed scan never burns it.
             const earlyPaywall = shouldRequireEarlyGenerationPaywall(req);

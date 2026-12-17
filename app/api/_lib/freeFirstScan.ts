@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "crypto";
 import { getAdminDb } from "./auth";
 
 /**
- * Option A (don, Dec 16 2026): a US free account gets exactly one preview
+ * Option A (don, Dec 16 2026): a US or Canada free account gets exactly one preview
  * scan before any card or trial ask. The paywall then sits at the value
  * moments that already exist: deploy, download, and the second scan.
  *
@@ -17,7 +17,7 @@ import { getAdminDb } from "./auth";
  * client. Unknown country fails closed: the current trial gate applies.
  */
 
-export const FREE_FIRST_SCAN_COUNTRIES = new Set(["US"]);
+export const FREE_FIRST_SCAN_COUNTRIES = new Set(["US", "CA"]);
 export const FREE_FIRST_SCAN_RESERVATION_MS = 10 * 60 * 1000;
 // Abuse guard: free-scan attempts per IP per hour, across accounts.
 export const FREE_FIRST_SCAN_IP_HOURLY_LIMIT = 5;

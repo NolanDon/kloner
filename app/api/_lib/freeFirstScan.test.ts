@@ -1,5 +1,5 @@
 /**
- * Option A eligibility: US free first scan, exactly once, fail closed.
+ * Option A eligibility: US and Canada free first scan, exactly once, fail closed.
  */
 const mockRunTransaction = jest.fn();
 const mockCollection = jest.fn(() => ({ doc: jest.fn(() => ({})) }));
@@ -28,6 +28,23 @@ describe("evaluateFreeFirstScan", () => {
         });
     });
 
+    it("allows a Canada free account that has not used the free scan", () => {
+        expect(evaluateFreeFirstScan({ country: "CA", userData: {}, nowMs: NOW })).toEqual({
+            eligible: true,
+            reason: "eligible",
+        });
+    });
+
+    it("blocks a Canada second scan once the free scan is used", () => {
+        expect(
+            evaluateFreeFirstScan({
+                country: "CA",
+                userData: { freeFirstScanUsedAt: new Date(NOW - 1000) },
+                nowMs: NOW,
+            }),
+        ).toEqual({ eligible: false, reason: "already_used" });
+    });
+
     it("blocks the second scan once the free scan is used", () => {
         expect(
             evaluateFreeFirstScan({
@@ -38,8 +55,8 @@ describe("evaluateFreeFirstScan", () => {
         ).toEqual({ eligible: false, reason: "already_used" });
     });
 
-    it("leaves non-US accounts on the current gate", () => {
-        for (const country of ["CA", "GB", "IN", "DE"]) {
+    it("leaves other countries on the current gate", () => {
+        for (const country of ["GB", "IN", "DE"]) {
             expect(evaluateFreeFirstScan({ country, userData: {}, nowMs: NOW }).eligible).toBe(false);
         }
     });
@@ -101,7 +118,7 @@ describe("reserveFreeFirstScan", () => {
     beforeEach(() => jest.clearAllMocks());
 
     it("does not touch Firestore for ineligible countries", async () => {
-        const result = await reserveFreeFirstScan({ uid: "u1", country: "CA", ip: "1.2.3.4", nowMs: NOW });
+        const result = await reserveFreeFirstScan({ uid: "u1", country: "GB", ip: "1.2.3.4", nowMs: NOW });
         expect(result).toEqual({ ok: false, reason: "country_not_eligible" });
         expect(mockRunTransaction).not.toHaveBeenCalled();
     });
