@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "crypto";
 import { getAdminDb } from "./auth";
 
 /**
- * Option A (don, Dec 16 2026): a US or Canada free account gets exactly one preview
+ * Option A (don, Dec 16 2026): a free account in a country that has paid in Stripe gets exactly one preview
  * scan before any card or trial ask. The paywall then sits at the value
  * moments that already exist: deploy, download, and the second scan.
  *
@@ -17,7 +17,14 @@ import { getAdminDb } from "./auth";
  * client. Unknown country fails closed: the current trial gate applies.
  */
 
-export const FREE_FIRST_SCAN_COUNTRIES = new Set(["US", "CA"]);
+// Every country with a succeeded Stripe payment as of Dec 16 2026 (63 payments,
+// Jan 25 to Dec 8 2026): card Origin countries, plus KR and IE which appeared
+// once each as billing-address country. Don: any Stripe region that has paid
+// is eligible.
+export const FREE_FIRST_SCAN_COUNTRIES = new Set([
+    "US", "CA", "AR", "GB", "AU", "SG", "UA", "BE", "IN",
+    "NZ", "MA", "PG", "NL", "BR", "PH", "KR", "IE",
+]);
 export const FREE_FIRST_SCAN_RESERVATION_MS = 10 * 60 * 1000;
 // Abuse guard: free-scan attempts per IP per hour, across accounts.
 export const FREE_FIRST_SCAN_IP_HOURLY_LIMIT = 5;

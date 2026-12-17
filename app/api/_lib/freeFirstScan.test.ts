@@ -1,5 +1,5 @@
 /**
- * Option A eligibility: US and Canada free first scan, exactly once, fail closed.
+ * Option A eligibility: Stripe-paid countries free first scan, exactly once, fail closed.
  */
 const mockRunTransaction = jest.fn();
 const mockCollection = jest.fn(() => ({ doc: jest.fn(() => ({})) }));
@@ -55,8 +55,29 @@ describe("evaluateFreeFirstScan", () => {
         ).toEqual({ eligible: false, reason: "already_used" });
     });
 
+    it("allows newly eligible Stripe-paid countries GB and IN", () => {
+        for (const country of ["GB", "IN"]) {
+            expect(evaluateFreeFirstScan({ country, userData: {}, nowMs: NOW })).toEqual({
+                eligible: true,
+                reason: "eligible",
+            });
+        }
+    });
+
+    it("blocks GB and IN second scans once the free scan is used", () => {
+        for (const country of ["GB", "IN"]) {
+            expect(
+                evaluateFreeFirstScan({
+                    country,
+                    userData: { freeFirstScanUsedAt: new Date(NOW - 1000) },
+                    nowMs: NOW,
+                }),
+            ).toEqual({ eligible: false, reason: "already_used" });
+        }
+    });
+
     it("leaves other countries on the current gate", () => {
-        for (const country of ["GB", "IN", "DE"]) {
+        for (const country of ["DE", "FR", "JP"]) {
             expect(evaluateFreeFirstScan({ country, userData: {}, nowMs: NOW }).eligible).toBe(false);
         }
     });
@@ -118,7 +139,7 @@ describe("reserveFreeFirstScan", () => {
     beforeEach(() => jest.clearAllMocks());
 
     it("does not touch Firestore for ineligible countries", async () => {
-        const result = await reserveFreeFirstScan({ uid: "u1", country: "GB", ip: "1.2.3.4", nowMs: NOW });
+        const result = await reserveFreeFirstScan({ uid: "u1", country: "DE", ip: "1.2.3.4", nowMs: NOW });
         expect(result).toEqual({ ok: false, reason: "country_not_eligible" });
         expect(mockRunTransaction).not.toHaveBeenCalled();
     });

@@ -206,7 +206,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Option A: a US or Canada free account gets one preview scan before any card or
+    // Option A: a free account in a Stripe-paid country gets one preview scan before any card or
     // trial ask. The reservation is atomic, consumed only when the scan job
     // is accepted, and released on failure so a failed scan never burns it.
     const earlyPaywall = shouldRequireEarlyGenerationPaywall(req);
