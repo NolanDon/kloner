@@ -45,9 +45,9 @@ export async function HEAD(
       console.error('[Proxy HEAD] Upstream server error:', err);
       return new NextResponse(null, { status: 503 });
     }
-  } catch (err) {
-    console.error('[Proxy HEAD] Outer error:', err);
-    return new NextResponse(null, { status: 500 });
+  } catch (err: any) {
+    const status = typeof err?.status === 'number' ? err.status : 500;
+    return new NextResponse(null, { status });
   }
 }
 
@@ -166,7 +166,7 @@ export async function GET(
 
         // Allow credentials for same-origin requests
         const origin = req.headers.get('origin');
-        if (origin) {
+        if (origin && origin === new URL(req.url).origin) {
           res.headers.set('Access-Control-Allow-Origin', origin);
           res.headers.set('Access-Control-Allow-Credentials', 'true');
         }
@@ -189,20 +189,18 @@ export async function GET(
     
     // Allow credentials for same-origin requests
     const origin = req.headers.get('origin');
-    if (origin) {
+    if (origin && origin === new URL(req.url).origin) {
       res.headers.set('Access-Control-Allow-Origin', origin);
       res.headers.set('Access-Control-Allow-Credentials', 'true');
     }
 
     return res;
-  } catch (err) {
-    console.error('Proxy error:', err);
-    
+  } catch (err: any) {
     if (err instanceof Error && err.name === 'AbortError') {
       return NextResponse.json({ error: 'Request timeout' }, { status: 504 });
     }
-    
-    return NextResponse.json({ error: 'Proxy request failed' }, { status: 500 });
+    const status = typeof err?.status === 'number' ? err.status : 500;
+    return NextResponse.json({ error: status === 401 || status === 403 ? 'Unauthorized' : 'Proxy request failed' }, { status });
   }
 }
 
@@ -256,13 +254,15 @@ async function proxyRequest(req: NextRequest, params: any) {
 
     const responseHeaders = new Headers(upstream.headers);
     responseHeaders.set('Cross-Origin-Resource-Policy', 'same-origin');
+    responseHeaders.delete('access-control-allow-origin');
+    responseHeaders.delete('access-control-allow-credentials');
 
     return new NextResponse(upstream.body, {
       status: upstream.status,
       headers: responseHeaders,
     });
-  } catch (err) {
-    console.error(`[Proxy ${req.method}] Error:`, err);
-    return new NextResponse('Server error', { status: 500 });
+  } catch (err: any) {
+    const status = typeof err?.status === 'number' ? err.status : 500;
+    return new NextResponse(status === 401 || status === 403 ? 'Unauthorized' : 'Server error', { status });
   }
 }

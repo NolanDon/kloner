@@ -12,7 +12,8 @@ function num(v: any) {
 
 export async function GET(req: NextRequest) {
     try {
-        await requireAdmin(req);
+        const gate = await requireAdmin(req);
+        if (!gate.ok) return NextResponse.json({ ok: false, error: "Admin access required." }, { status: 403 });
 
         const url = new URL(req.url);
         const q = (url.searchParams.get("q") || "").trim().toLowerCase();
@@ -65,6 +66,6 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ ok: true, affiliates });
     } catch (e: any) {
         const status = typeof e?.status === "number" ? e.status : 500;
-        return NextResponse.json({ ok: false, error: String(e?.message || "Failed") }, { status });
+        return NextResponse.json({ ok: false, error: status === 403 ? "Admin access required." : "Failed" }, { status });
     }
 }

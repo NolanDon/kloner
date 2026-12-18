@@ -89,7 +89,7 @@ export async function GET(req: NextRequest) {
             const r = await fetchFlyMachineState(app, machineId);
             if (!r.ok) {
                 return NextResponse.json(
-                    { ok: false, reason: "fly_error", error: r.error },
+                    { ok: false, reason: "fly_error", error: "Fly status unavailable" },
                     { status: r.status }
                 );
             }

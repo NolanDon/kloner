@@ -18,7 +18,8 @@ function ms(v: any) {
 
 export async function GET(req: NextRequest, ctx: any) {
     try {
-        await requireAdmin(req);
+        const gate = await requireAdmin(req);
+        if (!gate.ok) return NextResponse.json({ ok: false, error: "Admin access required." }, { status: 403 });
 
         const affiliateRef = ((await Promise.resolve(ctx.params))?.affiliateRef || "").trim();
         if (!affiliateRef) return NextResponse.json({ ok: false, error: "Missing affiliateRef" }, { status: 400 });
@@ -113,6 +114,6 @@ export async function GET(req: NextRequest, ctx: any) {
         });
     } catch (e: any) {
         const status = typeof e?.status === "number" ? e.status : 500;
-        return NextResponse.json({ ok: false, error: String(e?.message || "Failed") }, { status });
+        return NextResponse.json({ ok: false, error: "Failed" }, { status });
     }
 }

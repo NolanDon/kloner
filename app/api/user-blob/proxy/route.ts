@@ -2,6 +2,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import admin from "firebase-admin";
 import type { Bucket } from "@google-cloud/storage";
+import crypto from "node:crypto";
+import { verifySession } from "../../_lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -79,72 +81,58 @@ function parseFirebaseStorageObjectUrl(firebaseUrl: string): { bucket: string; o
     }
 }
 
+function tokenMatches(provided: string, stored: string): boolean {
+    if (!provided || !stored) return false;
+    const a = Buffer.from(provided); const b = Buffer.from(stored);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 export async function GET(req: NextRequest) {
     try {
         const { searchParams } = new URL(req.url);
         const firebaseUrl = normalizeHtmlEntityEncoding(searchParams.get("url") || "");
-
-        if (!firebaseUrl) {
-            return NextResponse.json(
-                { error: "Missing url parameter" },
-                { status: 400 }
-            );
-        }
-
+        if (!firebaseUrl) return NextResponse.json({ error: "Missing url parameter" }, { status: 400 });
         const parsed = parseFirebaseStorageObjectUrl(firebaseUrl);
-        if (!parsed) {
-            return NextResponse.json(
-                { error: "Invalid URL" },
-                { status: 400 }
-            );
-        }
-
-        if (parsed.bucket !== BUCKET_NAME) {
-            return NextResponse.json(
-                { error: "Invalid bucket" },
-                { status: 400 }
-            );
-        }
+        if (!parsed) return NextResponse.json({ error: "Invalid URL" }, { status: 400 });
+        if (parsed.bucket !== BUCKET_NAME) return NextResponse.json({ error: "Invalid bucket" }, { status: 400 });
 
         const bucket = getBucket();
         const file = bucket.file(parsed.objectPath);
+        const [metadata] = await file.getMetadata().catch(() => [null as any]);
+        if (!metadata) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-        let imageBuffer: Buffer;
-        let metadata: any = null;
-        try {
-            [imageBuffer] = await file.download();
-            [metadata] = await file.getMetadata().catch(() => [null as any]);
-        } catch (downloadErr) {
-            // Fallback to the signed Firebase URL if the admin bucket read fails.
-            const response = await fetch(firebaseUrl);
-            if (!response.ok) {
-                throw downloadErr;
-            }
-            const fallbackBuffer = Buffer.from(await response.arrayBuffer());
-            metadata = {
-                contentType: response.headers.get("content-type") || "image/jpeg",
-                cacheControl: response.headers.get("cache-control") || "public, max-age=31536000",
-            };
-            imageBuffer = fallbackBuffer;
+        // Authorized only for the owning session (kloner_images/<uid>/...)
+        // or a caller presenting the file's Firebase download token, which
+        // is how public gallery/preview image URLs already work.
+        const ownerUid = parsed.objectPath.startsWith("kloner_images/")
+            ? parsed.objectPath.split("/")[1] || "" : "";
+        let authorized = false;
+        if (ownerUid) {
+            try {
+                const session = await verifySession(req);
+                authorized = session.uid === ownerUid;
+            } catch { authorized = false; }
         }
+        if (!authorized) {
+            let providedToken = "";
+            try { providedToken = new URL(firebaseUrl).searchParams.get("token") || ""; } catch { providedToken = ""; }
+            const stored = String(metadata?.metadata?.firebaseStorageDownloadTokens || "");
+            authorized = stored.split(",").some((tok: string) => tokenMatches(providedToken, tok.trim()));
+        }
+        if (!authorized) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-        const proxyResponse = new NextResponse(new Uint8Array(imageBuffer), {
+        const [imageBuffer] = await file.download();
+        return new NextResponse(new Uint8Array(imageBuffer), {
             status: 200,
             headers: {
-                "Content-Type": metadata?.contentType || "image/jpeg",
-                "Cache-Control": metadata?.cacheControl || "public, max-age=31536000",
-                "Access-Control-Allow-Origin": "*",
-                "Access-Control-Allow-Methods": "GET",
-                "Access-Control-Allow-Headers": "Content-Type",
+                "Content-Type": metadata?.contentType || "application/octet-stream",
+                "Cache-Control": "private, max-age=3600",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "default-src 'none'; sandbox",
             },
         });
-
-        return proxyResponse;
     } catch (err: any) {
         console.error("Image proxy error:", err);
-        return NextResponse.json(
-            { error: err?.message || "proxy_failed" },
-            { status: 500 }
-        );
+        return NextResponse.json({ error: "proxy_failed" }, { status: 500 });
     }
 }

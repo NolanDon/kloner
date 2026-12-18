@@ -44,7 +44,7 @@ export function assertCsrf(req: NextRequest) {
     const header = headerRaw.trim();
 
     if (!cookie || !header) {
-        console.warn("[csrf] missing token", { cookie, header });
+        console.warn("[csrf] missing token");
         throw Object.assign(new Error("CSRF check failed"), { status: 403 });
     }
 
@@ -56,12 +56,7 @@ export function assertCsrf(req: NextRequest) {
     // Second: timing-safe comparison (in case of weird encodings)
     const equal = safeEqual(cookie, header);
     if (!equal) {
-        console.warn("[csrf] mismatch", {
-            cookie,
-            header,
-            cookieLen: cookie.length,
-            headerLen: header.length,
-        });
+        console.warn("[csrf] mismatch");
         throw Object.assign(new Error("CSRF check failed"), { status: 403 });
     }
 }

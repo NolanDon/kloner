@@ -8,7 +8,8 @@ function str(v: any) {
 
 export async function POST(req: NextRequest, ctx: any) {
     try {
-        await requireAdmin(req);
+        const gate = await requireAdmin(req);
+        if (!gate.ok) return NextResponse.json({ ok: false, error: "Admin access required." }, { status: 403 });
 
         const affiliateRef = ((await Promise.resolve(ctx.params))?.affiliateRef || "").trim();
         if (!affiliateRef) return NextResponse.json({ ok: false, error: "Missing affiliateRef" }, { status: 400 });
@@ -48,6 +49,7 @@ export async function POST(req: NextRequest, ctx: any) {
     } catch (e: any) {
         const msg = String(e?.message || "Failed");
         const status = msg.includes("already has a uid") ? 409 : typeof e?.status === "number" ? e.status : 500;
-        return NextResponse.json({ ok: false, error: msg }, { status });
+        const safeMsg = msg.includes("already has a uid") || msg.includes("Affiliate not found") ? msg : "Failed";
+        return NextResponse.json({ ok: false, error: safeMsg }, { status });
     }
 }

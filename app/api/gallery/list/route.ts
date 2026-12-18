@@ -40,13 +40,10 @@ export async function GET() {
 
             return {
                 id: doc.id,
-                renderId: data.sourceRenderId ?? data.renderId ?? null,
                 name: data.name || "Untitled build",
-                author: data.author ?? null,
                 createdAt: data.createdAt?.toMillis?.() ?? null,
                 remixable: !!data.remixable,
                 approved: !!data.approved,
-                screenshotKey: data.screenshotKey ?? null,
                 screenshotUrl: data.screenshotUrl ?? null,
                 html: data.html ?? null,
                 pages,
@@ -65,7 +62,7 @@ export async function GET() {
     } catch (err: any) {
         console.error("[gallery/list] error", err);
         return NextResponse.json(
-            { error: err?.message || "Failed to load community builds" },
+            { error: "Failed to load community builds" },
             { status: 500 },
         );
     }

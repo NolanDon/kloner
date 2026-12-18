@@ -24,18 +24,13 @@ function initAdmin() {
     return admin.firestore();
 }
 
-function pickHtml(data: any, body: any): string {
-    const v = data?.html ?? data?.sourceHtml ?? data?.renderHtml ?? body?.html ?? "";
+function pickHtml(data: any): string {
+    const v = data?.html ?? data?.sourceHtml ?? data?.renderHtml ?? "";
     return typeof v === "string" ? v : "";
 }
 
-function pickSourceRenderId(data: any, body: any): string | null {
-    const v =
-        body?.sourceRenderId ??
-        body?.renderId ??
-        data?.renderId ??
-        data?.sourceRenderId ??
-        null;
+function pickSourceRenderId(data: any): string | null {
+    const v = data?.renderId ?? data?.sourceRenderId ?? null;
     return v ? String(v) : null;
 }
 
@@ -68,12 +63,15 @@ export async function POST(req: NextRequest) {
                 }
 
                 const data = snap.data() || {};
-                const html = pickHtml(data, body);
+                if (!data?.approved || !data?.remixable) {
+                    throw Object.assign(new Error("Build is not remixable"), { status: 403 });
+                }
+                const html = pickHtml(data);
                 if (!html) {
                     throw Object.assign(new Error("Build has no html"), { status: 400 });
                 }
 
-                const sourceRenderId = pickSourceRenderId(data, body);
+                const sourceRenderId = pickSourceRenderId(data);
                 const now = Date.now();
 
                 const newRenderRef = db
@@ -139,6 +137,6 @@ export async function POST(req: NextRequest) {
     ).catch((err: any) => {
         const status = typeof err?.status === "number" ? err.status : 500;
         const msg = err?.message || "Remix failed";
-        return NextResponse.json({ error: msg }, { status });
+        return NextResponse.json({ error: status < 500 ? msg : "Remix failed" }, { status });
     });
 }
