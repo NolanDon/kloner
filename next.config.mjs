@@ -54,6 +54,22 @@ const nextConfig = {
             },
         ],
     },
+    // Wave 1 Firebase move: these three GET routes run in Cloud Functions
+    // (klonerWave1, tracksitechanges-5743f). beforeFiles so the rewrite
+    // wins over the filesystem route, which stays in the repo as the
+    // rollback path: delete this block and redeploy to revert. Same
+    // origin, so session and ab_scope cookies behave exactly as today
+    // and no CSP change is needed.
+    async rewrites() {
+        const fn = "https://us-central1-tracksitechanges-5743f.cloudfunctions.net/klonerWave1";
+        return {
+            beforeFiles: [
+                { source: "/api/v1/app-embeddings/jobs/:jobId", destination: `${fn}/api/v1/app-embeddings/jobs/:jobId` },
+                { source: "/api/app-builder/:appId/scope", destination: `${fn}/api/app-builder/:appId/scope` },
+                { source: "/api/app-builder/:appId/files", destination: `${fn}/api/app-builder/:appId/files` },
+            ],
+        };
+    },
     async headers() {
         return [
             {
