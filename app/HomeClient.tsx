@@ -64,6 +64,12 @@ export default function HomeClient() {
                     <WhatsIncluded />
                 </section>
 
+                <section aria-label="What Kloner does" className="snap-start bg-white px-6 py-8">
+                    <p className="hero-summary mx-auto max-w-3xl text-center text-base font-normal text-neutral-700 sm:text-lg">
+                        Kloner turns a public website URL into an editable layout you can make your own. Preview it free, change the words, images, and design in the editor, then publish on a plan. Built for redesigns, migrations, and starting from a layout that already works.
+                    </p>
+                </section>
+
                 <section id="faq" className="snap-start snap-always min-h-screen flex flex-col">
                     <FAQSection />
                 </section>
