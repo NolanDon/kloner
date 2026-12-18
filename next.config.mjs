@@ -85,6 +85,14 @@ const nextConfig = {
                 { source: "/api/journey/:id", destination: `${fn}/api/journey/:id` },
                 { source: "/api/cron/sync-social-posts", destination: `${fn}/api/cron/sync-social-posts` },
                 { source: "/api/cron/analytics-refresh", destination: `${fn}/api/cron/analytics-refresh` },
+                // Wave 2 bundle B (Dec 18, 2026): vercel/status and
+                // legal/acceptance ported to klonerWave1, dark deployed
+                // and smoke tested (anonymous status 200, legal no-auth
+                // 401) before this switch. Same origin keeps session
+                // and csrf cookies working. Rollback: delete these two
+                // lines, Vercel routes stay in the repo.
+                { source: "/api/vercel/status", destination: `${fn}/api/vercel/status` },
+                { source: "/api/legal/acceptance", destination: `${fn}/api/legal/acceptance` },
             ],
         };
     },
