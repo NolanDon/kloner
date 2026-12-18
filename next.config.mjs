@@ -67,6 +67,24 @@ const nextConfig = {
                 { source: "/api/v1/app-embeddings/jobs/:jobId", destination: `${fn}/api/v1/app-embeddings/jobs/:jobId` },
                 { source: "/api/app-builder/:appId/scope", destination: `${fn}/api/app-builder/:appId/scope` },
                 { source: "/api/app-builder/:appId/files", destination: `${fn}/api/app-builder/:appId/files` },
+                // Wave 2 cheap 404s (Dec 18, 2026): none of these paths has
+                // a route in this repo (checked main 4720f8e: no
+                // app/api/private/send-campaign, send-automation,
+                // app/api/ai, app/api/journey, and app/api/cron holds only
+                // daily-url-scan-report). Callers hitting them paid full
+                // Next 404 rendering on Vercel: 26.9s + 21.1s + 11.4s +
+                // 5.8s + 8.33s + 2.17s in the Dec 18 measurements.
+                // klonerWave1 already answers unknown paths with a plain
+                // 404 JSON and no auth check, so the caller sees the same
+                // 404 outcome at zero Vercel CPU. If one of these ever
+                // becomes a real Kloner route, delete its line here in
+                // the same change or the rewrite will shadow it.
+                { source: "/api/private/send-campaign", destination: `${fn}/api/private/send-campaign` },
+                { source: "/api/private/send-automation", destination: `${fn}/api/private/send-automation` },
+                { source: "/api/ai/klon-webhook", destination: `${fn}/api/ai/klon-webhook` },
+                { source: "/api/journey/:id", destination: `${fn}/api/journey/:id` },
+                { source: "/api/cron/sync-social-posts", destination: `${fn}/api/cron/sync-social-posts` },
+                { source: "/api/cron/analytics-refresh", destination: `${fn}/api/cron/analytics-refresh` },
             ],
         };
     },
