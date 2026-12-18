@@ -96,16 +96,13 @@ export async function GET(req: NextRequest) {
         if (!parsed) return NextResponse.json({ error: "Invalid URL" }, { status: 400 });
         if (parsed.bucket !== BUCKET_NAME) return NextResponse.json({ error: "Invalid bucket" }, { status: 400 });
 
-        const bucket = getBucket();
-        const file = bucket.file(parsed.objectPath);
-        const [metadata] = await file.getMetadata().catch(() => [null as any]);
-        if (!metadata) return NextResponse.json({ error: "Not found" }, { status: 404 });
-
         // Authorized only for the owning session (kloner_images/<uid>/...)
         // or a caller presenting the file's Firebase download token, which
         // is how public gallery/preview image URLs already work.
         const ownerUid = parsed.objectPath.startsWith("kloner_images/")
             ? parsed.objectPath.split("/")[1] || "" : "";
+        let providedToken = "";
+        try { providedToken = new URL(firebaseUrl).searchParams.get("token") || ""; } catch { providedToken = ""; }
         let authorized = false;
         if (ownerUid) {
             try {
@@ -113,9 +110,14 @@ export async function GET(req: NextRequest) {
                 authorized = session.uid === ownerUid;
             } catch { authorized = false; }
         }
+        if (!authorized && !providedToken) {
+            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+        }
+        const bucket = getBucket();
+        const file = bucket.file(parsed.objectPath);
+        const [metadata] = await file.getMetadata().catch(() => [null as any]);
+        if (!metadata) return NextResponse.json({ error: "Not found" }, { status: 404 });
         if (!authorized) {
-            let providedToken = "";
-            try { providedToken = new URL(firebaseUrl).searchParams.get("token") || ""; } catch { providedToken = ""; }
             const stored = String(metadata?.metadata?.firebaseStorageDownloadTokens || "");
             authorized = stored.split(",").some((tok: string) => tokenMatches(providedToken, tok.trim()));
         }
