@@ -93,6 +93,17 @@ const nextConfig = {
                 // lines, Vercel routes stay in the repo.
                 { source: "/api/vercel/status", destination: `${fn}/api/vercel/status` },
                 { source: "/api/legal/acceptance", destination: `${fn}/api/legal/acceptance` },
+                // Wave 3 cheap 404s (Dec 18, 2026): /api/viral,
+                // /api/kloner/pipeline/stream, and /api/chat have no
+                // route in this repo in any layout and no caller in
+                // code; real support chat is /api/support/chat. They
+                // paid full Next 404 rendering: 8.8s/5, 5.4s/1, 1.6s/2
+                // in the 15:33 CST hour. Same cheap 404 JSON from
+                // klonerWave1 as Bundle A. Delete a line here if that
+                // path ever becomes a real route.
+                { source: "/api/viral", destination: `${fn}/api/viral` },
+                { source: "/api/kloner/pipeline/stream", destination: `${fn}/api/kloner/pipeline/stream` },
+                { source: "/api/chat", destination: `${fn}/api/chat` },
             ],
         };
     },
