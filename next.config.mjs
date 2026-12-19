@@ -129,6 +129,32 @@ const nextConfig = {
                 { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "PH" }], destination: `${fn}/__kloner_country_echo/PH` },
                 { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "KR" }], destination: `${fn}/__kloner_country_echo/KR` },
                 { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "IE" }], destination: `${fn}/__kloner_country_echo/IE` },
+                // Billing tier + ai-edit + auth/session switch (fire only
+                // after dark tests pass and CA echo is proven; one bulked
+                // card). Country has rules first, generic tier last.
+                // Rollback: delete these 22 lines.
+                { source: "/api/billing/tier", has: [{ type: "header", key: "x-vercel-ip-country", value: "US" }], destination: `${fn}/__kloner_tier/US` },
+                { source: "/api/billing/tier", has: [{ type: "header", key: "x-vercel-ip-country", value: "CA" }], destination: `${fn}/__kloner_tier/CA` },
+                { source: "/api/billing/tier", has: [{ type: "header", key: "x-vercel-ip-country", value: "AR" }], destination: `${fn}/__kloner_tier/AR` },
+                { source: "/api/billing/tier", has: [{ type: "header", key: "x-vercel-ip-country", value: "GB" }], destination: `${fn}/__kloner_tier/GB` },
+                { source: "/api/billing/tier", has: [{ type: "header", key: "x-vercel-ip-country", value: "AU" }], destination: `${fn}/__kloner_tier/AU` },
+                { source: "/api/billing/tier", has: [{ type: "header", key: "x-vercel-ip-country", value: "SG" }], destination: `${fn}/__kloner_tier/SG` },
+                { source: "/api/billing/tier", has: [{ type: "header", key: "x-vercel-ip-country", value: "UA" }], destination: `${fn}/__kloner_tier/UA` },
+                { source: "/api/billing/tier", has: [{ type: "header", key: "x-vercel-ip-country", value: "BE" }], destination: `${fn}/__kloner_tier/BE` },
+                { source: "/api/billing/tier", has: [{ type: "header", key: "x-vercel-ip-country", value: "IN" }], destination: `${fn}/__kloner_tier/IN` },
+                { source: "/api/billing/tier", has: [{ type: "header", key: "x-vercel-ip-country", value: "NZ" }], destination: `${fn}/__kloner_tier/NZ` },
+                { source: "/api/billing/tier", has: [{ type: "header", key: "x-vercel-ip-country", value: "MA" }], destination: `${fn}/__kloner_tier/MA` },
+                { source: "/api/billing/tier", has: [{ type: "header", key: "x-vercel-ip-country", value: "PG" }], destination: `${fn}/__kloner_tier/PG` },
+                { source: "/api/billing/tier", has: [{ type: "header", key: "x-vercel-ip-country", value: "NL" }], destination: `${fn}/__kloner_tier/NL` },
+                { source: "/api/billing/tier", has: [{ type: "header", key: "x-vercel-ip-country", value: "BR" }], destination: `${fn}/__kloner_tier/BR` },
+                { source: "/api/billing/tier", has: [{ type: "header", key: "x-vercel-ip-country", value: "PH" }], destination: `${fn}/__kloner_tier/PH` },
+                { source: "/api/billing/tier", has: [{ type: "header", key: "x-vercel-ip-country", value: "KR" }], destination: `${fn}/__kloner_tier/KR` },
+                { source: "/api/billing/tier", has: [{ type: "header", key: "x-vercel-ip-country", value: "IE" }], destination: `${fn}/__kloner_tier/IE` },
+                { source: "/api/billing/tier", destination: `${fn}/api/billing/tier` },
+                { source: "/api/ai-edit", destination: `${fn}/api/ai-edit` },
+                { source: "/api/auth/session", destination: `${fn}/api/auth/session` },
+                { source: "/api/private/send-welcome-email", destination: `${fn}/api/private/send-welcome-email` },
+                { source: "/api/private/send-signup-alert", destination: `${fn}/api/private/send-signup-alert` },
                 { source: "/api/auth/csrf", destination: `${fn}/api/auth/csrf` },
                 { source: "/api/private/send-first-url-email", destination: `${fn}/api/private/send-first-url-email` },
                 // Editor wave 6 (Dec 18, 2026): app-builder CRUD and
