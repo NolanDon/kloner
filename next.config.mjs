@@ -104,6 +104,13 @@ const nextConfig = {
                 { source: "/api/viral", destination: `${fn}/api/viral` },
                 { source: "/api/kloner/pipeline/stream", destination: `${fn}/api/kloner/pipeline/stream` },
                 { source: "/api/chat", destination: `${fn}/api/chat` },
+                // Wave 5 Tier A (Dec 18, 2026): auth/csrf and the
+                // disabled send-first-url-email stub, ported to
+                // klonerWave1, no new secrets. Same-origin rewrite
+                // keeps __session/csrf cookies exact. Rollback:
+                // delete these two lines and redeploy.
+                { source: "/api/auth/csrf", destination: `${fn}/api/auth/csrf` },
+                { source: "/api/private/send-first-url-email", destination: `${fn}/api/private/send-first-url-email` },
             ],
             // Wave 4 cheap 404s (Dec 18, 2026): fallback rewrites run
             // only after filesystem and dynamic routes, so this catches
@@ -272,3 +279,4 @@ const nextConfig = {
 };
 
 export default nextConfig;
+
