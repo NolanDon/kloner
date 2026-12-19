@@ -111,6 +111,29 @@ const nextConfig = {
                 // delete these two lines and redeploy.
                 { source: "/api/auth/csrf", destination: `${fn}/api/auth/csrf` },
                 { source: "/api/private/send-first-url-email", destination: `${fn}/api/private/send-first-url-email` },
+                // Editor wave 6 (Dec 18, 2026): app-builder CRUD and
+                // preview polling/proxy ported to klonerWave1, dark
+                // deployed and smoke tested direct before this switch,
+                // then live signed-in editor test (rename, archive,
+                // settings, palette, chat save, restore keep, preview
+                // inspect/restart/probe, deploy paywall trial check).
+                // Rollback: delete these lines and redeploy. Gated
+                // paths (fly-machine-status, webcontainer-status,
+                // webcontainer-delete, ai-edit) get no line until
+                // their secrets are placed and wired.
+                { source: "/api/app-builder/:appId/archive", destination: `${fn}/api/app-builder/:appId/archive` },
+                { source: "/api/app-builder/:appId/rename", destination: `${fn}/api/app-builder/:appId/rename` },
+                { source: "/api/app-builder/:appId/settings", destination: `${fn}/api/app-builder/:appId/settings` },
+                { source: "/api/app-builder/:appId/palette-change", destination: `${fn}/api/app-builder/:appId/palette-change` },
+                { source: "/api/app-builder/:appId/deploy-paywall", destination: `${fn}/api/app-builder/:appId/deploy-paywall` },
+                { source: "/api/app-builder/:appId/ai-chat", destination: `${fn}/api/app-builder/:appId/ai-chat` },
+                { source: "/api/app-builder/:appId/restore-points/:restoreId/keep", destination: `${fn}/api/app-builder/:appId/restore-points/:restoreId/keep` },
+                { source: "/api/app-builder/:appId/preview/restart", destination: `${fn}/api/app-builder/:appId/preview/restart` },
+                { source: "/api/previews/inspect", destination: `${fn}/api/previews/inspect` },
+                { source: "/api/previews/restart", destination: `${fn}/api/previews/restart` },
+                { source: "/api/v1/preview/:code/restart", destination: `${fn}/api/v1/preview/:code/restart` },
+                { source: "/api/webcontainer-probe", destination: `${fn}/api/webcontainer-probe` },
+                { source: "/api/webcontainer-runtime-evidence", destination: `${fn}/api/webcontainer-runtime-evidence` },
             ],
             // Wave 4 cheap 404s (Dec 18, 2026): fallback rewrites run
             // only after filesystem and dynamic routes, so this catches
