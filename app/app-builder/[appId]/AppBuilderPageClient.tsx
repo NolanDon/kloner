@@ -20,45 +20,7 @@ function normalizeTier(value: unknown): UserTier {
     return tier === "pro" || tier === "agency" || tier === "enterprise" ? tier : "free";
 }
 
-type InitialAppData = {
-    id: string;
-    name: string;
-    files: Record<string, { content: string; lastModified: number }>;
-    fileManifest?: unknown;
-    fileStorageCollection?: string | null;
-    fileStorageMode?: string | null;
-    containerCode?: string | null;
-    containerCodeTimestamp?: number | null;
-    htmlStoragePath?: string | null;
-    htmlByteLength?: number | null;
-    htmlEditIndex?: unknown;
-    generationStatus?: string | null;
-    generationError?: string | null;
-    generationProgress?: number | null;
-    generation?: any;
-    isDeployed?: boolean;
-    productionUrl?: string | null;
-    previewUrl?: string | null;
-    vercelProjectId?: string;
-    vercelProtectionBypassSecret?: string | null;
-    lastDeploymentId?: string | null;
-    lastDeploymentState?: string | null;
-    lastDeploymentErrorCode?: string | null;
-    lastDeploymentErrorMessage?: string | null;
-    lastDeploymentErrorAt?: unknown;
-    lastDeploymentUrl?: string | null;
-    updatedAt?: unknown;
-};
-
-export default function AppBuilderPageClient({
-    appId,
-    initialAppData,
-    deployLocked,
-}: {
-    appId: string;
-    initialAppData: InitialAppData;
-    deployLocked: boolean;
-}) {
+export default function AppBuilderPageClient({ appId }: { appId: string }) {
     const router = useRouter();
     const searchParams = useSearchParams();
     const initialViewMode = searchParams.get("view") === "custom" ? "custom" : "ai";
@@ -68,7 +30,8 @@ export default function AppBuilderPageClient({
         state: BillingState;
         hasSubscriptionHistory: boolean;
         locked: boolean;
-    }>({ loading: true, tier: "free", state: "free", hasSubscriptionHistory: false, locked: false });
+        deployLocked: boolean;
+    }>({ loading: true, tier: "free", state: "free", hasSubscriptionHistory: false, locked: false, deployLocked: true });
 
     useAppActivityHeartbeat("app-builder");
 
@@ -87,6 +50,19 @@ export default function AppBuilderPageClient({
                 tier: normalizeTier(data?.tier),
                 state,
                 hasSubscriptionHistory: data?.hasSubscriptionHistory === true,
+                // Exact deployLocked, fail closed. The server page used to
+                // compute !canDownloadProject(storedUserDoc): tier pro or
+                // agency, stripeStatus "active", stripeSubscriptionId
+                // present. billing/tier now returns that same check as the
+                // canDownloadProject boolean, computed server-side from the
+                // stored user doc. Never derive it here from tier,
+                // billingState, stripeStatus, or stripeSubscriptionId:
+                // the tier field can be an override or a just-refreshed
+                // Stripe tier, which is not the stored tier the page read.
+                // Missing boolean (stale cached response) or a failed
+                // lookup stays locked; the deploy and download routes
+                // still enforce the same check server-side.
+                deployLocked: data?.canDownloadProject !== true,
                 locked: isDashboardProjectAccessLocked({
                     billingState: state,
                     stripeStatus: status,
@@ -108,9 +84,9 @@ export default function AppBuilderPageClient({
     return (
         <AppBuilderEditor
             appId={appId}
-            initialAppData={initialAppData as any}
+            initialAppData={null}
             initialViewMode={initialViewMode}
-            deployLocked={deployLocked}
+            deployLocked={billingAccess.deployLocked}
             billingAccessLoading={billingAccess.loading}
             billingTier={billingAccess.tier}
             billingState={billingAccess.state}

@@ -7,6 +7,7 @@ import {
 } from "../../_lib/billing";
 import { isStoredTierStale } from "../../_lib/tierFreshness";
 import { monthlyLimitFor } from "@/src/lib/credits";
+import { canDownloadProject } from "@/src/lib/billingAccess";
 import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { getAdminDb } from "../../_lib/auth";
 import { getRequestCountry } from "../../_lib/earlyGenerationGate";
@@ -161,6 +162,7 @@ export async function GET(req: NextRequest) {
                             tier: overrideTier,
                             billingState,
                             hasSubscriptionHistory: hasSubscriptionHistory(userData),
+                            canDownloadProject: canDownloadProject(userData),
                         freeFirstScan: freeFirstScanStateForClient({ country: getRequestCountry(req), userData }),
                             stripeStatus: userData.stripeStatus ?? null,
                             stripeSubscriptionId: userData.stripeSubscriptionId ?? null,
@@ -200,6 +202,7 @@ export async function GET(req: NextRequest) {
                         tier: devTier,
                         billingState,
                         hasSubscriptionHistory: hasSubscriptionHistory(userData),
+                        canDownloadProject: canDownloadProject(userData),
                         freeFirstScan: freeFirstScanStateForClient({ country: getRequestCountry(req), userData }),
                         stripeStatus: devStatus,
                         stripeSubscriptionId: devBilling.subscriptionId ?? null,
@@ -353,6 +356,7 @@ export async function GET(req: NextRequest) {
                         tier,
                         billingState,
                         hasSubscriptionHistory: hasSubscriptionHistory(userData),
+                        canDownloadProject: canDownloadProject(userData),
                         freeFirstScan: freeFirstScanStateForClient({ country: getRequestCountry(req), userData }),
                         stripeStatus: userData.stripeStatus ?? null,
                         stripeSubscriptionId: userData.stripeSubscriptionId ?? null,

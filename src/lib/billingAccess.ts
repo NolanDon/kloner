@@ -47,6 +47,20 @@ export function viewerBillsImmediately(billingState: unknown, hasSubscriptionHis
     return state === "free" && hasSubscriptionHistory === true;
 }
 
+/**
+ * Exact deploy/download entitlement: paid tier (pro or agency only, not
+ * enterprise or basic), stripeStatus "active", and a subscription id on
+ * the stored user doc. Moved here verbatim from
+ * app/api/_lib/projectDownload.ts (which re-exports it) so the billing
+ * tier route and the app-builder shell can use it without importing the
+ * zip and storage code. Trialing never passes, even on a pro tier.
+ */
+export function canDownloadProject(user: Record<string, any>): boolean {
+    return ["pro", "agency"].includes(String(user.tier || "").toLowerCase())
+        && String(user.stripeStatus || "").toLowerCase() === "active"
+        && Boolean(user.stripeSubscriptionId);
+}
+
 /** The canonical subscription entitlement used by dashboard and editor gates. */
 export function hasSubscriptionAccess(billingState: unknown): boolean {
     const state = typeof billingState === "string" ? billingState.trim().toLowerCase() : "";

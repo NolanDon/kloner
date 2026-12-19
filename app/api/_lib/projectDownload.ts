@@ -1,18 +1,15 @@
 import admin from "firebase-admin";
 import { zipSync } from "fflate";
 import { hydrateAppBuilderFiles } from "./htmlStorage";
+import { canDownloadProject } from "@/src/lib/billingAccess";
+
+export { canDownloadProject };
 
 const FIREBASE_STORAGE_BUCKET = [
     process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
     process.env.FIREBASE_STORAGE_BUCKET,
 ].map(value => String(value || "").trim()).find(Boolean)
     || "tracksitechanges-5743f.firebasestorage.app";
-
-export function canDownloadProject(user: Record<string, any>): boolean {
-    return ["pro", "agency"].includes(String(user.tier || "").toLowerCase())
-        && String(user.stripeStatus || "").toLowerCase() === "active"
-        && Boolean(user.stripeSubscriptionId);
-}
 
 export function isExportableProjectPath(path: string): boolean {
     const parts = path.split("/");

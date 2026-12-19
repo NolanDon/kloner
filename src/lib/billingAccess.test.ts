@@ -14,3 +14,19 @@ describe("billing access defaults", () => {
         expect(monthlyLimitFor("free", "edit")).toBe(2);
     });
 });
+
+describe("canDownloadProject exact deploy entitlement", () => {
+    it("passes only pro or agency, active status, subscription id present", async () => {
+        const { canDownloadProject } = await import("./billingAccess");
+        expect(canDownloadProject({ tier: "pro", stripeStatus: "active", stripeSubscriptionId: "sub" })).toBe(true);
+        expect(canDownloadProject({ tier: "agency", stripeStatus: "active", stripeSubscriptionId: "sub" })).toBe(true);
+        // Trialing, enterprise, basic, missing subscription, and free all
+        // stay locked; this is the stored-doc check the page used to run.
+        expect(canDownloadProject({ tier: "pro", stripeStatus: "trialing", stripeSubscriptionId: "sub" })).toBe(false);
+        expect(canDownloadProject({ tier: "enterprise", stripeStatus: "active", stripeSubscriptionId: "sub" })).toBe(false);
+        expect(canDownloadProject({ tier: "basic", stripeStatus: "active", stripeSubscriptionId: "sub" })).toBe(false);
+        expect(canDownloadProject({ tier: "pro", stripeStatus: "active" })).toBe(false);
+        expect(canDownloadProject({ tier: "free", stripeStatus: "active", stripeSubscriptionId: "sub" })).toBe(false);
+        expect(canDownloadProject({})).toBe(false);
+    });
+});
