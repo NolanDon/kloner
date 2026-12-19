@@ -105,6 +105,20 @@ const nextConfig = {
                 { source: "/api/kloner/pipeline/stream", destination: `${fn}/api/kloner/pipeline/stream` },
                 { source: "/api/chat", destination: `${fn}/api/chat` },
             ],
+            // Wave 4 cheap 404s (Dec 18, 2026): fallback rewrites run
+            // only after filesystem and dynamic routes, so this catches
+            // unknown /api paths only and can never shadow a real route,
+            // present or future. Waves 2 and 3 showed unknown API paths
+            // (wrong-domain callers) paying full Next 404 rendering,
+            // seconds per call; this makes the next such path cheap on
+            // day one instead of after a measurement round. Caller still
+            // gets a 404, body is the klonerWave1 plain JSON instead of
+            // Next HTML, same as the named dead paths above. Non-API
+            // 404 pages are untouched on purpose. Rollback: delete this
+            // fallback block and redeploy.
+            fallback: [
+                { source: "/api/:path*", destination: `${fn}/api/:path*` },
+            ],
         };
     },
     async headers() {
