@@ -154,6 +154,47 @@ const nextConfig = {
                 { source: "/api/v1/preview/:code/restart", destination: `${fn}/api/v1/preview/:code/restart` },
                 { source: "/api/webcontainer-probe", destination: `${fn}/api/webcontainer-probe` },
                 { source: "/api/webcontainer-runtime-evidence", destination: `${fn}/api/webcontainer-runtime-evidence` },
+                // Wave 7a safe no-secret bundle (Dec 19, 2026):
+                // gallery, notifications, profile, user-renders,
+                // app-builder/delete and admin reads ported to
+                // klonerWave1 (Firestore/Storage ADC only), dark
+                // deployed and smoke tested direct before this switch.
+                // Credits, extension/me and observability ingest stay
+                // on Vercel until billing-tier and Slack-alert proof;
+                // /api/me and /api/admin/users stay (Stripe/Vercel
+                // deps + account delete). Rollback: delete these
+                // lines and redeploy, Vercel routes stay in the repo.
+                { source: "/api/gallery/approved", destination: `${fn}/api/gallery/approved` },
+                { source: "/api/gallery/list", destination: `${fn}/api/gallery/list` },
+                { source: "/api/gallery/check-shared", destination: `${fn}/api/gallery/check-shared` },
+                { source: "/api/gallery/remix", destination: `${fn}/api/gallery/remix` },
+                { source: "/api/gallery/share", destination: `${fn}/api/gallery/share` },
+                { source: "/api/gallery/toggle-like", destination: `${fn}/api/gallery/toggle-like` },
+                { source: "/api/gallery/track-view", destination: `${fn}/api/gallery/track-view` },
+                { source: "/api/notifications/prefs", destination: `${fn}/api/notifications/prefs` },
+                { source: "/api/profile/agent-language", destination: `${fn}/api/profile/agent-language` },
+                { source: "/api/user-renders", destination: `${fn}/api/user-renders` },
+                { source: "/api/user-renders/:renderId/archive", destination: `${fn}/api/user-renders/:renderId/archive` },
+                { source: "/api/user-render/delete", destination: `${fn}/api/user-render/delete` },
+                { source: "/api/app-builder/delete", destination: `${fn}/api/app-builder/delete` },
+                { source: "/api/admin/gallery/list", destination: `${fn}/api/admin/gallery/list` },
+                { source: "/api/admin/gallery/get", destination: `${fn}/api/admin/gallery/get` },
+                { source: "/api/admin/renders", destination: `${fn}/api/admin/renders` },
+                { source: "/api/admin/user-lookup", destination: `${fn}/api/admin/user-lookup` },
+                { source: "/api/admin/url-scan-reports", destination: `${fn}/api/admin/url-scan-reports` },
+                { source: "/api/admin/observability/events", destination: `${fn}/api/admin/observability/events` },
+                { source: "/api/admin/abuse-blocklist", destination: `${fn}/api/admin/abuse-blocklist` },
+                // Wave 7a prod-only dead paths: env-check x2 are
+                // internal-key diagnostics with no caller in code,
+                // dev-reset is IS_DEV-gated in the client and 403s in
+                // production. Cheap 404 JSON in prod, local dev keeps
+                // the real routes. Support threads NOT retired: the
+                // admin support-inbox UI still calls them.
+                ...(isDevelopment ? [] : [
+                    { source: "/api/internal/env-check", destination: `${fn}/api/internal/env-check` },
+                    { source: "/api/private/env-check", destination: `${fn}/api/private/env-check` },
+                    { source: "/api/billing/dev-reset-stripe-customer", destination: `${fn}/api/billing/dev-reset-stripe-customer` },
+                ]),
             ],
             // Wave 4 cheap 404s (Dec 18, 2026): fallback rewrites run
             // only after filesystem and dynamic routes, so this catches
@@ -202,6 +243,12 @@ const nextConfig = {
         return [
             // Common URL guesses that 404 today (board 362): /price and
             // /login are canonical, people type these instead.
+            // Wave 7a: /dashboard and /settings were redirect-only
+            // server pages; config redirects (307, same as the page
+            // redirect(), query string preserved) cost no CPU. Pages
+            // stay in the repo as rollback.
+            { source: '/dashboard', destination: '/dashboard/view', permanent: false },
+            { source: '/settings', destination: '/dashboard/settings', permanent: false },
             { source: '/pricing', destination: '/price', permanent: true },
             { source: '/signup', destination: '/login', permanent: false },
             { source: '/register', destination: '/login', permanent: false },
