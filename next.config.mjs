@@ -109,6 +109,26 @@ const nextConfig = {
                 // klonerWave1, no new secrets. Same-origin rewrite
                 // keeps __session/csrf cookies exact. Rollback:
                 // delete these two lines and redeploy.
+                // Country proof (Dec 18): x-vercel-ip-country is stripped
+                // on external rewrite (echo returned null), so per-country
+                // has rules carry it in the internal path segment instead.
+                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "US" }], destination: `${fn}/__kloner_country_echo/US` },
+                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "CA" }], destination: `${fn}/__kloner_country_echo/CA` },
+                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "AR" }], destination: `${fn}/__kloner_country_echo/AR` },
+                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "GB" }], destination: `${fn}/__kloner_country_echo/GB` },
+                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "AU" }], destination: `${fn}/__kloner_country_echo/AU` },
+                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "SG" }], destination: `${fn}/__kloner_country_echo/SG` },
+                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "UA" }], destination: `${fn}/__kloner_country_echo/UA` },
+                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "BE" }], destination: `${fn}/__kloner_country_echo/BE` },
+                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "IN" }], destination: `${fn}/__kloner_country_echo/IN` },
+                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "NZ" }], destination: `${fn}/__kloner_country_echo/NZ` },
+                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "MA" }], destination: `${fn}/__kloner_country_echo/MA` },
+                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "PG" }], destination: `${fn}/__kloner_country_echo/PG` },
+                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "NL" }], destination: `${fn}/__kloner_country_echo/NL` },
+                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "BR" }], destination: `${fn}/__kloner_country_echo/BR` },
+                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "PH" }], destination: `${fn}/__kloner_country_echo/PH` },
+                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "KR" }], destination: `${fn}/__kloner_country_echo/KR` },
+                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "IE" }], destination: `${fn}/__kloner_country_echo/IE` },
                 { source: "/api/auth/csrf", destination: `${fn}/api/auth/csrf` },
                 { source: "/api/private/send-first-url-email", destination: `${fn}/api/private/send-first-url-email` },
                 // Editor wave 6 (Dec 18, 2026): app-builder CRUD and
