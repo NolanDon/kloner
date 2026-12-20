@@ -1503,8 +1503,13 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
     const hasPreviewIssue = Boolean(previewIssueText);
     const previewIssueKey = `${appId}:${previewIssueText}`;
     // Certainty gate: never render during Getting ready/Reconnecting or any
-    // not-ready transition, and counts alone never render Critical.
-    const shouldShowPreviewIssue = hasPreviewIssue && previewReady !== false && dismissedPreviewIssueKey !== previewIssueKey;
+    // not-ready transition, and counts alone never render Critical. An
+    // in-flight agent job is also a transition: the preview is expected to
+    // change under it, so any issue raised mid-edit is unproven until the
+    // job settles. If the issue is still present after the job ends, the
+    // banner shows then.
+    const agentJobActive = isLoading || Boolean(activeEditPlanJob && isActiveEditPlanJobStatus(activeEditPlanJob.status));
+    const shouldShowPreviewIssue = hasPreviewIssue && previewReady !== false && !agentJobActive && dismissedPreviewIssueKey !== previewIssueKey;
     const previewIssueSummary = previewIssueText.split(/\r?\n/).map((line) => line.trim()).find(Boolean) || "Something went wrong building website.";
     const adminPreviewIssueEvidence = useMemo(
         () => isAdmin ? buildPreviewIssueEvidence(previewIssueDiagnostics, previewIssueCounts) : null,

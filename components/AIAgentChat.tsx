@@ -708,7 +708,8 @@ export default function AIAgentChat({ appId, files, onFileEdit, onFilesReplace, 
 
         editPlanJobPollTimerRef.current = window.setTimeout(() => {
             void (async () => {
-                const result = await fetchEmbeddingEditPlanJobStatus(jobStatusUrl, {});
+                const pollToken = await user?.getIdToken?.().catch(() => null);
+                const result = await fetchEmbeddingEditPlanJobStatus(jobStatusUrl, pollToken ? { Authorization: `Bearer ${pollToken}` } : {});
                 if (pollVersion !== editPlanJobVersionRef.current) return;
 
                 if (!result.ok || !result.data) {

@@ -5888,7 +5888,12 @@ export default function NavBar() {
     const isProcessingPreview = previewGenerationStatus === 'processing';
     const isReadyPreview = previewGenerationStatus === 'ready';
     const issueText = previewGenerationUi?.userMessage || previewGenerationUi?.message || previewGenerationUi?.details || terminalPreviewErrorMessage;
-    const shouldSurfacePreviewIssue = (showTerminalPreviewErrorCard || previewGenerationUi?.status === 'warning' || previewGenerationUi?.status === 'error') && !isProcessingPreview && !isReadyPreview && !previewNotReadyRef.current;
+    // Certainty gate: a generation 'warning' alone never surfaces the
+    // banner. Warnings fire transiently mid-edit while the preview renders
+    // fine (false Critical/Warnings banner, Dec 20 2026). Only a terminal
+    // preview error card or a hard generation 'error' surfaces an issue;
+    // the white-screen path above keeps its own settled double-blank gate.
+    const shouldSurfacePreviewIssue = (showTerminalPreviewErrorCard || previewGenerationUi?.status === 'error') && !isProcessingPreview && !isReadyPreview && !previewNotReadyRef.current;
     const nextPayload = runtimePreviewFailure && !previewNotReadyRef.current && !isProcessingPreview ? {
       status: 'error', issue: runtimePreviewFailure.message, diagnostics: runtimePreviewFailure.diagnostics,
       failure: runtimePreviewFailure.failure, recommendedActionLabel: 'Refresh', previewCode: currentPreviewCode,
