@@ -7,10 +7,13 @@ describe("getUserFacingUrlErrorMessage", () => {
         );
     });
 
-    it("handles blocked websites with actionable language", () => {
-        expect(getUserFacingUrlErrorMessage({ status: 403, code: "BLOCKED_URL" })).toContain(
-            "access is restricted",
+    it("handles blocked websites with the exact blocked-site wording", () => {
+        expect(getUserFacingUrlErrorMessage({ status: 403, code: "BLOCKED_URL" })).toBe(
+            "could not open the page, some sites block tools like ours, and your free scan was not used",
         );
+        expect(
+            getUserFacingUrlErrorMessage({ status: 403, message: "The site blocked the snapshot request." }),
+        ).toBe("could not open the page, some sites block tools like ours, and your free scan was not used");
     });
 
     it("handles cross-domain redirects", () => {

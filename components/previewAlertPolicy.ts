@@ -216,6 +216,15 @@ export function shouldDedupeAlert(cache: Record<string, number>, key: string, no
 // serializers/proxies before reaching this route.
 export const MAX_LEGACY_PREVIEW_REQUEST_BYTES = 4 * 1024 * 1024;
 
+/** Clear size message for an oversized preview that timed out, or null when
+ * the payload is within the full-file limit (card 325: a 27 MB clone must
+ * say it is too large, not hang on a bare timeout). */
+export function oversizedPreviewTimeoutMessage(estimatedRequestBytes: number): string | null {
+  if (!Number.isFinite(estimatedRequestBytes) || estimatedRequestBytes <= MAX_LEGACY_PREVIEW_REQUEST_BYTES) return null;
+  const mb = (estimatedRequestBytes / (1024 * 1024)).toFixed(2);
+  return `Preview payload too large for full-file startup (${mb} MB). The preview timed out starting a site this size. Remove large assets or split content before retrying.`;
+}
+
 export function shouldFallbackFromHydratedStartup(
   statusCode: number,
   payload: unknown,

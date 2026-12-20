@@ -23,7 +23,7 @@ export default function Hero({ eyebrow, heading, subhead, subheadInHeading }: { 
               height={928}
               priority
               fetchPriority="high"
-              unoptimized
+              quality={70}
               sizes="100vw"
               className="absolute inset-0 h-full w-full object-cover select-none pointer-events-none"
             />

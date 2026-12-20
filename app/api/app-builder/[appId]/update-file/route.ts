@@ -89,6 +89,20 @@ function entryMirrorPaths(data: any, sanitizedPath: string): string[] {
     return Array.from(known);
 }
 
+// Visible-text length of an HTML document, for the shrink guard below.
+// Tags, scripts, and styles do not count: the Dec 14 2026 body loss kept
+// the heading and dropped every paragraph, which is a text collapse even
+// when the surrounding markup shell survives.
+function visibleTextLength(html: string): number {
+    return String(html || "")
+        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+        .replace(/<style[\s\S]*?<\/style>/gi, " ")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&nbsp;/gi, " ")
+        .replace(/\s+/g, " ")
+        .trim().length;
+}
+
 function isEntryHtmlPath(path: string): boolean {
     const lower = String(path || "").toLowerCase();
     return lower === "index.html" || lower === "index.htm" ||
@@ -207,6 +221,78 @@ export async function POST(
         const savedAt = Date.now();
 
         const mirrorPaths = entryMirrorPaths(data, sanitizedPath);
+
+        // Shrink guard + restore point for entry saves (card 386 body
+        // loss, Dec 14 2026). Custom can resolve a heading-only entry
+        // copy while the fuller copy is what the preview serves; the
+        // save then mirrors that partial document over every entry
+        // copy, the manifest, the shards, and the htmlStoragePath blob,
+        // so no source survives to revert to. Before any of that
+        // overwriting: hydrate the existing copies the same way reads
+        // do, refuse a save whose visible text collapses versus the
+        // fullest existing copy, and otherwise snapshot the before
+        // state as a restore point so a bad save is recoverable.
+        if (isEntryHtmlPath(sanitizedPath)) {
+            const existing = await hydrateAppBuilderFiles({
+                db,
+                uid,
+                appId,
+                files: (data.files || {}) as any,
+                fileManifest: (data as any).fileManifest || null,
+                fileStorageCollection: typeof (data as any).fileStorageCollection === "string" ? (data as any).fileStorageCollection : null,
+                fileStorageMode: typeof (data as any).fileStorageMode === "string" ? (data as any).fileStorageMode : null,
+                containerCode: typeof (data as any).containerCode === "string" ? (data as any).containerCode : null,
+                htmlStoragePath: (data as any).htmlStoragePath || null,
+                htmlEditIndex: (data as any).htmlEditIndex,
+            }).catch(() => null);
+            const before: Record<string, string | null> = {};
+            let fullestText = 0;
+            for (const mirrorPath of mirrorPaths) {
+                const prior = typeof existing?.[mirrorPath]?.content === "string"
+                    ? existing[mirrorPath].content
+                    : (typeof data?.files?.[mirrorPath]?.content === "string" ? data.files[mirrorPath].content : null);
+                before[mirrorPath] = prior;
+                if (prior) fullestText = Math.max(fullestText, visibleTextLength(prior));
+            }
+            const incomingText = visibleTextLength(normalized.content);
+            // Only a collapse counts: the fullest copy had real body
+            // text and the save keeps under 40% of it. Ordinary edits
+            // and small pages never trip this; a heading-only document
+            // mirrored over a full page always does.
+            if (fullestText >= 200 && incomingText < fullestText * 0.4) {
+                console.error("[app-builder/update-file] shrink guard refused entry save", {
+                    appId,
+                    path: sanitizedPath,
+                    fullestText,
+                    incomingText,
+                });
+                return NextResponse.json(
+                    { error: "This save would remove most of the page text, so it was not applied. Reload the editor and try the edit again." },
+                    { status: 409 },
+                );
+            }
+            const beforeBytes = Object.values(before).reduce(
+                (sum, value) => sum + (value ? Buffer.byteLength(value, "utf8") : 0), 0);
+            const changed = mirrorPaths.some((mirrorPath) => before[mirrorPath] !== normalized.content);
+            // Firestore documents cap at 1MB; oversized before-states
+            // skip the inline snapshot rather than fail the save. The
+            // shrink guard above still protects those pages.
+            if (changed && beforeBytes > 0 && beforeBytes <= 800_000) {
+                await docRef.collection("restore_points").add({
+                    label: "Before visual editor save",
+                    source: "visual-editor",
+                    createdAt: new Date(),
+                    kept: false,
+                    paths: mirrorPaths,
+                    before,
+                    after: Object.fromEntries(mirrorPaths.map((mirrorPath) => [mirrorPath, normalized.content])),
+                }).catch((error: unknown) => {
+                    // A failed snapshot must not block the edit itself;
+                    // the guard already refused the destructive shape.
+                    console.error("[app-builder/update-file] restore point failed", { appId, error: String(error) });
+                });
+            }
+        }
 
         if (usesShardedFiles) {
             const collectionName = typeof data?.fileStorageCollection === "string" && data.fileStorageCollection.trim()

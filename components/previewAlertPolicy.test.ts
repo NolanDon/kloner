@@ -5,6 +5,7 @@ import {
   getPollBackoffMs,
   isTrustedBrowserPreviewUrl,
   parsePreviewTimeoutMs,
+  oversizedPreviewTimeoutMessage,
   shouldFallbackFromHydratedStartup,
   shouldDedupeAlert,
 } from './previewAlertPolicy';
@@ -214,5 +215,11 @@ describe('previewAlertPolicy', () => {
 
   test('never retries a payload-too-large response with the same full-file request', () => {
     expect(shouldFallbackFromHydratedStartup(413, { code: 'PAYLOAD_TOO_LARGE' }, 1024)).toBe(false);
+  });
+
+  test('oversized preview timeout says the size instead of a bare timeout (card 325)', () => {
+    expect(oversizedPreviewTimeoutMessage(27 * 1024 * 1024)).toContain('27.00 MB');
+    expect(oversizedPreviewTimeoutMessage(27 * 1024 * 1024)).toContain('too large');
+    expect(oversizedPreviewTimeoutMessage(1024)).toBeNull();
   });
 });

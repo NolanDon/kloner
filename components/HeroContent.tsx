@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/src/hooks/useAuth";
@@ -90,12 +89,7 @@ export default function HeroContent({
 
   return (
     <div className="hero-content relative z-20 flex h-full w-full items-center justify-center px-4 pt-16 pb-[clamp(1.25rem,3.5vh,2.5rem)] sm:px-6 sm:py-[clamp(1.25rem,3.5vh,2.5rem)]">
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.8 }}
-        className="w-full max-w-[1400px] text-center"
-      >
+      <div className="hero-enter w-full max-w-[1400px] text-center">
         {eyebrow ? <div className="mb-6 hidden text-sm font-semibold uppercase tracking-[0.24em] text-white/80 sm:block md:mb-8" style={{ fontFamily: "var(--font-inter), Inter, sans-serif" }}>{eyebrow}</div> : null}
         <h1
           className={subheadInHeading
@@ -159,7 +153,6 @@ export default function HeroContent({
                 <input
                   id="hero-url-input"
                   ref={inputRef}
-                  autoFocus
                   value={url}
                   onChange={handleChange}
                   onPaste={handlePaste}
@@ -207,7 +200,7 @@ export default function HeroContent({
             <ArrowRightSquare className="h-4 w-4 transition-transform group-hover:translate-x-1" />
           </a> */}
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 }

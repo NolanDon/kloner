@@ -28,6 +28,9 @@ const fraunces = Fraunces({
   variable: "--font-fraunces",
   display: "swap",
   weight: "variable",
+  // Serif display font is below the fold; do not preload it ahead of the
+  // hero fonts (Inter/Manrope) on first paint.
+  preload: false,
 });
 
 export const metadata: Metadata = {

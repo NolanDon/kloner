@@ -257,4 +257,27 @@ describe("POST /api/private/generate", () => {
         expect(captureCriticalEventMock).toHaveBeenCalledTimes(1);
         expect(JSON.stringify(captureCriticalEventMock.mock.calls[0]?.[0])).not.toContain(binaryPayload);
     });
+
+    it("shows the exact blocked-site wording when homepage inspection is refused upstream", async () => {
+        callBackend.mockResolvedValueOnce({
+            status: 503,
+            upstream: { ok: false, statusText: "Service Unavailable" },
+            json: {
+                ok: false,
+                error: "Could not inspect the homepage before scanning. Please retry.",
+                code: "homepage_inspection_unavailable",
+                reason: "upstream_http_403",
+                upstreamStatus: 403,
+            },
+            raw: "{}",
+            reqId: "req_blocked_1",
+        });
+        const { POST } = await import("./route");
+        const req: any = { json: async () => ({ url: "https://example.com/" }) };
+        const res: any = await POST(req);
+        const body = await res.json();
+        expect(body.error).toBe("could not open the page, some sites block tools like ours, and your free scan was not used");
+        expect(body.code).toBe("SITE_BLOCKED");
+        expect(consumeUserCredit).not.toHaveBeenCalled();
+    });
 });

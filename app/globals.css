@@ -2024,3 +2024,21 @@ h6 {
 :root[data-theme="dark"] .app-builder-preview-canvas[data-tour-builder-preview][class*="bg-white"] {
     background-color: #11100e !important;
 }
+
+/* Homepage speed: hero entrance and section reveal run in CSS so first
+   paint never waits on JS hydration or an animation library. */
+@keyframes hero-enter {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.hero-enter { animation: hero-enter 0.5s ease-out both; }
+.section-reveal {
+  opacity: 0;
+  transform: translateY(24px);
+  transition: opacity 0.6s ease-out, transform 0.6s ease-out;
+}
+.section-reveal[data-inview] { opacity: 1; transform: translateY(0); }
+@media (prefers-reduced-motion: reduce) {
+  .hero-enter { animation: none; }
+  .section-reveal { opacity: 1; transform: none; transition: none; }
+}

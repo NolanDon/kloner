@@ -22,12 +22,23 @@ export function normalizeAgentLanguage(value: unknown): AgentLanguage | null {
 
 export function detectAgentLanguage(text: string): AgentLanguage | null {
     const value = String(text || "");
-    if (/[\uAC00-\uD7AF]/u.test(value)) return "ko";
-    if (/[\u3040-\u30FF]/u.test(value)) return "ja";
-    if (/[\u4E00-\u9FFF]/u.test(value)) return "zh";
-    if (/[\u0400-\u04FF]/u.test(value)) return "ru";
-    if (/[\u0600-\u06FF]/u.test(value)) return "ar";
-    if (/[\u0900-\u097F]/u.test(value)) return "hi";
+    // A script only counts when it is a real share of the message, not a
+    // stray quoted character: an English request that mentions a Chinese
+    // site name (or pastes one line of the cloned page) used to flip the
+    // whole reply, the picker, and the save-preference prompt to Chinese
+    // for a US user. Require at least 2 script characters and at least a
+    // quarter of all letters in the message.
+    const letterCount = (value.match(/\p{L}/gu) || []).length;
+    const scriptShare = (pattern: RegExp): boolean => {
+        const count = (value.match(pattern) || []).length;
+        return count >= 2 && letterCount > 0 && count / letterCount >= 0.25;
+    };
+    if (scriptShare(/[\uAC00-\uD7AF]/gu)) return "ko";
+    if (scriptShare(/[\u3040-\u30FF]/gu)) return "ja";
+    if (scriptShare(/[\u4E00-\u9FFF]/gu)) return "zh";
+    if (scriptShare(/[\u0400-\u04FF]/gu)) return "ru";
+    if (scriptShare(/[\u0600-\u06FF]/gu)) return "ar";
+    if (scriptShare(/[\u0900-\u097F]/gu)) return "hi";
     if (/[ãõç]/iu.test(value)) return "pt";
     if (/[¿¡ñ]/iu.test(value)) return "es";
     if (/[àâæçéèêëîïôœùûüÿ]/iu.test(value)) return "fr";
@@ -95,12 +106,16 @@ export function detectAgentLanguageFromLocale(value: unknown): AgentLanguage | n
 // Server-side there is no navigator, so this returns null there.
 export function detectBrowserAgentLanguage(): AgentLanguage | null {
     if (typeof navigator === "undefined") return null;
+    // Only the browser's primary language counts. Scanning the whole
+    // list for the first supported tag promoted a secondary language
+    // (for example zh-CN listed after an unsupported primary, or after
+    // en-US in a profile that syncs extra languages) into the reply
+    // language, the picker value, and the save-preference prompt, so a
+    // US user could land in a Chinese editor they never asked for. An
+    // unsupported primary falls back to English, and the picker is
+    // right there for anyone who wants another language.
     const languages = Array.isArray(navigator.languages) ? navigator.languages : [];
-    for (const tag of languages) {
-        const language = detectAgentLanguageFromLocale(tag);
-        if (language) return language;
-    }
-    return detectAgentLanguageFromLocale(navigator.language);
+    return detectAgentLanguageFromLocale(languages[0] ?? navigator.language);
 }
 
 // Confirmation shown when the user picks a language in the editor, in the

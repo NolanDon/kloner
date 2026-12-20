@@ -7,6 +7,14 @@ describe("agent language preference", () => {
         expect(detectAgentLanguage("Make this green")).toBeNull();
     });
 
+    it("does not flip an English message to Chinese over a quoted site name", () => {
+        // Card 134: one stray CJK character used to make the reply, the
+        // picker, and the save-preference prompt Chinese for a US user.
+        expect(detectAgentLanguage("Clone this site and keep the 中文 heading as is please")).toBeNull();
+        expect(detectAgentLanguage("Change the title to 欢迎来到我们的网站")).toBe("zh");
+        expect(detectAgentLanguage("请把标题改成蓝色，谢谢")).toBe("zh");
+    });
+
     it("detects French without accents, including the Dec 5 pmdapp.fr request", () => {
         expect(detectAgentLanguage("Clone tout le site entier stp")).toBe("fr");
         expect(detectAgentLanguage("Bonjour, changez le titre en Hello")).toBe("fr");
@@ -40,6 +48,22 @@ describe("agent language preference", () => {
         (globalThis as { navigator?: unknown }).navigator = { languages: ["fr-FR", "en-US"], language: "fr-FR" };
         try {
             expect(detectBrowserAgentLanguage()).toBe("fr");
+        } finally {
+            if (originalNavigator === undefined) delete (globalThis as { navigator?: unknown }).navigator;
+            else (globalThis as { navigator?: unknown }).navigator = originalNavigator;
+        }
+        // A secondary zh-CN must not beat the primary language: scanning
+        // the list used to land US users in a Chinese editor.
+        (globalThis as { navigator?: unknown }).navigator = { languages: ["en-US", "zh-CN"], language: "en-US" };
+        try {
+            expect(detectBrowserAgentLanguage()).toBe("en");
+        } finally {
+            if (originalNavigator === undefined) delete (globalThis as { navigator?: unknown }).navigator;
+            else (globalThis as { navigator?: unknown }).navigator = originalNavigator;
+        }
+        (globalThis as { navigator?: unknown }).navigator = { languages: ["tl-PH", "zh-CN", "en-US"], language: "tl-PH" };
+        try {
+            expect(detectBrowserAgentLanguage()).toBeNull();
         } finally {
             if (originalNavigator === undefined) delete (globalThis as { navigator?: unknown }).navigator;
             else (globalThis as { navigator?: unknown }).navigator = originalNavigator;

@@ -15,6 +15,7 @@ import {
   parsePreviewTimeoutMs,
   PREVIEW_ALERT_DEDUPE_TTL_MS,
   MAX_LEGACY_PREVIEW_REQUEST_BYTES,
+  oversizedPreviewTimeoutMessage,
   isTrustedBrowserPreviewUrl,
   shouldDedupeAlert,
   shouldFallbackFromHydratedStartup,
@@ -31,7 +32,8 @@ import {
 import { getPreviewInspectionOrigin, readPreviewInspectionResult, readPreviewRuntimeState, type PreviewBlockingOverlay } from './previewInspection';
 import { type PreviewRuntimeEvidence } from '../src/lib/previewRuntimeEvidence';
 import { inspectPreviewBundleAssets } from './previewBundleDiagnostics';
-import { compactPreviewIssueRuntime, summarizePreviewIssues } from './previewIssueSummary';
+import { buildPreviewIssueEvidence, compactPreviewIssueRuntime, summarizePreviewIssues } from './previewIssueSummary';
+import { buildMissingFilesRequestBody, MISSING_FILES_BLANK_MESSAGE, MISSING_FILES_BLANK_TITLE, MISSING_FILES_NOTE, MISSING_FILES_REFETCH_LABEL, MISSING_FILES_REFETCHING_LABEL, missingFilesFromEvidence, type MissingFilesState } from './missingFilesNote';
 
 const getStoredContainerCode = async (appId: string, user: any): Promise<string | null> => {
   try {
@@ -585,6 +587,12 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
   } | null>(null);
   const [previewDocumentLoad, setPreviewDocumentLoad] = useState(0);
   const [runtimePreviewFailure, setRuntimePreviewFailure] = useState<{ message: string; detail: string; diagnostics: string; failure: PreviewFailureContract; code: string } | null>(null);
+  // Card 265: files the preview failed to load, from the live runtime
+  // evidence. The URLs stay internal (they are what the re-fetch sends);
+  // the user only ever sees the plain note copy. Null when the preview
+  // loaded clean.
+  const [missingFilesState, setMissingFilesState] = useState<MissingFilesState | null>(null);
+  const [isRefetchingMissingFiles, setIsRefetchingMissingFiles] = useState(false);
   const previewNavigationStartedRef = useRef(0);
   const runtimeEvidenceNavigationRef = useRef<{ id: string; startedAt: number; capturedAt: number } | null>(null);
   const compileFixRequestCooldownRef = useRef<{ fingerprint: string; until: number } | null>(null);
@@ -1699,6 +1707,7 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
         if (runtime.startedAt < previewNavigationStartedRef.current - 2000 || (previous && runtime.startedAt < previous.startedAt)) return;
         runtimeEvidenceNavigationRef.current = { id: runtime.navigationId, startedAt: runtime.startedAt, capturedAt: runtime.capturedAt };
         persistRuntimeEvidenceRef.current(runtime, code);
+        setMissingFilesState(missingFilesFromEvidence(buildPreviewIssueEvidence(JSON.stringify(runtime))));
         // A rendered (non-blank) page clears the white-screen banner even if
         // warning events (console/CSP/404 noise) were captured. Requiring
         // zero warnings pinned the critical banner after successful display.
@@ -1728,6 +1737,7 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
       });
       if (!result) return;
       activeWhiteScreenInspectionRef.current = null;
+      setMissingFilesState(missingFilesFromEvidence(buildPreviewIssueEvidence(JSON.stringify(result.runtime || {}))));
       if (!result.blank) {
         {
           awaitingRenderProofRef.current = false;
@@ -2000,6 +2010,36 @@ export default function WebContainerRunner({ appId, files, adminCanUseFixWithAi 
 
     // Do not clear stored container code on retry.
     // Retry should attempt to reconnect to the saved machine first.
+  };
+
+
+  // Card 265: re-fetch the files the preview is missing. The URLs are
+  // internal evidence only; the user sees no filenames or counts. On
+  // success the preview refreshes so the fetched files load. If files are
+  // still missing the note stays as it is; the next runtime message
+  // re-derives it from fresh evidence.
+  const refetchMissingFiles = async () => {
+    const body = buildMissingFilesRequestBody(missingFilesState);
+    if (!body || isRefetchingMissingFiles) return;
+    setIsRefetchingMissingFiles(true);
+    try {
+      const headers = await getAuthenticatedHeaders();
+      const response = await fetch(`/api/apps/${encodeURIComponent(appId)}/refetch-assets`, {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+        body: JSON.stringify(body),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.ok) return;
+      const stillMissing = Array.isArray(data?.results) && data.results.some((entry: any) => entry?.status === 'still_missing');
+      if (!stillMissing) setMissingFilesState(null);
+      retryApp();
+    } catch {
+      // Leave the note in place; the user can try again.
+    } finally {
+      setIsRefetchingMissingFiles(false);
+    }
   };
 
   const rebuildPreview = async () => {
@@ -5103,7 +5143,7 @@ export default function NavBar() {
               setConnectingToExisting(false);
               setCurrentStatusData(null); // Clear status data
               setLoadingStatus(''); // Clear loading status on timeout
-              setError(`Build is taking longer than expected${timeoutContext.machineId ? ` while connecting to machine ${timeoutContext.machineId}` : ''}. The app may still be starting up. Try Refresh first, if it still fails, please contact support.`);
+              setError(oversizedPreviewTimeoutMessage(estimatedRequestBytes) || `Build is taking longer than expected${timeoutContext.machineId ? ` while connecting to machine ${timeoutContext.machineId}` : ''}. The app may still be starting up. Try Refresh first, if it still fails, please contact support.`);
               setCanRetry(true);
               setPreviewUrl(null);
               stopAllTimers();
@@ -5818,9 +5858,14 @@ export default function NavBar() {
       )
     : null;
   const previewFailureUi = previewIssueContextData ? normalizePreviewFailureDetails(previewIssueContextData) : null;
-  const previewFailureTitle = previewFailureUi?.uiTitle || (previewFailureUi?.stalePreviewCode ? 'Preview replaced or deleted' : 'Something went wrong');
+  // Card 265: when the preview is blank and the only reason found is missing
+  // files, the error card says so in plain words instead of the generic
+  // white-screen copy. The user never sees filenames or counts.
+  const missingFilesOnlyBlank = Boolean(missingFilesState?.missingFilesOnly && missingFilesState?.confirmedBlank);
+  const computedPreviewFailureTitle = previewFailureUi?.uiTitle || (previewFailureUi?.stalePreviewCode ? 'Preview replaced or deleted' : 'Something went wrong');
+  const previewFailureTitle = missingFilesOnlyBlank ? MISSING_FILES_BLANK_TITLE : computedPreviewFailureTitle;
   const previewGenerationUi = previewGenerationContextData ? normalizePreviewGenerationContract(previewGenerationContextData) : null;
-  const previewFailureMessage = previewGenerationUi?.userMessage
+  const computedPreviewFailureMessage = previewGenerationUi?.userMessage
     || previewGenerationUi?.message
     || previewGenerationUi?.details
     || previewFailureUi?.uiMessage
@@ -5848,6 +5893,7 @@ export default function NavBar() {
       : (previewFailureUi?.stalePreviewCode
         ? 'This preview code is no longer valid. Refresh to reopen the latest preview or reopen the latest preview from the app shell.'
         : 'Check chat for details.'));
+  const previewFailureMessage = missingFilesOnlyBlank ? MISSING_FILES_BLANK_MESSAGE : computedPreviewFailureMessage;
   const isFixWithAiCoolingDown = fixWithAiCooldownUntil > Date.now();
   const startFixWithAiCooldown = useCallback(() => {
     const cooldownMs = 5_000;
@@ -6087,6 +6133,27 @@ export default function NavBar() {
       ) : null}
       {showPreviewSurface ? (
         <div className="relative w-full h-full">
+          {missingFilesState && !missingFilesState.confirmedBlank && !isApplyRefreshing && !isManualRefreshPending ? (
+            <div className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-center gap-3 border-t border-neutral-200 bg-white/95 px-3 py-2 text-xs text-neutral-700 shadow-sm backdrop-blur-sm">
+              <span>{MISSING_FILES_NOTE}</span>
+              <button
+                type="button"
+                onClick={refetchMissingFiles}
+                disabled={isRefetchingMissingFiles}
+                className="inline-flex shrink-0 items-center rounded-full border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-100 transition hover:bg-neutral-700 disabled:opacity-60"
+              >
+                {isRefetchingMissingFiles ? (
+                  <span className="inline-flex items-center gap-2">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    {MISSING_FILES_REFETCHING_LABEL}
+                  </span>
+                ) : (
+                  MISSING_FILES_REFETCH_LABEL
+                )}
+              </button>
+            </div>
+          ) : null}
+
           {showApplyRefreshingOverlay ? (
             <div className="absolute inset-0 z-20 flex items-center justify-center backdrop-blur-[1px]" style={{ backgroundColor: "var(--preview-refresh-backdrop)" }}>
               <div className="flex flex-col items-center text-center">
@@ -6660,6 +6727,23 @@ export default function NavBar() {
                     "Refresh"
                   )}
                 </button>
+                {missingFilesOnlyBlank ? (
+                  <button
+                    type="button"
+                    onClick={refetchMissingFiles}
+                    disabled={isRefetchingMissingFiles}
+                    className="preview-error-refetch mt-3 ml-2 inline-flex items-center rounded-full border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-100 transition hover:bg-neutral-700 disabled:opacity-60"
+                  >
+                    {isRefetchingMissingFiles ? (
+                      <span className="inline-flex items-center gap-2">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        {MISSING_FILES_REFETCHING_LABEL}
+                      </span>
+                    ) : (
+                      MISSING_FILES_REFETCH_LABEL
+                    )}
+                  </button>
+                ) : null}
               </div>
             </div>
           </div>

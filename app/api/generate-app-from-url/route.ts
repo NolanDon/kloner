@@ -21,6 +21,18 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const GENERIC_SCAN_FAILURE_MESSAGE = "We couldn’t reach this website right now. Check that it opens publicly, then try again in a moment.";
 const POLICY_BLOCKED_USER_MESSAGE = "This content is prohibited by our acceptable-use policy. Continued attempts to scan prohibited content may result in account suspension.";
+const BLOCKED_SITE_SCAN_MESSAGE = "could not open the page, some sites block tools like ours, and your free scan was not used";
+
+function isBlockedSiteScanFailure(appData: any): boolean {
+  const code = String(appData?.code || "").toLowerCase();
+  const reason = String(appData?.reason || "").toLowerCase();
+  const upstreamStatus = Number(appData?.upstreamStatus) || 0;
+  const text = `${appData?.error || ""} ${appData?.message || ""}`.toLowerCase();
+  if (code === "homepage_inspection_unavailable" || code === "homepage_inspection_timeout") {
+    return upstreamStatus === 403 || upstreamStatus === 429 || reason === "upstream_http_403" || reason === "upstream_http_429";
+  }
+  return code.includes("blocked") || text.includes("blocked the snapshot request") || text.includes("site blocked") || text.includes("bot protection blocked");
+}
 
 function backendConfigHint() {
   const origin = process.env.BACKEND_ORIGIN || process.env.BACKEND_URL || process.env.PUBLIC_ORIGIN || "";
@@ -261,6 +273,7 @@ export async function POST(req: NextRequest) {
     try {
       const peek = await peekUserCredit(decoded.uid, tier, "preview");
       if (!isFreeFirstScan && (!peek.ok || (peek.remaining !== null && peek.remaining <= 0))) {
+        await releaseFreeScan();
         await reportZipGenerationFailure({
           req,
           uid: decoded.uid,
@@ -282,6 +295,7 @@ export async function POST(req: NextRequest) {
         );
       }
     } catch {
+      await releaseFreeScan();
       await reportZipGenerationFailure({
         req,
         uid: decoded.uid,
@@ -394,10 +408,11 @@ export async function POST(req: NextRequest) {
             appId: acceptedAppId || null,
           }).catch(() => null);
 
+          const siteBlocked = isBlockedSiteScanFailure(appData);
           return NextResponse.json(
             {
-              error: message,
-              code: appData?.code || (isTerminalFailure ? "ARCHIVE_ZIP_MISSING" : "INVALID_ACCEPTED_RESPONSE"),
+              error: siteBlocked ? BLOCKED_SITE_SCAN_MESSAGE : message,
+              code: siteBlocked ? "SITE_BLOCKED" : appData?.code || (isTerminalFailure ? "ARCHIVE_ZIP_MISSING" : "INVALID_ACCEPTED_RESPONSE"),
               reqId: appResponse.reqId,
               upstreamStatus: appResponse.status,
               ...(typeof appData?.details === "object" && appData.details ? { details: appData.details } : {}),
@@ -644,15 +659,19 @@ export async function POST(req: NextRequest) {
         backendMessage: appData.error || appData.message || `Backend refused app generation (HTTP ${upstreamStatus})`,
         appId: typeof appData?.appId === "string" ? appData.appId.trim() : null,
       }).catch(() => null);
+      const siteBlocked = isBlockedSiteScanFailure(appData);
       return NextResponse.json(
         {
-          error:
-            appData.error ||
-            appData.message ||
-            `Backend refused app generation (HTTP ${upstreamStatus})`,
+          // releaseFreeScan() above already freed the reservation.
+          error: siteBlocked
+            ? BLOCKED_SITE_SCAN_MESSAGE
+            : appData.error ||
+              appData.message ||
+              `Backend refused app generation (HTTP ${upstreamStatus})`,
+          userMessage: siteBlocked ? BLOCKED_SITE_SCAN_MESSAGE : undefined,
           upstreamStatus,
           reqId: appResponse.reqId,
-          code: typeof appData.code === "string" ? appData.code : null,
+          code: siteBlocked ? "SITE_BLOCKED" : typeof appData.code === "string" ? appData.code : null,
           retryable: appData.retryable === true,
           rescanRecommended: appData.rescanRecommended === true,
           nextAction: appData.rescanRecommended === true ? "rescan_url" : null,

@@ -1,20 +1,36 @@
-
 "use client";
-import { motion, useAnimation, useInView } from "framer-motion";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
-export default function SectionReveal({ children, delay = 0 }:{ children: React.ReactNode; delay?: number }) {
+// CSS + IntersectionObserver reveal. Previously framer-motion, which pulled
+// the animation library into every below-fold homepage section bundle.
+export default function SectionReveal({ children, delay = 0 }: { children: React.ReactNode; delay?: number }) {
   const ref = useRef<HTMLDivElement>(null);
-  const inView = useInView(ref, { margin: "-20% 0px -20% 0px", once: true });
-  const controls = useAnimation();
+  const [inView, setInView] = useState(false);
 
   useEffect(() => {
-    if (inView) controls.start({ opacity: 1, y: 0, transition: { duration: .6, delay } });
-  }, [inView, controls, delay]);
+    const el = ref.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "-20% 0px -20% 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   return (
-    <motion.div ref={ref} initial={{ opacity: 0, y: 24 }} animate={controls}>
+    <div
+      ref={ref}
+      className="section-reveal"
+      data-inview={inView || undefined}
+      style={{ transitionDelay: delay ? `${delay}s` : undefined }}
+    >
       {children}
-    </motion.div>
+    </div>
   );
 }

@@ -1,3 +1,6 @@
+export const BLOCKED_SITE_SCAN_MESSAGE =
+    "could not open the page, some sites block tools like ours, and your free scan was not used";
+
 export type UserFacingUrlErrorInput = {
     status?: number | null;
     code?: unknown;
@@ -37,13 +40,17 @@ export function getUserFacingUrlErrorMessage(input: UserFacingUrlErrorInput): st
 
     if (
         code === "blocked_url" ||
+        code === "site_blocked" ||
+        code === "snapshot_capture_blocked" ||
+        text.includes("some sites block tools like ours") ||
         text.includes("domain blocked") ||
         text.includes("blocked for site cloning") ||
+        text.includes("blocked the snapshot request") ||
         text.includes("site blocked") ||
         text.includes("blacklist") ||
         text.includes("not allowed")
     ) {
-        return "This website can’t be captured because access is restricted. Try a public page without a login, captcha, or geo-blocking.";
+        return BLOCKED_SITE_SCAN_MESSAGE;
     }
 
     if (

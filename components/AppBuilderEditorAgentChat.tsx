@@ -5982,7 +5982,11 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                     const failedHealth = failedResult?.health && typeof failedResult.health === "object"
                         ? failedResult.health
                         : null;
-                    if (failedFiles.length > 0 && runtimeVerificationPreviewRefreshes === 0) {
+                    const terminalRuntimeVerificationFailed = /^PREVIEW_RUNTIME_(?:VERIFICATION|EVIDENCE)_/.test(String(failedResult?.code || ''));
+                    if (failedFiles.length > 0 && (runtimeVerificationPreviewRefreshes === 0 || terminalRuntimeVerificationFailed)) {
+                        // Card 131: after a repair that still leaves the preview
+                        // blank, reload once more so the settled preview is
+                        // re-probed instead of staying blank with no fresh check.
                         await refreshV3Preview(`saved-failure:${job.jobId || requestId}`).catch(() => {});
                     }
                     if (failedHealth && failedHealth.ok === false) {
@@ -6034,6 +6038,20 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                     const previewReloadConfirmed = Boolean(failedResult?.runtimeVerification?.normalBrowserEvidenceFresh);
                     const rawError = String((job as any)?.error?.message || (job as any)?.error || failedDetail || "").trim();
                     const failedSummary = String(failedResult?.summary || failedResult?.error || "").trim();
+                    // Card 131: a blank preview after repair must never be a
+                    // dead end. Offer the same Retry repair the health-check
+                    // failure path offers, wired to the existing repair flow
+                    // (the backend re-inspects live browser evidence first),
+                    // instead of leaving only undo under a blank preview.
+                    const blankRepairContext: WorkspaceAutonomyRepairContext | null = runtimeVerificationFailed ? {
+                        code: String(failedResult?.code || "PREVIEW_RUNTIME_VERIFICATION_FAILED"),
+                        fixAction: "preview_issue_fix",
+                        message: failedSummary || rawError || "The preview stayed blank after the repair pass.",
+                        previewDiagnostics: failedResult?.diagnostic || failedResult?.runtimeVerification || undefined,
+                        changedFiles: failedFiles,
+                        restorePointId: typeof failedResult?.restorePointId === "string" ? failedResult.restorePointId : "",
+                    } : null;
+
                     // [F] A failed job that changed no files still carries
                     // the backend's plain-words reason in failedSummary (for
                     // example the named missing target). Show it instead of
@@ -6048,6 +6066,12 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                             : failedSummary || "I couldn’t finish this update, and no changes were saved. Please try again.",
                         workspaceRestore: failedResult?.restorePointId ? { pointId: failedResult.restorePointId } : undefined,
                         debugDetails: rawError || undefined,
+                        ...(blankRepairContext ? {
+                            restorePointId: blankRepairContext.restorePointId || undefined,
+                            workspaceRepairPrompt: "Fix the blank preview in my workspace. The preview stayed blank after the last repair pass. Inspect the current project and the latest browser evidence, make the smallest safe repair, and preserve the requested change.",
+                            workspaceRepairContext: blankRepairContext,
+                            workspaceRepairStatus: "PENDING" as const,
+                        } : {}),
                     });
                     return;
                 }
@@ -6201,12 +6225,32 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                         });
                     } else {
                         const failedSummary = String(result?.summary || result?.error || "").trim();
+                        // Card 131: resumed jobs get the same guard as the main
+                        // poll: reload the settled preview once and offer Retry
+                        // repair when the preview stayed blank after repair.
+                        const resumedRuntimeVerificationFailed = /^PREVIEW_RUNTIME_(?:VERIFICATION|EVIDENCE)_/.test(String(result?.code || ''));
+                        if (changedFiles.length > 0) {
+                            await refreshV3Preview(`saved-failure-resume:${job.jobId || jobKey}`).catch(() => {});
+                        }
                         commitV3TerminalMessage({
                             id: `v3_failed_${job.jobId || jobKey}`,
                             content: changedFiles.length > 0
                                 ? `I saved your changes, but the update did not pass verification. ${failedSummary || "Check the preview before keeping the change; you can undo it below."}`
                                 : failedSummary || "I couldn’t finish this update, and no changes were saved. Please try again.",
                             workspaceRestore: result?.restorePointId ? { pointId: result.restorePointId } : undefined,
+                            ...(resumedRuntimeVerificationFailed ? {
+                                restorePointId: typeof result?.restorePointId === "string" ? result.restorePointId : undefined,
+                                workspaceRepairPrompt: "Fix the blank preview in my workspace. The preview stayed blank after the last repair pass. Inspect the current project and the latest browser evidence, make the smallest safe repair, and preserve the requested change.",
+                                workspaceRepairContext: {
+                                    code: String(result?.code || "PREVIEW_RUNTIME_VERIFICATION_FAILED"),
+                                    fixAction: "preview_issue_fix",
+                                    message: failedSummary || "The preview stayed blank after the repair pass.",
+                                    previewDiagnostics: result?.diagnostic || result?.runtimeVerification || undefined,
+                                    changedFiles,
+                                    restorePointId: typeof result?.restorePointId === "string" ? result.restorePointId : "",
+                                },
+                                workspaceRepairStatus: "PENDING" as const,
+                            } : {}),
                         });
                         if (changedFiles.length > 0) void refreshV3Preview(`saved-failure-resume:${job.jobId || jobKey}`).catch(() => {});
                     }

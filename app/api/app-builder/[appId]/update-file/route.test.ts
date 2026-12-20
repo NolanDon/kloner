@@ -34,10 +34,11 @@ const blobCol = {
     where: (...args: any[]) => blobWhere(...args),
     add: (...args: any[]) => blobAdd(...args),
 };
+const restoreAdd = jest.fn().mockResolvedValue(undefined);
 const appRef = {
     get: (...args: any[]) => appRefGet(...args),
     update: (...args: any[]) => appRefUpdate(...args),
-    collection: jest.fn(() => blobCol),
+    collection: jest.fn((name: string) => name === "restore_points" ? { add: restoreAdd } : blobCol),
 };
 
 const collectionKlonerApps = jest.fn(() => ({
@@ -92,6 +93,7 @@ describe("POST /api/app-builder/[appId]/update-file", () => {
         blobGet.mockReset();
         blobAdd.mockReset();
         blobSet.mockReset();
+        restoreAdd.mockClear();
         collectionKlonerUsers.mockClear();
         collectionKlonerApps.mockClear();
         getAdminDb.mockClear();
@@ -324,5 +326,59 @@ describe("POST /api/app-builder/[appId]/update-file", () => {
         expect(manifestByPath["index.html"]).toContain("SYNC TEST 123");
         expect(manifestByPath["public/index.html"]).toContain("SYNC TEST 123");
         expect(manifestByPath["about.html"]).toBe("<html>about</html>");
+    });
+
+    it("refuses an entry save whose visible text collapses versus the fullest copy (card 386)", async () => {
+        const full = "<html><body><h1>Welcome</h1>" + "<p>" + "Real paragraph text that must not vanish. ".repeat(10) + "</p></body></html>";
+        appRefGet.mockResolvedValue({
+            exists: true,
+            data: () => ({
+                files: {
+                    "index.html": { content: full, lastModified: 1 },
+                    "public/index.html": { content: "<html><body><h1>Welcome</h1></body></html>", lastModified: 1 },
+                },
+            }),
+        });
+
+        const { POST } = await import("./route");
+        const req: any = {
+            json: async () => ({
+                path: "public/index.html",
+                content: "<html><body><h1>Welcome edited</h1></body></html>",
+            }),
+        };
+
+        const res: any = await POST(req, { params: Promise.resolve({ appId: "app_123" }) });
+        expect(res.status).toBe(409);
+        // Nothing was mirrored over the fuller copy.
+        expect(appRefUpdate).not.toHaveBeenCalled();
+        expect(writeStorageText).not.toHaveBeenCalled();
+    });
+
+    it("snapshots a restore point before an entry save overwrites the copies", async () => {
+        const full = "<html><body><h1>Welcome</h1><p>" + "Body copy stays. ".repeat(20) + "</p></body></html>";
+        appRefGet.mockResolvedValue({
+            exists: true,
+            data: () => ({
+                files: { "index.html": { content: full, lastModified: 1 } },
+            }),
+        });
+
+        const { POST } = await import("./route");
+        const req: any = {
+            json: async () => ({
+                path: "index.html",
+                content: full.replace("Welcome", "Welcome edited"),
+            }),
+        };
+
+        const res: any = await POST(req, { params: Promise.resolve({ appId: "app_123" }) });
+        expect(res.status).toBe(200);
+        expect(restoreAdd).toHaveBeenCalledTimes(1);
+        expect(restoreAdd.mock.calls[0][0]).toMatchObject({
+            source: "visual-editor",
+            paths: ["index.html"],
+            before: { "index.html": full },
+        });
     });
 });

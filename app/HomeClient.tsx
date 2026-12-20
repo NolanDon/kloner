@@ -16,6 +16,7 @@ const PreviewDashboard = dynamic(() => import("@/components/StartsWithLabs"));
 const KlonerExamples = dynamic(() => import("@/components/KlonerExamples"));
 const HomeCompare = dynamic(() => import("@/components/HomeCompare"));
 const WhyClone = dynamic(() => import("@/components/WhyClone"));
+const ProofStrip = dynamic(() => import("@/components/ProofStrip"));
 
 export default function HomeClient() {
     return (
@@ -54,6 +55,10 @@ export default function HomeClient() {
 
                 <section id="compare" className="snap-start snap-always">
                     <HomeCompare />
+                </section>
+
+                <section id="proof" className="snap-start">
+                    <ProofStrip />
                 </section>
 
                 <section id="why-clone" className="snap-start snap-always">

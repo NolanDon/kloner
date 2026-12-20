@@ -125,6 +125,7 @@ async function handleWebcontainerPost(body: any, uid?: string) {
   // showed the edit (Dec 13 2026). Large projects keep backend
   // hydration: explicit files are capped at the legacy limit.
   let hydratedFiles: Record<string, any> | null = null;
+  let hydratedTotalBytes = 0;
   if (isStrategyStartup && startupStrategy === 'hydrate_server_files' && uid) {
     try {
       const db = getAdminDb();
@@ -149,6 +150,7 @@ async function handleWebcontainerPost(body: any, uid?: string) {
         for (const [, record] of entries) {
           totalBytes += Buffer.byteLength(String((record as any)?.content || ''), 'utf8');
         }
+        hydratedTotalBytes = totalBytes;
         if (entries.length > 0 && entries.length <= 500 && totalBytes <= 4 * 1024 * 1024) {
           hydratedFiles = hydrated as Record<string, any>;
           isStrategyStartup = false;
@@ -203,7 +205,15 @@ async function handleWebcontainerPost(body: any, uid?: string) {
           console.warn('[webcontainer] failed to report oversize payload', err);
         });
 
-        return NextResponse.json({ error: 'Files too large' }, { status: 400 });
+        return NextResponse.json(
+          {
+            error: `Preview payload too large (${(totalBytes / (1024 * 1024)).toFixed(2)} MB). Remove large assets or split content before retrying.`,
+            code: 'PREVIEW_PAYLOAD_TOO_LARGE',
+            totalBytes,
+            limitBytes: 25_000_000,
+          },
+          { status: 413 },
+        );
       }
     }
   }
@@ -242,6 +252,23 @@ async function handleWebcontainerPost(body: any, uid?: string) {
       timeoutMs: 55_000,
       noPrefix: true,
     });
+
+    // Card 325: a big site (27 MB) whose server-hydrated startup times out
+    // must surface the size, not a bare backend timeout. The client estimate
+    // can undercount stored-by-reference files, so use the hydrated size
+    // measured here. Limit itself is unchanged.
+    if ((response.status === 504 || isBackendFetchFailed(response)) && hydratedTotalBytes > 4 * 1024 * 1024) {
+      return NextResponse.json(
+        {
+          error: `Preview payload too large for full-file startup (${(hydratedTotalBytes / (1024 * 1024)).toFixed(2)} MB). Server-hydrated startup timed out. Remove large assets or split content before retrying.`,
+          code: 'PREVIEW_PAYLOAD_TOO_LARGE',
+          totalBytes: hydratedTotalBytes,
+          upstreamStatus: response.status,
+          upstreamRequestId: response.reqId,
+        },
+        { status: 413 },
+      );
+    }
 
     if (isBackendFetchFailed(response)) {
       const hint = backendConfigHint();

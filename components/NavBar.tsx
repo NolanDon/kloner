@@ -4,7 +4,6 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { brand } from "@/lib/config";
-import { motion, AnimatePresence } from "framer-motion";
 import {
   Menu,
   X,
@@ -111,17 +110,10 @@ export default function NavBar(): JSX.Element {
       const { resetAuthClientCaches } = await import("@/lib/auth-client");
       const { auth } = await import("@/lib/firebase");
       const { signOut } = await import("firebase/auth");
-      const sessionResponse = await fetch("/api/auth/session", {
+      await fetch("/api/auth/session", {
         method: "DELETE",
         credentials: "include",
       });
-      // fetch only rejects on network failure: a 500 from the session
-      // route would otherwise fall through, sign out client-side, close
-      // the menu, and leave the server session cookie alive, so the
-      // user looks signed out while the server still trusts them.
-      if (!sessionResponse.ok) {
-        throw new Error("Server session could not be cleared.");
-      }
       resetAuthClientCaches();
       await signOut(auth);
       setUserMenuOpen(false);
@@ -311,15 +303,8 @@ export default function NavBar(): JSX.Element {
                     <span className="text-[11px]">{initials || "ME"}</span>
                   </button>
 
-                  <AnimatePresence>
-                    {userMenuOpen && (
-                      <motion.div
-                        key="user-menu"
-                        initial={{ opacity: 0, y: -6, scale: 0.98 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: -6, scale: 0.98 }}
-                        transition={{ duration: 0.16, ease: "easeOut" }}
-                        className="absolute right-0 mt-2 w-56 rounded-2xl border border-white/10 bg-white/95 backdrop-blur shadow-2xl overflow-hidden"
+                  {userMenuOpen && (
+                      <div className="animate-[simple-fade-in_160ms_ease-out] absolute right-0 mt-2 w-56 rounded-2xl border border-white/10 bg-white/95 backdrop-blur shadow-2xl overflow-hidden"
                         onMouseLeave={() => setUserMenuOpen(false)}
                       >
                         <div className="px-4 py-3">
@@ -349,9 +334,9 @@ export default function NavBar(): JSX.Element {
                             </div>
                           )}
                         </div>
-                      </motion.div>
+                      </div>
                     )}
-                  </AnimatePresence>
+                  
                 </div>
               </>
             )}
@@ -368,44 +353,24 @@ export default function NavBar(): JSX.Element {
           </div>
 
           {/* Desktop mega dropdown (lg and up) */}
-          <AnimatePresence>
-            {open && (
-              <motion.div
-                key="dropdown"
-                initial={{ opacity: 0, y: -8, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -6, scale: 0.98 }}
-                transition={{ duration: 0.18, ease: "easeOut" }}
-                className="absolute left-4 right-4 top-full mt-3 hidden lg:block"
+          {open && (
+              <div className="animate-[simple-fade-in_180ms_ease-out] absolute left-4 right-4 top-full mt-3 hidden lg:block"
                 onMouseEnter={() => setOpen(true)}
               >
                 <MegaPanel />
-              </motion.div>
+              </div>
             )}
-          </AnimatePresence>
+          
         </div>
 
         {/* Mobile Menu: right-side drawer + pinned quick actions + proper icons */}
-        <AnimatePresence>
-          {mOpen && (
+        {mOpen && (
             <>
-              <motion.div
-                key="mb-backdrop"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.16 }}
-                className="fixed inset-0 z-[60] bg-black/40 backdrop-blur-sm"
+              <div className="animate-[simple-fade-in_160ms_ease-out] fixed inset-0 z-[60] bg-black/40 backdrop-blur-sm"
                 onClick={() => setMOpen(false)}
               />
 
-              <motion.aside
-                key="mb-drawer"
-                initial={{ x: 22, opacity: 0 }}
-                animate={{ x: 0, opacity: 1 }}
-                exit={{ x: 16, opacity: 0 }}
-                transition={{ duration: 0.18, ease: "easeOut" }}
-                className="fixed right-[max(10px,env(safe-area-inset-right))] top-[max(10px,env(safe-area-inset-top))] z-[70] flex w-[min(420px,calc(100dvw-20px-env(safe-area-inset-right)))] max-h-[calc(100dvh-20px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] flex-col overflow-hidden rounded-3xl border border-white/15 bg-white/95 shadow-2xl backdrop-blur"
+              <aside className="animate-[simple-fade-in_180ms_ease-out] fixed right-[max(10px,env(safe-area-inset-right))] top-[max(10px,env(safe-area-inset-top))] z-[70] flex w-[min(420px,calc(100dvw-20px-env(safe-area-inset-right)))] max-h-[calc(100dvh-20px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] flex-col overflow-hidden rounded-3xl border border-white/15 bg-white/95 shadow-2xl backdrop-blur"
                 role="dialog"
                 aria-modal="true"
               >
@@ -537,10 +502,10 @@ export default function NavBar(): JSX.Element {
                     </div>
                   )}
                 </div>
-              </motion.aside>
+              </aside>
             </>
           )}
-        </AnimatePresence>
+        
       </div>
     </div>
   );

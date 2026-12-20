@@ -1,6 +1,4 @@
 // components/HomeCompare.tsx
-"use client";
-
 import SectionReveal from "./SectionReveal";
 
 const ACCENT = "#FF8D21";
@@ -17,37 +15,37 @@ const rows: CompareRow[] = [
   {
     label: "Starts from",
     kloner: "A live website URL",
-    anima: "Figma designs and prompts",
-    uxPilot: "Text prompts",
-    alloy: "A live URL, through a Chrome extension",
+    anima: "Figma designs, prompts, or a website URL",
+    uxPilot: "Prompts, PRDs, screenshots, or a website reference",
+    alloy: "A live URL, or a Chrome extension capture",
   },
   {
     label: "Free preview of your clone",
     kloner: "Yes (limited)",
-    anima: "No, it does not clone live sites",
-    uxPilot: "No, it does not clone live sites",
-    alloy: "Yes",
+    anima: "Yes (limited free builds)",
+    uxPilot: "No, website cloning is on paid plans",
+    alloy: "Yes, capture is free",
   },
   {
     label: "Multi-page and interaction capture",
     kloner: "Yes, multi-page crawl",
-    anima: "No",
-    uxPilot: "No",
-    alloy: "Yes",
+    anima: "Yes, on paid plans",
+    uxPilot: "Yes, multi-page recreation on paid plans",
+    alloy: "Yes, via Chrome extension",
   },
   {
     label: "Downloadable code",
     kloner: "Yes, on paid plans",
     anima: "Yes, HTML and React export",
-    uxPilot: "Design files for handoff",
-    alloy: "Yes",
+    uxPilot: "Yes, code export on paid plans",
+    alloy: "Yes, code export on Pro",
   },
   {
     label: "Editing after capture",
     kloner: "Visual editor and an AI agent",
-    anima: "Design editor",
-    uxPilot: "Prompt editing",
-    alloy: "Limited editing",
+    anima: "Prompt and code editing",
+    uxPilot: "Section and chat editing",
+    alloy: "Element editing and AI chat",
   },
 ];
 
@@ -127,7 +125,7 @@ export default function HomeCompare() {
             </table>
           </div>
           <p className="mt-4 text-center text-sm text-neutral-500">
-            Checked against each product&apos;s public pages in November 2026.{" "}
+            Checked against each product&apos;s public pages in December 2026.{" "}
             <a href="/compare" className="font-medium underline underline-offset-4" style={{ color: ACCENT }}>
               See the full comparison
             </a>

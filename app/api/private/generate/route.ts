@@ -23,6 +23,25 @@ export const revalidate = 0;
 
 const GENERIC_SCAN_FAILURE_MESSAGE = "We couldn’t reach this website right now. Check that it opens publicly, then try again in a moment.";
 const POLICY_BLOCKED_USER_MESSAGE = "This content is prohibited by our acceptable-use policy. Continued attempts to scan prohibited content may result in account suspension.";
+const BLOCKED_SITE_SCAN_MESSAGE = "could not open the page, some sites block tools like ours, and your free scan was not used";
+
+/** The target site refused our scan (bot protection / upstream 403), as
+ * opposed to our own policy block or a plain backend failure. */
+function isBlockedSiteScanFailure(downstream: { code?: string | null; reason?: string; message?: string | null }, payload: any): boolean {
+    const code = String(downstream.code || "").toLowerCase();
+    const reason = String(payload?.reason || "").toLowerCase();
+    const upstreamStatus = Number(payload?.upstreamStatus) || 0;
+    const text = `${downstream.reason || ""} ${downstream.message || ""}`.toLowerCase();
+    if (code === "homepage_inspection_unavailable" || code === "homepage_inspection_timeout") {
+        return upstreamStatus === 403 || upstreamStatus === 429 || reason === "upstream_http_403" || reason === "upstream_http_429";
+    }
+    return (
+        code.includes("blocked") ||
+        text.includes("blocked the snapshot request") ||
+        text.includes("site blocked") ||
+        text.includes("bot protection blocked")
+    );
+}
 
 async function captureUrlScanFailure(params: {
     uid?: string;
@@ -315,6 +334,7 @@ export async function POST(req: NextRequest) {
             try {
                 const peek = await peekUserCredit(decoded.uid, tier, "snapshot");
                 if (!isFreeFirstScan && (!peek.ok || (peek.remaining !== null && peek.remaining <= 0))) {
+                    await releaseFreeScan();
                     return jsonNoStatusAlert(
                         {
                             error: "Monthly snapshot limit reached for your plan.",
@@ -325,6 +345,7 @@ export async function POST(req: NextRequest) {
                     );
                 }
             } catch {
+                await releaseFreeScan();
                 return jsonNoStatusAlert(
                     { error: "Unable to check credits. Try again shortly." },
                     { status: 503 }
@@ -442,13 +463,18 @@ export async function POST(req: NextRequest) {
                         }
                         : extractDownstreamFailureDetails(r, payload);
                     const policyBlocked = downstream.code === "SCAN_POLICY_BLOCKED";
-                    const domainVerification = status >= 500 && !unexpectedBinaryResponse
+                    const siteBlocked = !policyBlocked && !unexpectedBinaryResponse && isBlockedSiteScanFailure(downstream, payload);
+                    const domainVerification = status >= 500 && !unexpectedBinaryResponse && !siteBlocked
                         ? buildDomainVerificationMessage(normalizedUrl)
                         : null;
+                    // releaseFreeScan() above already freed the reservation,
+                    // so the free scan really was not used on this path.
                     const userError = unexpectedBinaryResponse
                         ? "The scan service returned an image instead of scan results. Please try again."
                         : policyBlocked
                             ? POLICY_BLOCKED_USER_MESSAGE
+                        : siteBlocked
+                            ? BLOCKED_SITE_SCAN_MESSAGE
                         : domainVerification?.userMessage || downstream.reason;
 
                     await captureUrlScanFailure({
@@ -507,7 +533,7 @@ export async function POST(req: NextRequest) {
                         {
                             error: userError,
                             userMessage: userError,
-                            code: domainVerification?.code || downstream.code || (status >= 500 ? "DOWNSTREAM_FAILURE" : "URL_SCAN_FAILED"),
+                            code: siteBlocked ? "SITE_BLOCKED" : domainVerification?.code || downstream.code || (status >= 500 ? "DOWNSTREAM_FAILURE" : "URL_SCAN_FAILED"),
                             upstreamStatus: r.status,
                             upstreamStatusText: downstream.statusText,
                             upstreamContentType: unexpectedBinaryResponse?.contentType || null,

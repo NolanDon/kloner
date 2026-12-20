@@ -346,6 +346,18 @@ const nextConfig = {
                 destination: '/blog/website-cloner-vs-website-downloader',
                 permanent: true,
             },
+            // SEO cannibalization consolidation (Dec 20 2026, don approved
+            // entire #1 US plan; GSC US 28d Nov 21-Dec 18: homepage collected
+            // clicks, from-url guides pos 49/53, dead URLs still had demand).
+            { source: '/blog/clone-a-website-from-a-url', destination: '/', permanent: true },
+            { source: '/blog/clone-website-from-url', destination: '/', permanent: true },
+            { source: '/blog/best-website-cloner', destination: '/blog/best-ai-website-builder-for-cloning', permanent: true },
+            { source: '/blog/website-cloner-online', destination: '/', permanent: true },
+            { source: '/blog/clone-website', destination: '/', permanent: true },
+            { source: '/blog/clone-a-website', destination: '/blog/how-to-clone-a-website', permanent: true },
+            { source: '/blog/clone-any-website', destination: '/blog/how-to-clone-a-website', permanent: true },
+            { source: '/blog/clone-website-using-ai', destination: '/blog/clone-website-ai', permanent: true },
+            { source: '/blog/website-cloning-vs-website-downloader', destination: '/blog/website-cloner-vs-website-downloader', permanent: true },
             {
                 source: '/blog/app/sitemap.ts',
                 destination: '/sitemap.xml',
