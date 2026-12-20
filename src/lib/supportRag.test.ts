@@ -1,4 +1,4 @@
-import { buildSupportDocsContext, buildSupportPolicyContext, isHumanSupportOpen, rankSupportDocs } from "./supportRag";
+import { buildSupportDocsContext, buildSupportPolicyContext, getDeterministicSupportAnswer, isHumanSupportOpen, rankSupportDocs } from "./supportRag";
 
 describe("supportRag", () => {
     const docs = [
@@ -98,5 +98,51 @@ describe("isHumanSupportOpen (Mon-Fri 9-5 CST, UTC-6 fixed)", () => {
     it("open Friday, closed Friday evening", () => {
         expect(isHumanSupportOpen(new Date("2026-12-25T16:00:00Z"))).toBe(true); // Fri 10:00 CST
         expect(isHumanSupportOpen(new Date("2026-12-26T00:00:00Z"))).toBe(false); // Fri 18:00 CST
+    });
+});
+
+describe("deterministic canned refund/cancel answers", () => {
+    it("refund policy quotes terms verbatim, cites terms, no invented wording", () => {
+        const a = getDeterministicSupportAnswer("What is your refund policy?");
+        expect(a?.kind).toBe("refund");
+        expect(a?.text).toContain(
+            '"Unless applicable law requires otherwise or the checkout terms say otherwise, fees are non-refundable."'
+        );
+        expect(a?.text).toContain("kloner.app/terms");
+        expect(a?.text.toLowerCase()).not.toContain("all sales are final");
+        expect(a?.text.toLowerCase()).not.toContain("case-by-case");
+        expect(a?.text.toLowerCase()).not.toContain("case by case");
+    });
+
+    it("cancel timing states immediate revoke", () => {
+        const a = getDeterministicSupportAnswer("How do I cancel and when does it take effect?");
+        expect(a?.kind).toBe("cancel");
+        expect(a?.text).toContain("revokes paid access immediately");
+        expect(a?.text).toContain("reverts to the free plan right away");
+        expect(a?.text.toLowerCase()).not.toContain("end of your current billing period");
+    });
+
+    it("combined question gets both answers", () => {
+        const a = getDeterministicSupportAnswer("If I cancel, can I get a refund?");
+        expect(a?.kind).toBe("refund_and_cancel");
+        expect(a?.text).toContain("fees are non-refundable");
+        expect(a?.text).toContain("revokes paid access immediately");
+    });
+
+    it("charge disputes are never canned, escalation still owns them", () => {
+        expect(getDeterministicSupportAnswer("Refund me now, this charge was fraudulent")).toBeNull();
+        expect(getDeterministicSupportAnswer("I was charged twice, what is your refund policy?")).toBeNull();
+        expect(detectSupportEscalation("Refund me now").reason).toBe("billing_dispute");
+    });
+
+    it("plain policy questions never escalate", () => {
+        expect(detectSupportEscalation("What is your refund policy?").escalate).toBe(false);
+        expect(detectSupportEscalation("How do I cancel and when does it take effect?").escalate).toBe(false);
+    });
+
+    it("unrelated questions fall through to the model", () => {
+        expect(getDeterministicSupportAnswer("How does the free scan work?")).toBeNull();
+        expect(getDeterministicSupportAnswer("How much is Pro?")).toBeNull();
+        expect(getDeterministicSupportAnswer("")).toBeNull();
     });
 });

@@ -5,7 +5,7 @@ import { GoogleGenerativeAI } from "@google/generative-ai";
 import { getAdminDb } from "../../_lib/auth";
 import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { captureCriticalEvent, captureException } from "@/lib/observability";
-import { buildSupportPolicyContext, detectSupportEscalation, isHumanSupportOpen, SUPPORT_HOURS_TEXT } from "@/src/lib/supportRag";
+import { buildSupportPolicyContext, detectSupportEscalation, getDeterministicSupportAnswer, isHumanSupportOpen, SUPPORT_HOURS_TEXT } from "@/src/lib/supportRag";
 import { checkSupportChatAccount } from "@/app/api/_lib/supportChatAbuse";
 import { getClientIp } from "../../_lib/route-guard";
 
@@ -705,12 +705,20 @@ export async function POST(req: NextRequest) {
                 return { role, text: data.text as string };
             });
 
+            // Deterministic canned answers for clear refund-policy and
+            // cancel-timing questions: the model paraphrased the refund
+            // terms despite verbatim instructions (Dec 20 2026), so these
+            // bypass the model entirely. Escalation detection below still
+            // runs unchanged: plain policy questions never escalate, a
+            // charge dispute still escalates inside support hours.
+            const canned = getDeterministicSupportAnswer(textRaw);
+
             // Doc retrieval failing must not kill the reply either: Gemini
             // still gets the policy context, and the fallback degrades to
             // the support@kloner.app pointer.
             let docsContext: DocsContext = { context: null, topDocs: [] };
             try {
-                docsContext = await buildContextFromDocs(textRaw);
+                if (!canned) docsContext = await buildContextFromDocs(textRaw);
             } catch (docsErr) {
                 console.warn("[support-chat] support doc retrieval failed", {
                     errorName: (docsErr as any)?.name,
@@ -757,8 +765,9 @@ export async function POST(req: NextRequest) {
                     return { role, parts: [{ text: msg.text }] };
                 });
 
-            let aiText = "";
+            let aiText = canned ? canned.text : "";
             try {
+                if (canned) throw new Error("__canned_answer__");
                 const reply = await generateSupportReply(
                     GEMINI_CHAT_MODEL,
                     systemPrompt,
@@ -766,7 +775,10 @@ export async function POST(req: NextRequest) {
                 );
                 aiText = reply.text;
             } catch (err) {
-                if (geminiErrorStatus(err) === null && isGeminiSafetyOrRecitationError(err)) {
+                if ((err as any)?.message === "__canned_answer__") {
+                    // Canned answer already set above; no model call, no
+                    // failure marking.
+                } else if (geminiErrorStatus(err) === null && isGeminiSafetyOrRecitationError(err)) {
                     // Safety/recitation refusal behavior unchanged, not logged
                     // as a model failure. (An HTTP-status error mentioning
                     // "blocked", e.g. a blocked API key, is a model failure

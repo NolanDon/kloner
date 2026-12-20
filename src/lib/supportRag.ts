@@ -212,3 +212,55 @@ export async function loadSupportDocs(db: FirebaseFirestore.Firestore, collectio
         })
         .filter((d) => d.text);
 }
+
+// Deterministic canned answers (don, Dec 20 2026): the model paraphrased
+// the refund terms even when told to quote verbatim, inventing "all sales
+// are final" wording that is not in the terms. Clear refund-policy and
+// cancel-timing questions bypass the model entirely. Account-specific
+// charge disputes return null here so escalation detection still handles
+// them; a plain policy question never escalates.
+export const REFUND_TERMS_QUOTE =
+    "Unless applicable law requires otherwise or the checkout terms say otherwise, fees are non-refundable.";
+
+export const CANNED_REFUND_ANSWER =
+    `Our refund policy is in the Terms of Service at kloner.app/terms, which state: "${REFUND_TERMS_QUOTE}" ` +
+    "That is the full policy as written in the terms.";
+
+export const CANNED_CANCEL_ANSWER =
+    "You can cancel anytime from Settings, Billing & subscription. " +
+    "Cancelling revokes paid access immediately and your account reverts to the free plan right away, " +
+    "so paid features stop at cancellation. Cancelling during the 7-day trial avoids the first charge.";
+
+const REFUND_POLICY_HINTS = [
+    /\brefund (policy|terms|rules)\b/i,
+    /\b(what|how) (is|are) (your |the )?refund/i,
+    /\b(do|does) (you|kloner) (offer|give|do|allow) refunds?\b/i,
+    /\b(can|could) i (get|have|request) a refund\b/i,
+    /\b(am i|is it) (eligible|possible).{0,30}refund/i,
+    /\brefunds?\b.{0,40}\b(policy|terms|allowed|possible|available)\b/i,
+];
+
+const CANCEL_TIMING_HINTS = [
+    /\bhow do i cancel\b/i,
+    /\bcancel(l)?(ing|ation)?\b.{0,60}\b(when|what happens|take effect|effective|access|immediately|right away|end of)\b/i,
+    /\b(when|what happens).{0,60}\bcancel/i,
+    /\bif i cancel\b/i,
+];
+
+export type CannedSupportAnswer = { kind: "refund" | "cancel" | "refund_and_cancel"; text: string };
+
+export function getDeterministicSupportAnswer(question: string): CannedSupportAnswer | null {
+    const q = String(question || "");
+    if (!q.trim()) return null;
+    // A specific charge dispute is account-specific, not a policy
+    // question: let escalation detection handle it, never canned.
+    if (BILLING_DISPUTE_HINTS.some((p) => p.test(q))) return null;
+    const wantsRefund = REFUND_POLICY_HINTS.some((p) => p.test(q));
+    const wantsCancel = CANCEL_TIMING_HINTS.some((p) => p.test(q));
+    if (wantsRefund && wantsCancel) {
+        return { kind: "refund_and_cancel", text: `${CANNED_CANCEL_ANSWER}\n\n${CANNED_REFUND_ANSWER}` };
+    }
+    if (wantsRefund) return { kind: "refund", text: CANNED_REFUND_ANSWER };
+    if (wantsCancel) return { kind: "cancel", text: CANNED_CANCEL_ANSWER };
+    return null;
+}
