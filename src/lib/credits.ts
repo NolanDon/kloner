@@ -116,3 +116,127 @@ export function canConsumeCredit(
 
     return usedThisMonth < monthly;
 }
+
+const KNOWN_TIERS: readonly UserTier[] = ["free", "pro", "agency", "enterprise"];
+
+function asKnownTier(value: unknown): UserTier | null {
+    if (typeof value !== "string") return null;
+    const raw = value.trim().toLowerCase();
+    return (KNOWN_TIERS as readonly string[]).includes(raw) ? (raw as UserTier) : null;
+}
+
+/** Accepts a Date, a Firestore Timestamp-like value, epoch ms, or a date string. */
+function toEpochMs(value: unknown): number | null {
+    if (value instanceof Date) return value.getTime();
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value === "string" && value.trim()) {
+        const parsed = Date.parse(value);
+        return Number.isFinite(parsed) ? parsed : null;
+    }
+    if (value && typeof value === "object") {
+        const candidate = value as { toDate?: unknown; seconds?: unknown; _seconds?: unknown };
+        if (typeof candidate.toDate === "function") {
+            try {
+                const date = (candidate.toDate as () => unknown).call(value);
+                return date instanceof Date ? date.getTime() : null;
+            } catch {
+                return null;
+            }
+        }
+        const seconds = typeof candidate.seconds === "number"
+            ? candidate.seconds
+            : typeof candidate._seconds === "number"
+                ? candidate._seconds
+                : null;
+        if (seconds !== null && Number.isFinite(seconds)) return seconds * 1000;
+    }
+    return null;
+}
+
+/**
+ * Effective tier for display/gating from a `kloner_users` doc, mirroring the
+ * server rules: an unexpired credits override wins first (the trial-cancelled
+ * free cap in the ai-edits consume route), then an unexpired tier override
+ * (app/api/_lib/userTier.ts), then the stored tier. An unrecognized override
+ * tier counts as free, same as the server. Falls back to `fallbackTier`
+ * (e.g. the auth-claims tier, which does not reflect overrides). Returns
+ * null when nothing recognizable is known, so callers can use neutral copy
+ * instead of claiming a plan.
+ */
+export function resolveEffectiveTier(
+    data: Record<string, unknown> | null | undefined,
+    fallbackTier?: unknown,
+    now: Date = new Date(),
+): UserTier | null {
+    if (data && typeof data === "object") {
+        for (const [tierField, untilField] of [
+            ["creditsOverrideTier", "creditsOverrideUntil"],
+            ["tierOverrideTier", "tierOverrideUntil"],
+        ] as const) {
+            const overrideTier = typeof data[tierField] === "string" ? (data[tierField] as string).trim() : "";
+            const overrideUntilMs = toEpochMs(data[untilField]);
+            if (overrideTier && overrideUntilMs !== null && now.getTime() < overrideUntilMs) {
+                const normalized = overrideTier.toLowerCase();
+                return normalized === "pro" || normalized === "agency" || normalized === "free"
+                    ? (normalized as UserTier)
+                    : "free";
+            }
+        }
+        const storedTier = asKnownTier(data.tier);
+        if (storedTier) return storedTier;
+    }
+    return asKnownTier(fallbackTier);
+}
+
+export type AiEditCreditBucket = {
+    monthlyLimit?: unknown;
+    remaining?: unknown;
+    bonusRemaining?: unknown;
+} | null | undefined;
+
+function nonNegativeFloor(value: unknown): number | null {
+    return typeof value === "number" && Number.isFinite(value) && value >= 0
+        ? Math.floor(value)
+        : null;
+}
+
+/**
+ * Remaining AI edit credits to show/gate on, corrected for a stored bucket
+ * that was minted under a different tier than the effective one. The bucket
+ * has no `used` field, so usage is inferred as
+ * `monthlyLimit - monthlyRemaining` (purchased bonus credits are excluded
+ * from usage and preserved). When the stored limit already matches the
+ * effective tier, the stored remaining is returned untouched. Returns null
+ * when the balance is unknown (no bucket / no numeric remaining) or the
+ * effective tier is unlimited (enterprise), which callers treat as
+ * "do not block". Never invents credits beyond the effective tier limit
+ * plus any purchased bonus.
+ */
+export function deriveAiEditCreditsRemaining(
+    bucket: AiEditCreditBucket,
+    effectiveTier: UserTier | null | undefined,
+    trialing = false,
+): number | null {
+    if (!bucket || typeof bucket !== "object") return null;
+    const remaining = typeof bucket.remaining === "number" && Number.isFinite(bucket.remaining)
+        ? bucket.remaining
+        : null;
+    if (remaining === null) return null;
+
+    // Unknown tier: trust the stored bucket rather than guessing a limit.
+    if (!effectiveTier || effectiveTier === "unknown") return remaining;
+
+    const effectiveLimit = monthlyLimitFor(effectiveTier, "edit", trialing);
+    // 0 = unlimited (enterprise); null means "do not block".
+    if (!effectiveLimit) return null;
+
+    const storedLimit = nonNegativeFloor(bucket.monthlyLimit);
+    // Without a stored limit, usage cannot be inferred; keep the stored value.
+    if (storedLimit === null || storedLimit === effectiveLimit) return remaining;
+
+    const explicitBonus = nonNegativeFloor(bucket.bonusRemaining);
+    const bonus = explicitBonus ?? Math.max(0, Math.floor(remaining) - storedLimit);
+    const monthlyRemaining = Math.min(storedLimit, Math.max(0, Math.floor(remaining) - bonus));
+    const used = storedLimit - monthlyRemaining;
+    return Math.max(0, effectiveLimit - used) + bonus;
+}

@@ -15,6 +15,14 @@ const geminiClient = GEMINI_API_KEY ? new GoogleGenerativeAI(GEMINI_API_KEY) : n
 const GEMINI_CHAT_MODEL = "gemini-2.5-flash-lite";
 const GEMINI_EMBEDDING_MODEL = "gemini-embedding-001";
 
+// A hung Gemini call must not hang the helper: each generate attempt times
+// out, transient failures (429/5xx/timeout/network) retry once, and the
+// embedding lookup times out fast so lexical ranking still gets a chance.
+const GEMINI_CHAT_TIMEOUT_MS = 15_000;
+const GEMINI_EMBEDDING_TIMEOUT_MS = 5_000;
+const GEMINI_CHAT_MAX_ATTEMPTS = 2;
+const GEMINI_CHAT_RETRY_DELAY_MS = 500;
+
 type Sender = "user" | "ai" | "agent" | "system";
 
 type MessageDoc = {
@@ -68,23 +76,112 @@ function isGeminiSafetyOrRecitationError(err: unknown): boolean {
     );
 }
 
+// Numeric HTTP status from a Gemini SDK error, however it is carried:
+// GoogleGenerativeAIFetchError.status, a numeric/string statusCode, or the
+// "[400 Bad Request]" prefix the SDK puts in its message. Null when unknown
+// (network failure, abort/timeout).
+function geminiErrorStatus(err: unknown): number | null {
+    const raw =
+        (err as any)?.status ?? (err as any)?.statusCode ?? (err as any)?.response?.status;
+    if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+    if (typeof raw === "string" && /^\d{3}$/.test(raw.trim())) return Number(raw.trim());
+    const msg = String((err as any)?.message ?? err ?? "");
+    const match = msg.match(/\[(\d{3})\b/) ?? msg.match(/\bstatus(?: code)?[: ]+(\d{3})\b/i);
+    return match ? Number(match[1]) : null;
+}
+
+// Retry only what a second attempt can plausibly fix: 429, 5xx, and
+// timeout/network failures with no HTTP status. Never retry 400/401/403/404
+// (bad request / invalid key / unknown model) or safety/recitation blocks.
+function isTransientGeminiError(err: unknown): boolean {
+    const status = geminiErrorStatus(err);
+    // An HTTP status decides first: a 403 "API key blocked" is a key failure
+    // (no retry, logged), not a candidate safety block. True safety errors
+    // come from response.text() and carry no status.
+    if (status !== null) return status === 429 || status >= 500;
+    if (isGeminiSafetyOrRecitationError(err)) return false;
+    const name = String((err as any)?.name ?? "");
+    const code = String((err as any)?.code ?? (err as any)?.cause?.code ?? "");
+    const msg = String((err as any)?.message ?? err ?? "").toLowerCase();
+    return (
+        name === "GoogleGenerativeAIAbortError" ||
+        name === "AbortError" ||
+        name === "TimeoutError" ||
+        /^(ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|UND_ERR_)/.test(code) ||
+        msg.includes("request aborted") ||
+        msg.includes("timed out") ||
+        msg.includes("timeout") ||
+        msg.includes("fetch failed") ||
+        msg.includes("network") ||
+        msg.includes("socket hang up")
+    );
+}
+
+// Error text safe for logs/Slack: no URLs (SDK messages embed the request
+// URL), no key-looking values, bounded length, never user text.
+function sanitizedGeminiErrorMessage(err: unknown): string {
+    return String((err as any)?.message ?? err ?? "Unknown Gemini error")
+        .replace(/https?:\/\/\S+/g, "[url]")
+        .replace(/\b(key|api[_-]?key|token)=[^\s&]+/gi, "$1=[redacted]")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 300);
+}
+
+type GenerateSupportReplyResult = { text: string; attempts: number };
+
 async function generateSupportReply(
     modelName: string,
     systemPrompt: string,
     chatHistory: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }>,
-): Promise<string> {
+): Promise<GenerateSupportReplyResult> {
     if (!geminiClient) {
-        throw new Error("Gemini client not initialized");
+        // No key configured: not transient, no attempt was made. The caller
+        // logs it and answers from the docs instead of dead-ending the user.
+        const err = new Error("Gemini client not initialized") as Error & {
+            status?: number;
+            supportChatAttempts?: number;
+        };
+        err.status = 503;
+        err.supportChatAttempts = 0;
+        throw err;
     }
 
-    const model = geminiClient.getGenerativeModel({
-        model: modelName,
-        systemInstruction: systemPrompt,
-    });
+    let lastErr: unknown = null;
+    let attemptsMade = 0;
+    for (let attempt = 1; attempt <= GEMINI_CHAT_MAX_ATTEMPTS; attempt++) {
+        attemptsMade = attempt;
+        try {
+            // Fresh model/chat per attempt: a failed ChatSession queues later
+            // sends behind its internal send promise.
+            const model = geminiClient.getGenerativeModel({
+                model: modelName,
+                systemInstruction: systemPrompt,
+            });
+            const chat = model.startChat({ history: chatHistory });
+            // SDK requestOptions timeout (SingleRequestOptions on sendMessage).
+            const result = await chat.sendMessage("", { timeout: GEMINI_CHAT_TIMEOUT_MS });
+            const text = result.response.text().trim();
+            if (!text) {
+                const emptyErr = new Error("Gemini returned an empty reply") as Error & {
+                    status?: number;
+                };
+                emptyErr.status = 502;
+                throw emptyErr;
+            }
+            return { text, attempts: attempt };
+        } catch (err) {
+            lastErr = err;
+            if (attempt >= GEMINI_CHAT_MAX_ATTEMPTS || !isTransientGeminiError(err)) break;
+            await new Promise((resolve) => setTimeout(resolve, GEMINI_CHAT_RETRY_DELAY_MS));
+        }
+    }
 
-    const chat = model.startChat({ history: chatHistory });
-    const result = await chat.sendMessage("");
-    return result.response.text().trim();
+    const failure = (lastErr instanceof Error ? lastErr : new Error(String(lastErr))) as Error & {
+        supportChatAttempts?: number;
+    };
+    failure.supportChatAttempts = attemptsMade;
+    throw failure;
 }
 
 function cosineSim(a: number[], b: number[]): number {
@@ -121,16 +218,24 @@ async function loadSupportDocs(db: FirebaseFirestore.Firestore): Promise<Support
     return docs;
 }
 
-async function buildContextFromDocs(question: string): Promise<string | null> {
+type DocsContext = {
+    // Prompt context blob for Gemini, or null when nothing relevant.
+    context: string | null;
+    // Top ranked docs (vector when embedding worked, lexical otherwise),
+    // kept so a Gemini outage can still answer from the doc snippets.
+    topDocs: SupportDoc[];
+};
+
+async function buildContextFromDocs(question: string): Promise<DocsContext> {
     const db = getAdminDb();
     const docs = await loadSupportDocs(db);
     if (!docs.length) {
         console.warn("[support-chat] No support docs loaded from database");
-        return null;
+        return { context: null, topDocs: [] };
     }
 
     const normalizedQuestion = question.trim().toLowerCase();
-    if (!normalizedQuestion) return null;
+    if (!normalizedQuestion) return { context: null, topDocs: [] };
 
     const tokenize = (text: string): string[] =>
         text
@@ -158,7 +263,9 @@ async function buildContextFromDocs(question: string): Promise<string | null> {
         const embeddedDocs = docs.filter((doc) => Array.isArray(doc.embedding) && doc.embedding.length > 0);
         if (geminiClient && embeddedDocs.length > 0) {
             const embModel = geminiClient.getGenerativeModel({ model: GEMINI_EMBEDDING_MODEL });
-            const embRes = await embModel.embedContent(question);
+            const embRes = await embModel.embedContent(question, {
+                timeout: GEMINI_EMBEDDING_TIMEOUT_MS,
+            });
             const queryEmbedding = embRes.embedding?.values ? Array.from(embRes.embedding.values) : null;
 
             if (queryEmbedding && Array.isArray(queryEmbedding) && queryEmbedding.length > 0) {
@@ -183,12 +290,46 @@ async function buildContextFromDocs(question: string): Promise<string | null> {
     const top = ranked.filter((doc) => doc.score > 0).slice(0, 3);
     if (!top.length) {
         console.warn("[support-chat] No relevant support docs found for question");
-        return null;
+        return { context: null, topDocs: [] };
     }
 
-    return top
-        .map((doc) => `### ${doc.id}\n${doc.text.trim().slice(0, 3000)}`)
-        .join("\n\n---\n\n");
+    return {
+        context: top
+            .map((doc) => `### ${doc.id}\n${doc.text.trim().slice(0, 3000)}`)
+            .join("\n\n---\n\n"),
+        topDocs: top.map(({ id, text }) => ({ id, text })),
+    };
+}
+
+// Plain answer from the already-retrieved doc snippets, used when Gemini is
+// down so the helper never dead-ends on "Something failed". Doc text is the
+// same help content fed to Gemini; snippets are capped and markdown heading
+// markers stripped. Always ends with the human support address.
+function buildDocsFallbackReply(topDocs: SupportDoc[]): string {
+    const snippets = topDocs
+        .slice(0, 2)
+        .map((doc) =>
+            doc.text
+                .replace(/^#{1,6}\s+/gm, "")
+                .replace(/\n{3,}/g, "\n\n")
+                .trim()
+                .slice(0, 600),
+        )
+        .filter(Boolean);
+
+    if (!snippets.length) {
+        return (
+            "I could not reach the AI helper just now, and I do not have a help " +
+            "article that covers this. Please email support@kloner.app and we " +
+            "will help directly."
+        );
+    }
+
+    return (
+        "I could not reach the AI helper just now, but here is what our help " +
+        `docs say:\n\n${snippets.join("\n\n")}\n\n` +
+        "If that does not fix it, email support@kloner.app and we will help directly."
+    );
 }
 
 function tsToMs(v: any): number | null {
@@ -444,13 +585,9 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ ok: false, error: "Missing message text" }, { status: 400 });
         }
 
-        if (!geminiClient) {
-            console.error("[support-chat] Gemini API key not configured");
-            return NextResponse.json(
-                { ok: false, error: "AI service not configured. Please contact support." },
-                { status: 503 }
-            );
-        }
+        // No early 503 when Gemini is unconfigured/down: the chat is still
+        // created, docs are retrieved, the failure is logged as
+        // support.chat.model_failed, and the user gets a docs-based answer.
 
         const db = getAdminDb();
         let chatRef: FirebaseFirestore.DocumentReference;
@@ -564,12 +701,25 @@ export async function POST(req: NextRequest) {
                 return { role, text: data.text as string };
             });
 
-    const contextBlob = [
-        buildSupportPolicyContext(textRaw),
-        await buildContextFromDocs(textRaw),
-    ]
-        .filter(Boolean)
-        .join("\n\n---\n\n") || null;
+            // Doc retrieval failing must not kill the reply either: Gemini
+            // still gets the policy context, and the fallback degrades to
+            // the support@kloner.app pointer.
+            let docsContext: DocsContext = { context: null, topDocs: [] };
+            try {
+                docsContext = await buildContextFromDocs(textRaw);
+            } catch (docsErr) {
+                console.warn("[support-chat] support doc retrieval failed", {
+                    errorName: (docsErr as any)?.name,
+                    message: sanitizedGeminiErrorMessage(docsErr),
+                });
+            }
+
+            const contextBlob = [
+                buildSupportPolicyContext(textRaw),
+                docsContext.context,
+            ]
+                .filter(Boolean)
+                .join("\n\n---\n\n") || null;
 
             const baseSystem =
                 "You are the support assistant for Kloner, a tool for cloning and editing websites. " +
@@ -589,37 +739,101 @@ export async function POST(req: NextRequest) {
 
             let aiText = "";
             try {
-                try {
-                    aiText = await generateSupportReply(GEMINI_CHAT_MODEL, systemPrompt, chatHistory);
-                } catch (modelErr) {
-                    console.warn(`[support-chat] model failed: ${GEMINI_CHAT_MODEL}`, modelErr);
-                    if (isGeminiSafetyOrRecitationError(modelErr)) {
-                        aiText =
-                            "I can’t help with that request as written. Try rephrasing in your own words " +
-                            "(e.g. ask for a summary or ask about Kloner features), or contact support.";
-                    } else {
-                        throw modelErr;
-                    }
-                }
+                const reply = await generateSupportReply(
+                    GEMINI_CHAT_MODEL,
+                    systemPrompt,
+                    chatHistory,
+                );
+                aiText = reply.text;
             } catch (err) {
-                console.warn("[support-chat] primary model failed", err);
-                await captureException({
-                    source: "vercel",
-                    error: err,
-                    route: req.nextUrl?.pathname,
-                    method: "POST",
-                    action: "support.chat.model_failed",
-                    statusCode: (err as any)?.status || 500,
-                    service: "support-chat",
-                    url: req.url,
-                    extra: { chatId: chatRef.id, model: GEMINI_CHAT_MODEL },
-                });
+                if (geminiErrorStatus(err) === null && isGeminiSafetyOrRecitationError(err)) {
+                    // Safety/recitation refusal behavior unchanged, not logged
+                    // as a model failure. (An HTTP-status error mentioning
+                    // "blocked", e.g. a blocked API key, is a model failure
+                    // and falls through to logging + docs fallback.)
+                    aiText =
+                        "I can’t help with that request as written. Try rephrasing in your own words " +
+                        "(e.g. ask for a summary or ask about Kloner features), or contact support.";
+                } else {
+                    // Normalize to a numeric >=400 status: captureException
+                    // drops events whose statusCode is not a number >=400
+                    // (below_threshold), which silently ate failures before.
+                    const geminiStatus = geminiErrorStatus(err);
+                    const statusCode =
+                        geminiStatus !== null && geminiStatus >= 400 ? geminiStatus : 502;
+                    const attempts =
+                        typeof (err as any)?.supportChatAttempts === "number"
+                            ? (err as any).supportChatAttempts
+                            : 1;
+                    const errorName = String((err as any)?.name || "Error");
+                    const safeMessage = sanitizedGeminiErrorMessage(err);
+
+                    // Always in the server log, even if Slack dedupe/webhook
+                    // swallows the alert. No user text, no secret values.
+                    console.error("[support-chat] support.chat.model_failed", {
+                        status: statusCode,
+                        model: GEMINI_CHAT_MODEL,
+                        attempts,
+                        chatId: chatRef.id,
+                        errorName,
+                        message: safeMessage,
+                    });
+
+                    try {
+                        // Awaited, and the result checked: captureException
+                        // never throws for store/Slack failures, it returns
+                        // { delivered: false, reason }. chatId in the message
+                        // keeps the Slack dedupe fingerprint per-chat, so a
+                        // repeat of an old identical error still alerts once
+                        // for this chat instead of never.
+                        const logError = new Error(
+                            `support.chat.model_failed model=${GEMINI_CHAT_MODEL} ` +
+                                `status=${statusCode} attempts=${attempts} ` +
+                                `chatId=${chatRef.id}: ${safeMessage}`,
+                        );
+                        logError.name = errorName;
+                        const captured = await captureException({
+                            source: "vercel",
+                            error: logError,
+                            route: req.nextUrl?.pathname,
+                            method: "POST",
+                            action: "support.chat.model_failed",
+                            statusCode,
+                            service: "support-chat",
+                            url: req.url,
+                            extra: {
+                                chatId: chatRef.id,
+                                model: GEMINI_CHAT_MODEL,
+                                attempts,
+                                geminiStatus: statusCode,
+                            },
+                        });
+                        if (!captured?.delivered) {
+                            console.error(
+                                "[support-chat] support.chat.model_failed not delivered to Slack",
+                                {
+                                    reason: (captured as any)?.reason,
+                                    status: statusCode,
+                                    model: GEMINI_CHAT_MODEL,
+                                    attempts,
+                                    chatId: chatRef.id,
+                                },
+                            );
+                        }
+                    } catch (logErr) {
+                        // Logging must never take the reply down with it.
+                        console.error("[support-chat] model_failed logging threw", {
+                            errorName: (logErr as any)?.name,
+                            message: sanitizedGeminiErrorMessage(logErr),
+                        });
+                    }
+
+                    aiText = buildDocsFallbackReply(docsContext.topDocs);
+                }
             }
 
             if (!aiText) {
-                aiText =
-                    "Something failed. Please try again in a minute, " +
-                    "or contact support and we’ll help directly.";
+                aiText = buildDocsFallbackReply(docsContext.topDocs);
             }
 
             if (aiText) {

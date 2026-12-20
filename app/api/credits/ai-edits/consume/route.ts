@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertCsrf, verifySession, getAdminDb } from "@/app/api/_lib/auth";
-import { monthlyLimitFor, TRIAL_AI_EDIT_CHANGE_LIMIT, type UserTier } from "@/src/lib/credits";
+import { deriveAiEditCreditsRemaining, monthlyLimitFor, TRIAL_AI_EDIT_CHANGE_LIMIT, type UserTier } from "@/src/lib/credits";
 import { getAuthoritativeUserTier } from "@/app/api/_lib/userTier";
 import { captureCriticalEvent, captureException } from "@/lib/observability";
 import { getAuthoritativeAiEditCreditCost } from "@/src/lib/aiEditCredits";
@@ -158,7 +158,7 @@ export async function POST(req: NextRequest) {
                     // If the period is inactive/expired, monthly credits reset but top-ups remain.
                     finalRemaining =
                         active && existingRemaining !== null
-                            ? existingRemaining
+                            ? deriveAiEditCreditsRemaining(bucket, effectiveTier, finalIsTrialing) ?? existingRemaining
                             : limit + inferredBonus;
                     ok = true;
                     return;
@@ -210,9 +210,12 @@ export async function POST(req: NextRequest) {
 
             // IMPORTANT: remaining may be greater than the monthlyLimit due to paid credit top-ups.
             // Never cap it down to the tier limit here, otherwise top-ups appear to "reset" after a spend.
+            // Stored bucket may be minted under a different tier (e.g. free
+            // bucket, Pro override): derive remaining from effective limit
+            // minus inferred usage so override users are not blocked at 0.
             const startRemaining =
                 active && existingRemaining !== null
-                    ? existingRemaining
+                    ? deriveAiEditCreditsRemaining(bucket, effectiveTier, finalIsTrialing) ?? existingRemaining
                     : limit + inferredBonus;
 
             if (startRemaining < cost) {

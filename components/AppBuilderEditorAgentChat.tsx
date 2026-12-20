@@ -38,6 +38,9 @@ import {
     isEditPlanJobActiveStatus as isActiveEditPlanJobStatus,
     isEditPlanJobExpiredByQueueAge,
     isEditPlanJobTerminalStatus,
+    shouldResumeWorkspaceV3JobPoll,
+    canRevertTimelineCheckpoint,
+    workspaceV3JobKey,
     type AppEmbeddingEditPlanJobStatus,
     type AppEmbeddingEditPlanProposal,
     type AppEmbeddingEditPlanOp,
@@ -52,7 +55,12 @@ import {
     planWouldSwitchFramework,
 } from "@/src/lib/projectFramework";
 import { BASIC_MONTHLY_PRICE_USD } from "@/src/lib/billingAccess";
-import { TRIAL_AI_EDIT_CHANGE_LIMIT } from "@/src/lib/credits";
+import {
+    TRIAL_AI_EDIT_CHANGE_LIMIT,
+    deriveAiEditCreditsRemaining,
+    resolveEffectiveTier,
+    type UserTier,
+} from "@/src/lib/credits";
 import { deriveEmbeddingCurrentPath } from "@/src/lib/embeddingCurrentPath";
 import {
     buildChatRestorePointRevertSuccessMessage,
@@ -970,7 +978,7 @@ function sanitizeAssistantContent(text: unknown): string {
 }
 
 function isRetryableAiStatus(status: number | null | undefined): boolean {
-    return status === 422 || status === 429 || status === 500 || status === 502;
+    return status === 422 || status === 429 || status === 500 || status === 502 || status === 504;
 }
 
 function isUserRetryableAiStatus(status: number | null | undefined): boolean {
@@ -1089,6 +1097,9 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
     const TOPUP_COMING_SOON = false;
     const allowDatabaseSetupUi = process.env.NODE_ENV !== "production";
     const [aiCreditsRemaining, setAiCreditsRemaining] = useState<number | null>(null);
+    // Effective tier from the user doc (override-aware); null until the first
+    // snapshot lands or when no recognizable tier is known.
+    const [effectiveTier, setEffectiveTier] = useState<UserTier | null>(null);
     const [isTrialing, setIsTrialing] = useState(false);
     const [trialAiChangesRemaining, setTrialAiChangesRemaining] = useState<number | null>(null);
     const [showCreditsAccuracyNotice, setShowCreditsAccuracyNotice] = useState(true);
@@ -1140,7 +1151,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
     const topupCurrency = (topupConfig?.currency ?? "usd").toLowerCase();
     const selectedTopupAmount = (topupCredits * topupUnitCents) / 100;
     const showProUpgradeAlternative =
-        topupCurrency === "usd" && (userTier === "free" || userTier == null);
+        topupCurrency === "usd" && ((effectiveTier ?? userTier) === "free" || (effectiveTier ?? userTier) == null);
     const proSavingsPct =
         selectedTopupAmount > PRO_MONTHLY_PRICE_USD
             ? Math.max(
@@ -1275,6 +1286,36 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
     const [freeCompileFixContext, setFreeCompileFixContext] = useState<CompileErrorQuickFixContext | null>(null);
     const [isLoading, setIsLoading] = useState(false);
     const trialAiChangeLimitReached = isTrialing && trialAiChangesRemaining === 0 && !isLoading;
+    // Out-of-credits banner copy follows the effective tier. Paid tiers get
+    // add-credits copy, never "free plan"; unknown tier stays neutral.
+    const bannerTier = effectiveTier ?? (userTier === "free" || userTier === "pro" || userTier === "agency" || userTier === "enterprise" ? userTier : null);
+    const creditsBanner = isTrialing
+        ? {
+            title: "You’ve hit the limit on your trial",
+            body: "You’ve used all of your trial AI edit credits. Upgrade to keep building inside the editor.",
+            actionLabel: "Upgrade now",
+            action: () => onRequestUpgradePaywall?.(),
+        }
+        : bannerTier === "pro" || bannerTier === "agency" || bannerTier === "enterprise"
+            ? {
+                title: `You’ve hit the limit on your ${bannerTier === "agency" ? "Agency" : bannerTier === "enterprise" ? "Enterprise" : "Pro"} plan`,
+                body: "You’ve used all of your AI edit credits for this month. Add credits to keep building, or wait for your monthly credits to reset.",
+                actionLabel: "Add credits",
+                action: () => setTopupModalOpen(true),
+            }
+            : bannerTier === "free"
+                ? {
+                    title: "You’ve hit the limit on your free plan",
+                    body: "You’ve used all of your free AI edit credits. Upgrade to keep building inside the editor.",
+                    actionLabel: "Upgrade now",
+                    action: () => onRequestUpgradePaywall?.(),
+                }
+                : {
+                    title: "You’ve hit your AI edit credit limit",
+                    body: "You’ve used all of your AI edit credits. Add credits or upgrade to keep building inside the editor.",
+                    actionLabel: "Upgrade now",
+                    action: () => onRequestUpgradePaywall?.(),
+                };
     const [isHydrated, setIsHydrated] = useState(false);
     const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
     const [currentCheckpoint, setCurrentCheckpoint] = useState<string | null>(null);
@@ -1315,6 +1356,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
     const [activeEditPlanJob, setActiveEditPlanJob] = useState<AppEmbeddingEditPlanJobStatus | null>(null);
     const v3ActiveJobRef = useRef<AppEmbeddingEditPlanJobStatus | null>(null);
     const v3RunTokenRef = useRef<string | null>(null);
+    const v3PollerJobKeyRef = useRef<string | null>(null);
     const [editPlanStatusMessageId, setEditPlanStatusMessageId] = useState<string | null>(null);
     const [editPlanFilesCardMessageId, setEditPlanFilesCardMessageId] = useState<string | null>(null);
     const [showRestorePointsPanel, setShowRestorePointsPanel] = useState(false);
@@ -2724,14 +2766,18 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                 (snap) => {
                     const data = snap.exists() ? (snap.data() as any) : null;
                     const bucket = data?.["credits.aiEdits"] || data?.credits?.aiEdits || null;
-                    const remaining = typeof bucket?.remaining === "number" ? bucket.remaining : null;
                     const trialing = data?.stripeStatus === "trialing" && data?.tierOverrideReason !== "trial_cancelled";
                     const usedChanges = typeof data?.trialAiChangesUsed === "number" && Number.isFinite(data.trialAiChangesUsed)
                         ? Math.max(0, Math.floor(data.trialAiChangesUsed))
                         : 0;
+                    // The stored bucket may have been minted under another tier
+                    // (e.g. free 2-credit pool, then a Pro override). Derive the
+                    // balance from the effective tier instead of trusting it raw.
+                    const tier = resolveEffectiveTier(data, userTier);
+                    setEffectiveTier(tier);
                     setIsTrialing(trialing);
                     setTrialAiChangesRemaining(trialing ? Math.max(0, TRIAL_AI_EDIT_CHANGE_LIMIT - usedChanges) : null);
-                    setAiCreditsRemaining(Number.isFinite(remaining) ? remaining : null);
+                    setAiCreditsRemaining(deriveAiEditCreditsRemaining(bucket, tier, trialing));
                 },
                 (err) => {
                     console.error("Firestore listener error (ai edits credits)", err);
@@ -2752,7 +2798,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                 console.warn("Firestore unsubscribe error (ai edits credits)", err);
             }
         };
-    }, [user?.uid]);
+    }, [user?.uid, userTier]);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -5482,6 +5528,11 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
         },
     ): Promise<{ ok: boolean; errorMessage?: string }> => {
         if (!restoreId || isRestoreBusy) return { ok: false, errorMessage: "Could not undo — try again." };
+        if (!canRevertTimelineCheckpoint({ isLoading, activeJobStatus: activeEditPlanJob?.status })) {
+            const errorMessage = "Wait for the current AI update to finish before reverting. Reverting now could be overwritten when it applies.";
+            setMessages(prev => [...prev, { id: `restore_blocked_${Date.now()}`, role: "assistant", content: errorMessage, timestamp: new Date(), type: "text" }]);
+            return { ok: false, errorMessage };
+        }
         setIsRestoreBusy(true);
 
         const previousFiles: { [path: string]: { content: string; lastModified: number } } = {};
@@ -5498,24 +5549,18 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                 headers.Authorization = `Bearer ${idToken}`;
             }
 
-            const v1Res = await fetchWithScopeRetry(
-                `/api/v1/app-embeddings/restore-points/${encodeURIComponent(restoreId)}/revert`,
-                { method: "POST", headers, body: JSON.stringify({ appId }) },
-                { retryLabel: "revert restore point" }
+            // The app-builder apply route is the one real entry point: it
+            // forwards workspace (V3/manual) points to the backend revert
+            // and applies legacy points itself. The old first call to
+            // /api/v1/app-embeddings/restore-points/:id/revert had no route
+            // anywhere and always burned a 404 through the Firebase
+            // fallback rewrite before this call ran.
+            const res = await fetchWithScopeRetry(
+                `/api/app-builder/${appId}/restore-points/${encodeURIComponent(restoreId)}/apply`,
+                { method: "POST", headers, body: JSON.stringify(options?.rollbackToCheckpoint ? { rollbackToCheckpoint: true } : {}) },
+                { retryLabel: "apply restore point" }
             );
-
-            let res = v1Res;
-            let data = await v1Res.json().catch(() => null);
-
-            // Backward-compatible fallback for environments that still use app-builder restore routes.
-            if (!v1Res.ok && v1Res.status === 404) {
-                res = await fetchWithScopeRetry(
-                    `/api/app-builder/${appId}/restore-points/${restoreId}/apply`,
-                    { method: "POST", headers, body: JSON.stringify(options?.rollbackToCheckpoint ? { rollbackToCheckpoint: true } : {}) },
-                    { retryLabel: "apply restore point" }
-                );
-                data = await res.json().catch(() => null);
-            }
+            const data = await res.json().catch(() => null);
 
             if (!res.ok || !data?.ok) {
                 const normalizedError = getRestoreErrorMessage(
@@ -5533,7 +5578,13 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                 : typeof data?.restorePointId === "string"
                     ? data.restorePointId
                     : null;
-            if (newId) setLastRestorePointId(newId);
+            if (!newId) {
+                // Both apply paths return the inverse restore point id on a
+                // real apply. An ok without one is not proof anything was
+                // restored; surface it instead of a false success toast.
+                throw new Error("Restore could not be confirmed. Your project was not changed; please try again.");
+            }
+            setLastRestorePointId(newId);
 
             setEditHistory((prev) => {
                 const nextUndoStack = prev.undoStack.filter((entry) => entry.restorePointId !== restoreId);
@@ -5611,7 +5662,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
         } finally {
             setIsRestoreBusy(false);
         }
-    }, [appId, fetchRestorePoints, fetchWithScopeRetry, files, getRestoreErrorMessage, isRestoreBusy, onFilesReplace, onRestoreApplied, syncFilesFromServer, user?.getIdToken, withCsrfHeaders]);
+    }, [activeEditPlanJob?.status, appId, fetchRestorePoints, fetchWithScopeRetry, files, getRestoreErrorMessage, isLoading, isRestoreBusy, onFilesReplace, onRestoreApplied, syncFilesFromServer, user?.getIdToken, withCsrfHeaders]);
 
     const getStatusMessageForAction = useCallback((label?: string) => {
         const v = (label || "").toLowerCase();
@@ -5862,6 +5913,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
         };
 
         setV3Job(queued.data);
+        v3PollerJobKeyRef.current = workspaceV3JobKey(normalizeEmbeddingEditPlanJobStatus(queued.data)) || statusUrl;
         const startedAt = Date.now();
         let runtimeVerificationPreviewRefreshes = 0;
         let statusReadFailures = 0;
@@ -6042,7 +6094,11 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
         };
 
         let detachedFromChat = false;
-        const backgroundPoll = pollUntilTerminal().catch((error) => {
+        const backgroundPoll = pollUntilTerminal().finally(() => {
+            if (v3PollerJobKeyRef.current === (workspaceV3JobKey(v3ActiveJobRef.current) || statusUrl)) {
+                v3PollerJobKeyRef.current = null;
+            }
+        }).catch((error) => {
             if (!isCurrentRun()) return;
             if (!detachedFromChat) throw error;
             const message = String(error?.message || error || "Workspace Autonomy V3 failed while finishing in the background.");
@@ -6076,6 +6132,95 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
     // instance forever and the post-edit timeline refresh silently
     // no-ops.
     }, [appId, bootstrapAppScope, commitV3TerminalMessage, dispatchAiAgentEvent, fetchRestorePoints, refreshV3Preview, user?.uid, withCsrfHeaders]);
+
+    // Resume polling a V3 job restored from storage after a reload. Without
+    // this, the restored non-terminal job shows the working loader forever:
+    // the legacy poll effect skips V3 and the original background poll died
+    // with the previous page (Dec 19 2026 retest).
+    useEffect(() => {
+        if (!shouldResumeWorkspaceV3JobPoll({ agentMode, job: activeEditPlanJob, livePollerJobKey: v3PollerJobKeyRef.current })) return;
+        const statusUrl = String(activeEditPlanJob?.statusUrl || "");
+        const jobKey = workspaceV3JobKey(activeEditPlanJob) || statusUrl;
+        v3PollerJobKeyRef.current = jobKey;
+        let cancelled = false;
+        let verificationRefreshes = 0;
+        const startedAt = Date.now();
+        void (async () => {
+            try {
+                while (!cancelled && Date.now() - startedAt < 900_000) {
+                    const snapshot = await fetchEmbeddingEditPlanJobStatus(statusUrl, {});
+                    if (cancelled) return;
+                    if (!snapshot.ok || !snapshot.data) {
+                        await new Promise((resolve) => setTimeout(resolve, 5_000));
+                        continue;
+                    }
+                    const job = { ...snapshot.data, agentMode: "workspace_autonomy_v3" } as AppEmbeddingEditPlanJobStatus;
+                    v3ActiveJobRef.current = job;
+                    setActiveEditPlanJob(job);
+                    const stage = String(job.stage || "").toLowerCase();
+                    if ((stage === "runtime_verification" && verificationRefreshes === 0)
+                        || (stage === "runtime_verification_retry" && verificationRefreshes === 1)) {
+                        verificationRefreshes += 1;
+                        void refreshV3Preview(`runtime-verification-resume:${verificationRefreshes}:${job.jobId || jobKey}`).catch(() => {});
+                    }
+                    if (!isEditPlanJobTerminalStatus(job.status)) {
+                        await new Promise((resolve) => setTimeout(resolve, getWorkspaceAutonomyV3PollDelayMs(Date.now() - startedAt)));
+                        continue;
+                    }
+                    const result: any = (snapshot.data as any)?.result || (snapshot.data as any)?.job?.result || null;
+                    if (typeof result?.billing?.remaining === "number") setAiCreditsRemaining(result.billing.remaining);
+                    const changedFiles = Array.isArray(result?.changedFiles) ? result.changedFiles : [];
+                    if (job.status === "completed" && result && Array.isArray(result.changedFiles)) {
+                        if (changedFiles.length > 0 && verificationRefreshes === 0) {
+                            await refreshV3Preview(`job-resume:${job.jobId || jobKey}`).catch(() => {});
+                        }
+                        const summary = stripWorkspaceInternalSummaryMetadata(String(result.summary || ""));
+                        commitV3TerminalMessage({
+                            id: `v3_completed_${job.jobId || jobKey}`,
+                            content: changedFiles.length > 0
+                                ? `${summary && !/^Updated\s+\d+\s+file/i.test(summary) ? summary : "I’ve finished your update. Take a look and let me know what you think."}\n\nThe project checks passed and I refreshed the preview. You can undo this change below.`
+                                : summary && summary !== "No changes were made."
+                                    ? summary
+                                    : "I finished reviewing your request, but no files changed. The requested result may already be in place—please check the preview.",
+                            workspaceRestore: result.restorePointId ? { pointId: result.restorePointId } : undefined,
+                            debugDetails: `Files: ${changedFiles.join(", ")}\nRestore point: ${result.restorePointId || "none"}`,
+                        });
+                        void fetchRestorePoints().catch(() => null);
+                    } else if (job.status === "expired") {
+                        commitV3TerminalMessage({
+                            id: `v3_expired_${job.jobId || jobKey}`,
+                            content: "I couldn’t get started this time, so no changes were made. Please send your request again.",
+                        });
+                    } else {
+                        const failedSummary = String(result?.summary || result?.error || "").trim();
+                        commitV3TerminalMessage({
+                            id: `v3_failed_${job.jobId || jobKey}`,
+                            content: changedFiles.length > 0
+                                ? `I saved your changes, but the update did not pass verification. ${failedSummary || "Check the preview before keeping the change; you can undo it below."}`
+                                : failedSummary || "I couldn’t finish this update, and no changes were saved. Please try again.",
+                            workspaceRestore: result?.restorePointId ? { pointId: result.restorePointId } : undefined,
+                        });
+                        if (changedFiles.length > 0) void refreshV3Preview(`saved-failure-resume:${job.jobId || jobKey}`).catch(() => {});
+                    }
+                    return;
+                }
+                if (!cancelled) {
+                    commitV3TerminalMessage({
+                        id: `v3_resume_timeout_${jobKey}`,
+                        content: "I couldn’t confirm whether your update finished. Check the preview before sending the request again. If it hasn’t changed, refresh the editor and try once more.",
+                    });
+                    v3ActiveJobRef.current = null;
+                    setActiveEditPlanJob(null);
+                }
+            } finally {
+                if (v3PollerJobKeyRef.current === jobKey) v3PollerJobKeyRef.current = null;
+            }
+        })();
+        return () => { cancelled = true; };
+        // activeEditPlanJob identity changes on every poll tick; keying this
+        // effect on it would restart the loop. It runs once per restored job.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [agentMode, activeEditPlanJob?.jobId, activeEditPlanJob?.statusUrl]);
 
     const uploadChatImages = async (images: File[]) => {
         if (uploadingImage || isLoading || chatDisabled) return;
@@ -6566,23 +6711,59 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                 });
 
                 const headers = await withCsrfHeaders();
-                const quickResponse = await fetch(`/api/app-builder/${appId}/ask`, {
-                    method: "POST",
-                    headers,
-                    body: JSON.stringify({
-                        appId,
-                        question: messageInput,
-                        currentFile: selectedCurrentFile || null,
-                        currentFileContent: selectedCurrentFile ? files[selectedCurrentFile]?.content || null : null,
-                        recentConversation: conversationTail,
-                        conversationHistory: messages.slice(-12).map((entry) => ({
-                            role: entry.role,
-                            content: entry.content,
-                        })),
-                    }),
-                });
+                // Hard 60s cap: without it a hung Ask request left the chat
+                // loading forever. The timer covers the body read too.
+                const askController = new AbortController();
+                let askTimedOut = false;
+                const askTimeoutId = window.setTimeout(() => {
+                    askTimedOut = true;
+                    askController.abort();
+                }, 60_000);
+                let quickResponse: Response;
+                let quickJson: any;
+                try {
+                    quickResponse = await fetch(`/api/app-builder/${appId}/ask`, {
+                        method: "POST",
+                        headers,
+                        signal: askController.signal,
+                        body: JSON.stringify({
+                            appId,
+                            question: messageInput,
+                            currentFile: selectedCurrentFile || null,
+                            currentFileContent: selectedCurrentFile ? files[selectedCurrentFile]?.content || null : null,
+                            recentConversation: conversationTail,
+                            conversationHistory: messages.slice(-12).map((entry) => ({
+                                role: entry.role,
+                                content: entry.content,
+                            })),
+                        }),
+                    });
 
-                const quickJson = await quickResponse.json().catch(() => ({} as any));
+                    quickJson = await quickResponse.json().catch(() => ({} as any));
+                } catch (askError) {
+                    if (!askTimedOut) throw askError;
+                    dispatchAiAgentEvent("quick_question_timeout", {
+                        appId,
+                        userId: user?.uid || null,
+                        timeoutMs: 60_000,
+                    });
+                    setMessages((prev) => [
+                        ...prev,
+                        {
+                            id: `quick_timeout_${Date.now()}`,
+                            role: "assistant",
+                            content: "That question took too long to answer, so I stopped waiting. Please try asking again.",
+                            timestamp: new Date(),
+                            type: "text",
+                            retryPrompt: messageInput,
+                            retryStatus: 504,
+                        },
+                    ]);
+                    setIsLoading(false);
+                    return;
+                } finally {
+                    window.clearTimeout(askTimeoutId);
+                }
                 if (!quickResponse.ok) {
                     throw Object.assign(new Error(quickJson?.error || quickJson?.message || getEmbeddingSearchErrorMessage(quickResponse.status, quickJson?.code || null, quickJson?.error || quickJson?.message || null)), {
                         status: quickResponse.status,
@@ -7570,7 +7751,9 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                 content: retryable
                     ? status === 422
                         ? "I found the page and searched nearby files, but I couldn’t make a safe edit from the request as written. Tell me the exact section, file, or text you want changed, and I’ll apply that directly."
-                        : "That request failed temporarily. Use retry to try again."
+                        : status === 504
+                            ? userFacingErrorMessage
+                            : "That request failed temporarily. Use retry to try again."
                     : userRetryable
                         ? userFacingErrorMessage
                         : "Sorry, I couldn’t complete that request right now. Please try again in a few minutes.",
@@ -7794,7 +7977,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                                 restorePoints.map((rp) => {
                                     const rpLabel = String(rp.label || "Restore point").trim() || "Restore point";
                                     const rpTime = formatRestorePointCreatedAt(rp.createdAt);
-                                    const canRevert = !isRestoreBusy;
+                                    const canRevert = canRevertTimelineCheckpoint({ isRestoreBusy, isLoading, activeJobStatus: activeEditPlanJob?.status });
                                     return (
                                         <div key={rp.id} className="rounded-xl border border-neutral-200 bg-white px-3 py-2.5 shadow-sm">
                                             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -7817,6 +8000,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                                                         });
                                                     }}
                                                     disabled={!canRevert}
+                                                    title={canRevert ? undefined : "Wait for the current AI update to finish before reverting"}
                                                     className="inline-flex items-center justify-center rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 shadow-sm transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50"
                                                 >
                                                     Revert
@@ -9275,16 +9459,16 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
 
                 {typeof aiCreditsRemaining === "number" && aiCreditsRemaining <= 0 ? (
                     <div className="mb-3 rounded-2xl border border-[#FF8D21]/20 bg-[#FF8D21]/8 px-4 py-3 shadow-sm">
-                        <div className="text-sm font-semibold text-neutral-900">You’ve hit the limit on your free plan</div>
+                        <div className="text-sm font-semibold text-neutral-900">{creditsBanner.title}</div>
                         <p className="mt-1 text-xs leading-5 text-neutral-600">
-                            You’ve used all of your free AI edit credits. Upgrade to keep building inside the editor.
+                            {creditsBanner.body}
                         </p>
                         <button
                             type="button"
-                            onClick={() => onRequestUpgradePaywall?.()}
+                            onClick={creditsBanner.action}
                             className="mt-3 inline-flex items-center justify-center rounded-full bg-[#FF8D21] px-4 py-2 text-xs font-semibold text-white shadow-[0_10px_24px_rgba(255,141,33,0.18)] transition hover:bg-[#D96E11]"
                         >
-                            Upgrade now
+                            {creditsBanner.actionLabel}
                         </button>
                     </div>
                 ) : null}

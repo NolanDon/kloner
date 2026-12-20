@@ -2102,8 +2102,40 @@ export default function AppBuilderEditor({
         sessionExpiredRedirectingRef.current = true;
         try {
             console.warn("[auth] app builder session expired", source || "unknown");
+            // A dead server session cookie (or a draft the API refuses) is
+            // not proof the Firebase account is gone. The files-load
+            // callers reach here only after a forced token refresh +
+            // re-bootstrap + one retry, so preserve the Firebase auth the
+            // dashboard relies on unless there is truly no user left after
+            // one last refresh attempt below.
+            // Clearing the client caches only drops the bootstrap stamp /
+            // CSRF / tier caches, forcing a real re-bootstrap next load; it
+            // does not touch the Firebase session or the session cookie.
             resetAuthClientCaches();
-            await firebaseSignOut(auth).catch(() => null);
+            let hasLiveUser = false;
+            const currentUser = auth?.currentUser ?? null;
+            if (currentUser) {
+                try {
+                    await currentUser.getIdToken(true);
+                    hasLiveUser = Boolean(auth?.currentUser);
+                } catch (refreshErr: any) {
+                    console.warn("[auth] Firebase token refresh failed on session expiry", refreshErr);
+                    // Only an account/token rejection proves the user is
+                    // gone. A network failure during refresh must not kill
+                    // a dashboard session that may still be perfectly live.
+                    const code = String(refreshErr?.code || "").toLowerCase();
+                    hasLiveUser = Boolean(auth?.currentUser) && ![
+                        "auth/user-not-found",
+                        "auth/user-disabled",
+                        "auth/user-token-expired",
+                        "auth/invalid-user-token",
+                        "auth/token-expired",
+                    ].includes(code);
+                }
+            }
+            if (!hasLiveUser) {
+                await firebaseSignOut(auth).catch(() => null);
+            }
         } finally {
             const nextPath =
                 typeof window !== "undefined"
@@ -2168,19 +2200,26 @@ export default function AppBuilderEditor({
                     const runId = ++filesHydrationRunIdRef.current;
                     setFilesHydrationProgress(1);
                     advanceFilesHydrationProgress(6);
-                    await bootstrapServerSession({
+                    const bootstrapped = await bootstrapServerSession({
                         forceRefresh: forceRefreshToken,
                         minIntervalMs: forceRefreshToken ? 0 : 10 * 60 * 1000,
                         timeoutMs: 12_000,
                         reason: "app_builder_load",
                     }).catch(() => false);
+                    if (!bootstrapped) {
+                        // Not fatal yet: the Authorization header below can
+                        // still authenticate the files fetch, and a 401/403
+                        // gets one forced-refresh retry before expiry.
+                        console.warn("[app-builder] server session bootstrap failed before files load", { appId });
+                    }
                     advanceFilesHydrationProgress(14);
 
-                    const authHeaders = await getOptionalAuthHeaders(forceRefreshToken);
+                    let authHeaders = await getOptionalAuthHeaders(forceRefreshToken);
                     advanceFilesHydrationProgress(20);
                     let attempt = 0;
                     let delayMs = 500;
                     const maxAttempts = 24;
+                    let authRetryDone = false;
                     let lastNotFound: { status: number; message: string } | null = null;
 
                     while (attempt < maxAttempts && runId === filesHydrationRunIdRef.current) {
@@ -2195,6 +2234,34 @@ export default function AppBuilderEditor({
                         advanceFilesHydrationProgress(48);
 
                         if (res.status === 401 || res.status === 403) {
+                            if (!authRetryDone) {
+                                // The session cookie can be dead while the
+                                // bootstrap stamp cache still claims it is
+                                // fresh. Force a new Firebase ID token,
+                                // re-bootstrap the server session bypassing
+                                // that stamp, and retry the fetch once
+                                // before declaring the session expired.
+                                authRetryDone = true;
+                                console.warn("[app-builder] files load unauthorized; refreshing token and retrying once", {
+                                    appId,
+                                    status: res.status,
+                                });
+                                await user.getIdToken(true).catch((refreshErr) => {
+                                    console.warn("[app-builder] forced Firebase token refresh failed", refreshErr);
+                                    return null;
+                                });
+                                const reBootstrapped = await bootstrapServerSession({
+                                    forceRefresh: true,
+                                    minIntervalMs: 0,
+                                    timeoutMs: 12_000,
+                                    reason: "app_builder_load_unauthorized_retry",
+                                }).catch(() => false);
+                                if (!reBootstrapped) {
+                                    console.warn("[app-builder] server session re-bootstrap failed on unauthorized retry", { appId });
+                                }
+                                authHeaders = await getOptionalAuthHeaders(true);
+                                continue;
+                            }
                             await handleSessionExpired("app_builder_load_unauthorized");
                             return null;
                         }
@@ -2283,7 +2350,7 @@ export default function AppBuilderEditor({
                 }
             }
         },
-        [advanceFilesHydrationProgress, appId, beginFilesHydrationActivity, clearFilesHydrationTimer, endFilesHydrationActivity, handleSessionExpired, user],
+        [advanceFilesHydrationProgress, appId, beginFilesHydrationActivity, clearFilesHydrationTimer, endFilesHydrationActivity, getOptionalAuthHeaders, handleSessionExpired, user],
     );
 
     const [currentFile, setCurrentFile] = useState<string | null>(null);
@@ -5497,12 +5564,21 @@ export default function AppBuilderEditor({
                 filesHydrationActivityStarted = true;
 
                 const fetchFiles = async (forceRefreshToken: boolean) => {
-                    await bootstrapServerSession({
+                    const bootstrapped = await bootstrapServerSession({
                         forceRefresh: forceRefreshToken,
                         minIntervalMs: forceRefreshToken ? 0 : 10 * 60 * 1000,
                         timeoutMs: 12_000,
                         reason: "app_builder_load",
                     }).catch(() => false);
+                    if (!bootstrapped) {
+                        // Not fatal yet: the Authorization header below can
+                        // still authenticate the files fetch, and a 401/403
+                        // gets one forced-refresh retry before expiry.
+                        console.warn("[app-builder] server session bootstrap failed before files load", {
+                            appId: normalizedAppId,
+                            forceRefreshToken,
+                        });
+                    }
 
                     const authHeaders = await getOptionalAuthHeaders(forceRefreshToken);
 
@@ -5527,6 +5603,7 @@ export default function AppBuilderEditor({
                 let attempt = 0;
                 let delayMs = 750;
                 const maxAttempts = 36;
+                let authRetryDone = false;
 
                 while (!didCancel && attempt < maxAttempts) {
                     attempt += 1;
@@ -5545,7 +5622,20 @@ export default function AppBuilderEditor({
                         }
                         throw fetchErr;
                     }
-                    if (res.status === 401) {
+                    if ((res.status === 401 || res.status === 403) && !authRetryDone) {
+                        // One retry per load, with a forced Firebase ID token
+                        // refresh and a server-session re-bootstrap that
+                        // bypasses the bootstrap stamp cache (fetchFiles(true)
+                        // does both). Only a second 401/403 is session_expired.
+                        authRetryDone = true;
+                        console.warn("[app-builder] files load unauthorized; refreshing token and retrying once", {
+                            appId: normalizedAppId,
+                            status: res.status,
+                        });
+                        await user.getIdToken(true).catch((refreshErr) => {
+                            console.warn("[app-builder] forced Firebase token refresh failed", refreshErr);
+                            return null;
+                        });
                         res = await fetchFiles(true);
                     }
 
@@ -5704,7 +5794,17 @@ export default function AppBuilderEditor({
                 if (err?.name === "AbortError") return;
                 const msg = String(err?.message || "").toLowerCase();
                 const code = String(err?.code || "").toLowerCase();
-                if (msg.includes("401") || msg.includes("unauthorized") || code.includes("permission-denied")) {
+                if (code.includes("permission-denied")) {
+                    // No access to this draft is not a dead account session:
+                    // show the draft access error and keep the dashboard
+                    // session signed in.
+                    console.warn("[app-builder] draft access denied while loading editor", { appId: normalizedAppId });
+                    setError("You don't have access to this draft. It may belong to another account or have been removed. Go back to your dashboard and reopen it from there. Your account is still signed in.");
+                    setFilesHydrated(true);
+                    setIsPreviewBootReady(true);
+                    return;
+                }
+                if (msg.includes("401") || msg.includes("unauthorized")) {
                     await handleSessionExpired("app_builder_load_catch_unauthorized");
                     return;
                 }
@@ -5940,7 +6040,23 @@ export default function AppBuilderEditor({
             (error) => {
                 const code = String((error as any)?.code || "").toLowerCase();
                 if (code.includes("permission-denied")) {
-                    void handleSessionExpired("app_builder_doc_listener_permission_denied");
+                    // No access to this draft doc is not a dead account
+                    // session. Never sign out here: that killed the
+                    // dashboard session for a single inaccessible draft.
+                    console.warn("[app-builder] draft doc listener permission denied", { appId });
+                    if (!appRef.current) {
+                        setError("You don't have access to this draft. It may belong to another account or have been removed. Go back to your dashboard and reopen it from there. Your account is still signed in.");
+                        setFilesHydrated(true);
+                        setIsPreviewBootReady(true);
+                        setLoading(false);
+                    } else {
+                        // The editor already has the app loaded; keep it
+                        // usable and only report that live updates stopped.
+                        void showAlert(
+                            "Live updates for this draft stopped because access to it was denied. Your account is still signed in. Reopen the draft from your dashboard if it does not recover.",
+                            "Draft access",
+                        );
+                    }
                     return;
                 }
                 console.error("Firebase listener error:", error);
@@ -5956,7 +6072,7 @@ export default function AppBuilderEditor({
                 console.warn("Firebase listener unsubscribe error:", err);
             }
         };
-    }, [appId, buildFileTree, loading, previewMode, user?.uid, queuePreviewApply, queuePreviewReloadFromFirebase, handleSessionExpired]);
+    }, [appId, buildFileTree, loading, previewMode, user?.uid, queuePreviewApply, queuePreviewReloadFromFirebase, showAlert]);
 
     const generationJobId = useMemo(() => asTrimmedString(app?.generation?.jobId), [app?.generation?.jobId]);
 

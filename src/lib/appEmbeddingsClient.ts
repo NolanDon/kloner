@@ -911,6 +911,40 @@ export function isEditPlanJobTerminalStatus(status: string | null | undefined): 
     return EDIT_PLAN_JOB_TERMINAL_STATUSES.has(String(status || "").toLowerCase());
 }
 
+export function workspaceV3JobKey(job: Pick<AppEmbeddingEditPlanJobStatus, "jobId" | "requestId" | "statusUrl"> | null | undefined): string | null {
+    if (!job) return null;
+    return job.jobId || job.requestId || job.statusUrl || null;
+}
+
+// Dec 19 2026 retest: a V3 job restored from localStorage after a reload
+// had no poller (the legacy poll effect skips V3 and the in-page background
+// poll died with the old page), so the loader spun forever even though the
+// edit had applied. Resume polling exactly when a non-terminal V3 job has a
+// status URL and no live in-page poller already owns it.
+export function shouldResumeWorkspaceV3JobPoll(args: {
+    agentMode?: string | null;
+    job: AppEmbeddingEditPlanJobStatus | null | undefined;
+    livePollerJobKey?: string | null;
+}): boolean {
+    if (args.agentMode !== "v3" && String((args.job as any)?.agentMode || "") !== "workspace_autonomy_v3") return false;
+    if (!args.job?.statusUrl || isEditPlanJobTerminalStatus(args.job.status)) return false;
+    const key = workspaceV3JobKey(args.job);
+    return Boolean(key) && args.livePollerJobKey !== key;
+}
+
+// A timeline rollback must not race a running AI edit: the worker persists
+// and applies its in-memory files at the end, which would silently undo the
+// rollback. Block revert while any edit job is active or loading.
+export function canRevertTimelineCheckpoint(args: {
+    isRestoreBusy?: boolean;
+    isLoading?: boolean;
+    activeJobStatus?: string | null;
+}): boolean {
+    if (args.isRestoreBusy || args.isLoading) return false;
+    if (args.activeJobStatus && !isEditPlanJobTerminalStatus(args.activeJobStatus)) return false;
+    return true;
+}
+
 export function getEditPlanJobDisplayStatus(status: string | null | undefined): string {
     switch (String(status || "").toLowerCase()) {
         case "queued":

@@ -13,6 +13,8 @@ import {
     getEditPlanRetryAfterSeconds,
     isEditPlanJobActiveStatus,
     isEditPlanJobTerminalStatus,
+    shouldResumeWorkspaceV3JobPoll,
+    canRevertTimelineCheckpoint,
     isEditPlanBackpressureResult,
     normalizePreviewApplyResponse,
     normalizeEmbeddingEditPlanJobStatus,
@@ -558,6 +560,29 @@ describe("appEmbeddingsClient", () => {
         expect(extractCompletedEditPlanResult(completedJob)).toMatchObject({
             summary: "Done",
         });
+    });
+
+    it("resumes polling a persisted V3 job after reload, but never duplicates a live poller", () => {
+        const job = normalizeEmbeddingEditPlanJobStatus({
+            status: "working",
+            jobId: "job-v3-1",
+            statusUrl: "/api/v1/app-embeddings/jobs/job-v3-1",
+        });
+        expect(shouldResumeWorkspaceV3JobPoll({ agentMode: "v3", job, livePollerJobKey: null })).toBe(true);
+        expect(shouldResumeWorkspaceV3JobPoll({ agentMode: "v3", job, livePollerJobKey: "job-v3-1" })).toBe(false);
+        expect(shouldResumeWorkspaceV3JobPoll({ agentMode: "v2", job, livePollerJobKey: null })).toBe(false);
+        const done = normalizeEmbeddingEditPlanJobStatus({ status: "completed", jobId: "job-v3-1", statusUrl: "/api/v1/app-embeddings/jobs/job-v3-1" });
+        expect(shouldResumeWorkspaceV3JobPoll({ agentMode: "v3", job: done, livePollerJobKey: null })).toBe(false);
+        const noUrl = normalizeEmbeddingEditPlanJobStatus({ status: "working", jobId: "job-v3-2" });
+        expect(shouldResumeWorkspaceV3JobPoll({ agentMode: "v3", job: noUrl, livePollerJobKey: null })).toBe(false);
+    });
+
+    it("blocks timeline revert while an AI edit is running", () => {
+        expect(canRevertTimelineCheckpoint({})).toBe(true);
+        expect(canRevertTimelineCheckpoint({ activeJobStatus: "completed" })).toBe(true);
+        expect(canRevertTimelineCheckpoint({ activeJobStatus: "working" })).toBe(false);
+        expect(canRevertTimelineCheckpoint({ isLoading: true })).toBe(false);
+        expect(canRevertTimelineCheckpoint({ isRestoreBusy: true })).toBe(false);
     });
 
     it("preserves V3 terminal metadata when normalizing a completed job", () => {

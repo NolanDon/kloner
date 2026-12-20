@@ -53,6 +53,14 @@ function writeSessionStamp(uid: string): void {
     }
 }
 
+function clearSessionStamp(uid: string): void {
+    try {
+        sessionStorage.removeItem(SESSION_STAMP_PREFIX + uid);
+    } catch {
+        // Storage blocked: nothing to clear.
+    }
+}
+
 function clearSessionStamps(): void {
     try {
         const keys: string[] = [];
@@ -168,7 +176,15 @@ export async function bootstrapServerSession(
         }
     }
 
-    if (state.session.inflight) return state.session.inflight;
+    if (state.session.inflight) {
+        if (!forceRefresh) return state.session.inflight;
+        // A forced re-bootstrap (caller just saw a 401/403) must not be
+        // answered by an older in-flight bootstrap minted from the token /
+        // cookie that just failed. Wait for it to settle, then run a real
+        // forced bootstrap; forceRefresh bypasses the stamp throttle above.
+        await state.session.inflight.catch(() => false);
+        return bootstrapServerSession({ ...opts, forceRefresh: true });
+    }
 
     state.session.inflight = (async () => {
         try {
@@ -187,6 +203,11 @@ export async function bootstrapServerSession(
             );
 
             if (!res.ok) {
+                // A failed bootstrap proves the stamp wrong: drop it so the
+                // next caller re-bootstraps instead of skipping the POST
+                // for the rest of the stamp TTL on a dead session cookie.
+                state.session.lastOkAtMs = 0;
+                clearSessionStamp(u.uid);
                 return false;
             }
 
@@ -195,6 +216,8 @@ export async function bootstrapServerSession(
             writeSessionStamp(u.uid);
             return true;
         } catch {
+            state.session.lastOkAtMs = 0;
+            clearSessionStamp(u.uid);
             return false;
         } finally {
             state.session.inflight = null;
@@ -249,9 +272,11 @@ export async function ensureSessionAndCsrf(
             if (r.token) return r.token;
 
             // If unauthorized, we likely don't have the server session cookie yet.
+            // The 401 already proves any bootstrap stamp stale, so force the
+            // re-bootstrap past the stamp cache instead of trusting it.
             if (r.status === 401 && auth) {
                 const ok = await bootstrapServerSession({
-                    forceRefresh: false,
+                    forceRefresh: true,
                     minIntervalMs: 10 * 60_000,
                     timeoutMs: 12_000,
                     reason: "csrf_401",

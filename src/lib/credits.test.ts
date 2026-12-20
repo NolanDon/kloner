@@ -1,6 +1,13 @@
 // src/lib/credits.test.ts
 
-import { tierFromClaims, UserTier, CREDIT_LIMITS, canConsumeCredit } from "./credits";
+import {
+    tierFromClaims,
+    UserTier,
+    CREDIT_LIMITS,
+    canConsumeCredit,
+    resolveEffectiveTier,
+    deriveAiEditCreditsRemaining,
+} from "./credits";
 
 describe("tierFromClaims", () => {
     it("defaults to free if no tier present", () => {
@@ -35,5 +42,96 @@ describe("canConsumeCredit", () => {
 
     it("treats enterprise as unlimited", () => {
         expect(canConsumeCredit("enterprise", "preview", 10_000)).toBe(true);
+    });
+});
+
+describe("resolveEffectiveTier", () => {
+    const now = new Date("2026-12-20T00:00:00Z");
+
+    it("lets an unexpired override win over the stored tier", () => {
+        expect(resolveEffectiveTier({
+            tier: "free",
+            tierOverrideTier: "pro",
+            tierOverrideUntil: new Date("2026-12-31T00:00:00Z"),
+        }, "free", now)).toBe("pro");
+    });
+
+    it("accepts Firestore timestamp-like override expiry", () => {
+        expect(resolveEffectiveTier({
+            tier: "free",
+            tierOverrideTier: "agency",
+            tierOverrideUntil: { seconds: Math.floor(Date.parse("2027-01-01T00:00:00Z") / 1000) },
+        }, null, now)).toBe("agency");
+    });
+
+    it("lets an unexpired credits override cap a Pro tier to free", () => {
+        expect(resolveEffectiveTier({
+            tier: "pro",
+            creditsOverrideTier: "free",
+            creditsOverrideUntil: new Date("2027-01-01T00:00:00Z"),
+        }, null, now)).toBe("free");
+    });
+
+    it("ignores an expired override", () => {
+        expect(resolveEffectiveTier({
+            tier: "free",
+            tierOverrideTier: "pro",
+            tierOverrideUntil: new Date("2026-12-01T00:00:00Z"),
+        }, null, now)).toBe("free");
+    });
+
+    it("falls back to stored tier, then fallback, then null", () => {
+        expect(resolveEffectiveTier({ tier: "pro" }, "free", now)).toBe("pro");
+        expect(resolveEffectiveTier({}, "agency", now)).toBe("agency");
+        expect(resolveEffectiveTier(null, null, now)).toBeNull();
+        expect(resolveEffectiveTier({ tier: "basic" }, "unknown", now)).toBeNull();
+    });
+});
+
+describe("deriveAiEditCreditsRemaining", () => {
+    it("derives the Pro pool from a free bucket minted before an override", () => {
+        // Free bucket: limit 2, both credits spent. Pro limit is 300.
+        expect(deriveAiEditCreditsRemaining({ monthlyLimit: 2, remaining: 0 }, "pro"))
+            .toBe(CREDIT_LIMITS.pro.editMonthly - 2);
+        expect(deriveAiEditCreditsRemaining({ monthlyLimit: 2, remaining: 2 }, "pro"))
+            .toBe(CREDIT_LIMITS.pro.editMonthly);
+    });
+
+    it("returns the stored remaining when the bucket matches the tier", () => {
+        expect(deriveAiEditCreditsRemaining({ monthlyLimit: 300, remaining: 42 }, "pro")).toBe(42);
+        expect(deriveAiEditCreditsRemaining({ monthlyLimit: 2, remaining: 0 }, "free")).toBe(0);
+    });
+
+    it("preserves purchased bonus credits across a tier mismatch", () => {
+        expect(deriveAiEditCreditsRemaining(
+            { monthlyLimit: 2, remaining: 502, bonusRemaining: 500 },
+            "pro",
+        )).toBe(CREDIT_LIMITS.pro.editMonthly + 500);
+        // Bonus inferred from remaining above the stored limit.
+        expect(deriveAiEditCreditsRemaining({ monthlyLimit: 2, remaining: 102 }, "pro"))
+            .toBe(CREDIT_LIMITS.pro.editMonthly + 100);
+    });
+
+    it("never grants more than the effective limit on downgrade", () => {
+        // Used 50 of a Pro bucket; the free pool is already exhausted.
+        expect(deriveAiEditCreditsRemaining({ monthlyLimit: 300, remaining: 250 }, "free")).toBe(0);
+        expect(deriveAiEditCreditsRemaining({ monthlyLimit: 300, remaining: 300 }, "free"))
+            .toBe(CREDIT_LIMITS.free.editMonthly);
+    });
+
+    it("uses the trial limit while trialing", () => {
+        expect(deriveAiEditCreditsRemaining({ monthlyLimit: 300, remaining: 300 }, "pro", true)).toBe(15);
+    });
+
+    it("returns null for unknown balance and unlimited tier", () => {
+        expect(deriveAiEditCreditsRemaining(null, "pro")).toBeNull();
+        expect(deriveAiEditCreditsRemaining({ monthlyLimit: 2, remaining: null }, "pro")).toBeNull();
+        expect(deriveAiEditCreditsRemaining({ monthlyLimit: 2, remaining: 0 }, "enterprise")).toBeNull();
+    });
+
+    it("trusts the stored bucket when tier or stored limit is unknown", () => {
+        expect(deriveAiEditCreditsRemaining({ monthlyLimit: 2, remaining: 1 }, null)).toBe(1);
+        expect(deriveAiEditCreditsRemaining({ monthlyLimit: 2, remaining: 1 }, "unknown")).toBe(1);
+        expect(deriveAiEditCreditsRemaining({ remaining: 1 }, "pro")).toBe(1);
     });
 });
