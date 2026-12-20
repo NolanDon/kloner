@@ -39,6 +39,7 @@ type InboxItem = {
     status?: "open" | "pending" | "closed";
     unreadCount?: number;
     assignedTo?: string | null;
+    needsHuman?: boolean;
 };
 
 const STATUS_COLORS: Record<NonNullable<InboxItem["status"]>, string> = {
@@ -99,6 +100,7 @@ export function SupportAgentConsole() {
                         status: (data.status as InboxItem["status"]) || "open",
                         unreadCount: typeof data.unreadCount === "number" ? data.unreadCount : 0,
                         assignedTo: data.assignedTo || null,
+                        needsHuman: data.needsHuman === true,
                     });
                 });
 
@@ -284,6 +286,11 @@ export function SupportAgentConsole() {
                                                         <span className="h-1.5 w-1.5 rounded-full bg-current opacity-70" />
                                                         <span className="capitalize">{st}</span>
                                                     </span>
+                                                    {chat.needsHuman ? (
+                                                        <span className="inline-flex items-center rounded-full border border-red-200 bg-red-100 px-2 py-[2px] text-[10px] font-semibold text-red-800">
+                                                            Needs human
+                                                        </span>
+                                                    ) : null}
 
                                                     <div
                                                         className="inline-flex items-center gap-1"

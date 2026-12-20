@@ -5,7 +5,7 @@ import { GoogleGenerativeAI } from "@google/generative-ai";
 import { getAdminDb } from "../../_lib/auth";
 import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { captureCriticalEvent, captureException } from "@/lib/observability";
-import { buildSupportPolicyContext } from "@/src/lib/supportRag";
+import { buildSupportPolicyContext, detectSupportEscalation } from "@/src/lib/supportRag";
 import { checkSupportChatAccount } from "@/app/api/_lib/supportChatAbuse";
 import { getClientIp } from "../../_lib/route-guard";
 
@@ -320,7 +320,8 @@ function buildDocsFallbackReply(topDocs: SupportDoc[]): string {
     if (!snippets.length) {
         return (
             "I could not reach the AI helper just now, and I do not have a help " +
-            "article that covers this. Please email support@kloner.app and we " +
+            "article that covers this. Your message is saved here and marked " +
+            "for a human to read. Please also email support@kloner.app and we " +
             "will help directly."
         );
     }
@@ -328,6 +329,7 @@ function buildDocsFallbackReply(topDocs: SupportDoc[]): string {
     return (
         "I could not reach the AI helper just now, but here is what our help " +
         `docs say:\n\n${snippets.join("\n\n")}\n\n` +
+        "Your message is saved here and marked for a human to read. " +
         "If that does not fix it, email support@kloner.app and we will help directly."
     );
 }
@@ -679,6 +681,8 @@ export async function POST(req: NextRequest) {
             },
         ];
 
+        let modelFailed = false;
+
         // If we're in agent lane, do not auto-reply with AI.
         let aiMsgId: string | null = null;
 
@@ -723,8 +727,17 @@ export async function POST(req: NextRequest) {
 
             const baseSystem =
                 "You are the support assistant for Kloner, a tool for cloning and editing websites. " +
-                "Answer ONLY using the Kloner docs provided. If the answer is not clearly in the docs, " +
-                "say you don't know and suggest the user contact support.";
+                "Answer every question about the Kloner app using the Kloner knowledge docs provided: " +
+                "free scan, pricing, trial, credits, top-up, editor edits and Ask, deploy, download, " +
+                "cancellation, renewal, refunds, account, extension, and common errors. " +
+                "Cite the relevant page when one exists (kloner.app/price for pricing, " +
+                "kloner.app/terms for refunds and billing terms, kloner.app/topup for credits). " +
+                "For refunds, quote the terms accurately and never promise a refund or exception. " +
+                "Never invent prices, limits, or policies not in the docs. " +
+                "Human escalation is the very last resort: only suggest a human when the user asks " +
+                "for one, the issue is account-specific (a specific charge or account state you cannot " +
+                "see), or you have already failed twice. Otherwise answer directly and completely. " +
+                "Only if the question is not about Kloner at all, briefly say so and steer back to Kloner help.";
 
             let systemPrompt = baseSystem;
             if (contextBlob) {
@@ -829,11 +842,98 @@ export async function POST(req: NextRequest) {
                     }
 
                     aiText = buildDocsFallbackReply(docsContext.topDocs);
+                    modelFailed = true;
+
+                    // Mark the chat as needing a human so it cannot sit
+                    // unseen in admin. Mode stays "ai" so the widget does
+                    // not show a Connecting state, and "pending" stops the
+                    // inactivity auto-close from hiding it. The inbox doc
+                    // is what the admin console lists.
+                    try {
+                        const failTs = admin.firestore.Timestamp.now();
+                        await chatRef.set(
+                            {
+                                status: "pending",
+                                needsHuman: true,
+                                modelFailedAt: failTs,
+                                updatedAt: failTs,
+                                inactivityPromptAt: admin.firestore.FieldValue.delete(),
+                                pendingAutoCloseAt: admin.firestore.FieldValue.delete(),
+                            } as any,
+                            { merge: true },
+                        );
+                        await db.collection("support_inbox").doc(chatRef.id).set(
+                            {
+                                mode: "ai",
+                                status: "pending",
+                                needsHuman: true,
+                                modelFailedAt: failTs,
+                                userId: uid,
+                                createdAt: chatData.createdAt || failTs,
+                                updatedAt: failTs,
+                                lastMessage: textRaw,
+                                lastMessageFrom: "user",
+                            } as any,
+                            { merge: true },
+                        );
+                    } catch (markErr) {
+                        console.error("[support-chat] needs-human mark failed", markErr);
+                    }
                 }
             }
 
             if (!aiText) {
                 aiText = buildDocsFallbackReply(docsContext.topDocs);
+            }
+
+            // Last-resort human escalation (don, Dec 20 2026): explicit
+            // human request, account-specific billing dispute, or the
+            // helper already failed twice. Answerable app questions,
+            // including plain refund/pricing questions, never escalate.
+            // The answer above still goes out; escalation only marks the
+            // chat for a human and says so plainly.
+            const escalation = detectSupportEscalation(
+                textRaw,
+                history.filter((m) => m.role === "assistant").map((m) => m.text),
+            );
+            if (escalation.escalate) {
+                try {
+                    const escTs = admin.firestore.Timestamp.now();
+                    await chatRef.set(
+                        {
+                            status: "pending",
+                            needsHuman: true,
+                            escalationReason: escalation.reason,
+                            escalatedAt: escTs,
+                            updatedAt: escTs,
+                            inactivityPromptAt: admin.firestore.FieldValue.delete(),
+                            pendingAutoCloseAt: admin.firestore.FieldValue.delete(),
+                        } as any,
+                        { merge: true },
+                    );
+                    await db.collection("support_inbox").doc(chatRef.id).set(
+                        {
+                            mode: "ai",
+                            status: "pending",
+                            needsHuman: true,
+                            escalationReason: escalation.reason,
+                            escalatedAt: escTs,
+                            userId: uid,
+                            createdAt: chatData.createdAt || escTs,
+                            updatedAt: escTs,
+                            lastMessage: textRaw,
+                            lastMessageFrom: "user",
+                        } as any,
+                        { merge: true },
+                    );
+                    modelFailed = true; // reuse pending status in response
+                } catch (escErr) {
+                    console.error("[support-chat] escalation mark failed", escErr);
+                }
+                aiText =
+                    aiText +
+                    "\n\nI have saved this chat here and marked it for a human to read. " +
+                    "A human will reply in this chat. You can also email support@kloner.app.";
             }
 
             if (aiText) {
@@ -875,8 +975,9 @@ export async function POST(req: NextRequest) {
             { merge: true },
         );
 
-        const status =
-            (chatData.status as "open" | "pending" | "closed" | undefined) || "open";
+        const status = modelFailed
+            ? "pending"
+            : (chatData.status as "open" | "pending" | "closed" | undefined) || "open";
 
         return NextResponse.json({
             ok: true,

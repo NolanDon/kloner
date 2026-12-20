@@ -26,3 +26,35 @@ describe("supportRag", () => {
         expect(context).toContain("button labeled Download code");
     });
 });
+
+import { detectSupportEscalation } from "./supportRag";
+
+describe("support knowledge + escalation", () => {
+    it("always includes free scan, pricing, and refunds knowledge", () => {
+        const ctx = buildSupportPolicyContext("How does the free scan work?") || "";
+        expect(ctx).toContain("free-scan-and-preview");
+        expect(ctx).toContain("exactly one free preview scan");
+        expect(ctx).toContain("Pro $29.00/month");
+        expect(ctx).toContain("fees are non-refundable");
+        expect(ctx).toContain("kloner.app/terms");
+    });
+
+    it("does not escalate answerable app questions", () => {
+        expect(detectSupportEscalation("How does the free scan work?").escalate).toBe(false);
+        expect(detectSupportEscalation("What is your refund policy?").escalate).toBe(false);
+        expect(detectSupportEscalation("How do I cancel?").escalate).toBe(false);
+        expect(detectSupportEscalation("How much is Pro?").escalate).toBe(false);
+    });
+
+    it("escalates explicit human requests and billing disputes", () => {
+        expect(detectSupportEscalation("I want to talk to a human").reason).toBe("explicit_human");
+        expect(detectSupportEscalation("This is a fraudulent charge, chargeback").reason).toBe("billing_dispute");
+        expect(detectSupportEscalation("refund me now").reason).toBe("billing_dispute");
+    });
+
+    it("escalates after two helper failures", () => {
+        const prior = ["I cannot answer that.", "I don't know."];
+        expect(detectSupportEscalation("still broken", prior).reason).toBe("repeated_failure");
+        expect(detectSupportEscalation("still broken", ["I cannot answer that."]).escalate).toBe(false);
+    });
+});

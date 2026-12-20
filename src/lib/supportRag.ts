@@ -21,6 +21,96 @@ const CODE_EXPORT_POLICY_DOC: SupportDoc = {
         "Users can download their project source code from inside the App Builder editor. Direct them to the top toolbar at the upper-right of the editor and click the button labeled Download code (down-arrow icon), beside Deploy. The download is a ZIP file and requires an active paid subscription. If the button is disabled, wait for the project files to finish loading. If a download fails, ask them to retry and share the exact error shown.",
 };
 
+// Core app knowledge, in code so it can never go stale the way the
+// admin-edited support_doc collection did (free scan shipped Dec 16 2026
+// was missing there, so "How does the free scan work?" got "I cannot
+// answer that" on Dec 20). Every fact below is sourced from the repo or
+// live pages; update this list in the same change as any pricing, credit,
+// or terms change. Always included in the prompt: it is small, and
+// retrieval misses must never dead-end an app question again.
+export const SUPPORT_KNOWLEDGE_DOCS: SupportDoc[] = [
+    CODE_EXPORT_POLICY_DOC,
+    {
+        id: "free-scan-and-preview",
+        text: "Free scan: a free account in an eligible country gets exactly one free preview scan of a website URL, no card needed. Paste the URL on the dashboard and Kloner scans the page and builds an editable preview draft. If the scan fails, the free scan is not used up, they can try again. After the free scan, the paywall sits at the second scan, deploy, and download: those need a paid plan or trial. Kloner is freemium with a free preview, not fully free. Source: kloner.app and kloner.app/price.",
+    },
+    {
+        id: "pricing-and-trial",
+        text: "Pricing (kloner.app/price): Free $0 forever with limited preview credits. Pro $29.00/month with a 7-day free trial for eligible new accounts, then $29.00/month, cancel anytime, secure checkout via Stripe. Agency $99/year, billed yearly, cancel anytime. Pro includes 100 screenshot credits (10 site captures/month), 400 preview credits (25 site generations/month), and 300 monthly AI credits. Agency includes 400 screenshot credits, 1500 preview credits, and 1200 monthly AI credits. Always cite kloner.app/price for current pricing.",
+    },
+    {
+        id: "credits-and-topup",
+        text: "Credits: there are screenshot/scan credits (a scan capture costs 10), preview credits for site generations, and AI credits for editor AI edits and Ask. Balances and limits show on the dashboard and in Settings under usage. AI credit top-up: 400 credits for $40.00 one-time ($0.10 per credit, never expires) from Add credits in the editor or kloner.app/topup. A paid plan is needed before top-up. If credits look wrong, ask for a screenshot of Settings usage and the exact action that charged them.",
+    },
+    {
+        id: "editor-edits-and-ask",
+        text: "Editor AI: Task mode makes changes (describe the change, the agent edits the draft and confirms in chat when done, with Undo/Keep). Ask mode answers questions about the page without changing it. Auto mode picks. Edits cost AI credits. If an edit seems stuck, keep the editor open; completion confirms in chat. If the preview looks wrong after an edit, Undo restores the previous state. Custom tab edits text, images, and styles by hand.",
+    },
+    {
+        id: "deploy-and-download",
+        text: "Deploy and download need an active paid subscription. Download code (ZIP) is the down-arrow button at the upper-right of the editor beside Deploy. Deploy publishes the draft to a live URL from the same toolbar. Free preview drafts cannot deploy or download until upgraded. If a deploy or download fails, retry once and share the exact error wording shown.",
+    },
+    {
+        id: "cancellation",
+        text: "Cancellation: cancel anytime from Settings, Billing & subscription. Cancelling ends paid access; there is no need to email to cancel. If no cancel control shows, the account may be on a free plan or the subscription may still be syncing; check the plan and Stripe status lines in Settings and share a screenshot. Trial: cancelling during the 7-day trial avoids the first charge. Cite kloner.app/price wording: cancel anytime.",
+    },
+    {
+        id: "renewal-and-billing",
+        text: "Renewal: Pro renews monthly at $29.00, Agency yearly at $99, charged to the payment method on file via Stripe until cancelled. If a renewal payment fails, Stripe retries and Kloner emails about it; update the card in Settings billing to keep access. Bank verification (3D Secure) may ask the user to approve in their banking app; paid access starts only after payment completes. Prices or plan changes get notice where required by law before applying to a renewal (kloner.app/terms).",
+    },
+    {
+        id: "refunds-terms",
+        text: "Refunds: the Terms of Service at kloner.app/terms state: \"Unless applicable law requires otherwise or the checkout terms say otherwise, fees are non-refundable.\" Quote that accurately and cite kloner.app/terms. Never promise a refund, credit, or exception. If the user disputes a specific charge on their own account, that is account-specific: escalate to a human with the charge date and amount, and say a human will review it against the terms.",
+    },
+    {
+        id: "account-and-settings",
+        text: "Account: Settings shows plan, subscription status, and credit usage. Sign-in is by email or Google. If the dashboard shows signed out on one page but signed in on another, hard-refresh and sign in again with the same email used at checkout. Wrong-account purchases: the plan attaches to the checkout email; ask which email paid and which email is signed in.",
+    },
+    {
+        id: "chrome-extension",
+        text: "Chrome extension: Kloner has a Chrome extension for capturing a page you are viewing and sending it to Kloner as a draft. Install it, sign in with the same Kloner account, open the page, and start a capture. Scans from the extension use the same scan credits and plan limits as dashboard scans.",
+    },
+    {
+        id: "common-errors",
+        text: "Common errors: scan failed or site blocked our scanner: some sites block tools like ours; try the exact page URL, a public page, or another page of the site; a failed free scan is not used up. Preview blank or error banner: press Refresh in the banner once; if it persists, share the draft name and exact wording. Credits exhausted: top up or upgrade; see credits doc. Payment declined: try another card or approve bank verification. Always ask for exact error wording and what they clicked.",
+    },
+    {
+        id: "human-escalation-policy",
+        text: "Human escalation is the last resort. Answer every app question from these docs first, including pricing, refunds terms, cancellation, and credits. Escalate only when: the user explicitly asks for a human, the issue is account-specific (a specific charge, dispute, or account state the helper cannot see), or the helper has already failed to answer twice. When escalating, say plainly the message is saved here and marked for a human to read, and that support@kloner.app also works.",
+    },
+];
+
+const EXPLICIT_HUMAN_HINTS = [
+    /\b(human|real person|live agent|support agent|representative|someone real)\b/i,
+    /\b(talk|speak|chat) (to|with) (a |an |someone|support|staff|you guys)/i,
+    /\bescalate\b/i,
+];
+
+const BILLING_DISPUTE_HINTS = [
+    /\b(chargeback|dispute(d)? (the |this |my )?charge|fraud(ulent)? charge|unauthorized charge|stolen card)\b/i,
+    /\bcharged (me )?(twice|double|again after cancel)/i,
+    /\brefund (me|my|now|immediately)\b/i,
+];
+
+const HELPER_FAILURE_HINTS = [
+    /i (cannot|can.t|do not|don.t) (answer|help|know)/i,
+    /i could not reach the ai helper/i,
+    /no help article/i,
+];
+
+export type SupportEscalation = { escalate: boolean; reason: "explicit_human" | "billing_dispute" | "repeated_failure" | null };
+
+// Deterministic last-resort escalation. A plain refund or pricing question
+// is answerable from the docs and never escalates on its own.
+export function detectSupportEscalation(question: string, priorAiTexts: string[] = []): SupportEscalation {
+    const q = String(question || "");
+    if (EXPLICIT_HUMAN_HINTS.some((p) => p.test(q))) return { escalate: true, reason: "explicit_human" };
+    if (BILLING_DISPUTE_HINTS.some((p) => p.test(q))) return { escalate: true, reason: "billing_dispute" };
+    const failures = priorAiTexts.filter((t) => HELPER_FAILURE_HINTS.some((p) => p.test(String(t || "")))).length;
+    if (failures >= 2) return { escalate: true, reason: "repeated_failure" };
+    return { escalate: false, reason: null };
+}
+
 function tokenize(text: string): string[] {
     return String(text || "")
         .toLowerCase()
@@ -91,8 +181,11 @@ export function buildSupportDocsContext(question: string, docs: SupportDoc[], qu
 export function buildSupportPolicyContext(question: string): string | null {
     const query = String(question || "").trim();
     if (!query) return null;
-    if (!CODE_EXPORT_HINTS.some((pattern) => pattern.test(query))) return null;
-    return `### ${CODE_EXPORT_POLICY_DOC.id}\n${CODE_EXPORT_POLICY_DOC.text.trim()}`;
+    // Always include the full core knowledge base. It is small, and a
+    // retrieval miss on an app question must never dead-end the helper.
+    return SUPPORT_KNOWLEDGE_DOCS
+        .map((doc) => `### ${doc.id}\n${doc.text.trim()}`)
+        .join("\n\n---\n\n");
 }
 
 export async function loadSupportDocs(db: FirebaseFirestore.Firestore, collectionName = "support_doc"): Promise<SupportDoc[]> {

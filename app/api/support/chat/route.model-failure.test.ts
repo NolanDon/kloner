@@ -45,6 +45,7 @@ jest.mock("@/lib/observability", () => ({
 jest.mock("@/src/lib/supportRag", () => ({
     __esModule: true,
     buildSupportPolicyContext: () => "",
+    detectSupportEscalation: () => ({ escalate: false, reason: null }),
 }));
 
 jest.mock("@/app/api/_lib/supportChatAbuse", () => ({
@@ -107,6 +108,7 @@ function makeFakeDb(supportDocs: any[]) {
         lastActivityAt: tsLike(now),
         updatedAt: tsLike(now),
     };
+    const inboxData: any = {};
     const messages: any[] = [
         { id: "m1", sender: "user", text: "how do I deploy my site", createdAt: tsLike(now - 1000) },
     ];
@@ -139,8 +141,12 @@ function makeFakeDb(supportDocs: any[]) {
     };
 
     return {
+        __state: { chatData, inboxData },
         collection: (name: string) => {
             if (name === "support_chats") return { doc: () => chatRef };
+            if (name === "support_inbox") {
+                return { doc: () => ({ set: async (data: any) => Object.assign(inboxData, data) }) };
+            }
             if (name === "support_doc") {
                 return {
                     get: async () => ({
@@ -227,6 +233,14 @@ describe("POST /api/support/chat Gemini failure handling", () => {
         expect(reply).toContain("connect Vercel and click deploy");
         expect(reply).toContain("support@kloner.app");
         expect(reply).not.toContain("Something failed");
+        expect(reply).toContain("Your message is saved here and marked for a human");
+        expect(body.status).toBe("pending");
+        expect(mockFakeDb.__state.chatData).toMatchObject({ status: "pending", needsHuman: true });
+        expect(mockFakeDb.__state.inboxData).toMatchObject({
+            status: "pending",
+            needsHuman: true,
+            mode: "ai",
+        });
 
         expect(mockCaptureException).toHaveBeenCalledTimes(1);
         const logged = mockCaptureException.mock.calls[0][0];
