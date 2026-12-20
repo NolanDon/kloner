@@ -20,7 +20,7 @@ const cspHeader = [
     "style-src 'self' 'unsafe-inline'",
     "style-src-elem 'self' 'unsafe-inline' https://accounts.google.com https://www.gstatic.com",
     "img-src 'self' data: blob: https:",
-    `connect-src 'self' wss: ${isDevelopment ? "ws: " : ""}https://tracksite-hub.fly.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://accounts.google.com https://www.google-analytics.com https://www.google.com https://firestore.googleapis.com https://firebasestorage.googleapis.com https://api-js.mixpanel.com`,
+    `connect-src 'self' wss: ${isDevelopment ? "ws: " : ""}https://tracksite-hub.fly.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://accounts.google.com https://www.google-analytics.com https://analytics.google.com https://region1.google-analytics.com https://www.google.com https://firestore.googleapis.com https://firebasestorage.googleapis.com https://api-js.mixpanel.com`,
     "media-src 'self' blob: https://storage.googleapis.com https://firebasestorage.googleapis.com",
     "frame-src 'self' https:",
     "font-src 'self' data:",
@@ -112,23 +112,6 @@ const nextConfig = {
                 // Country proof (Dec 18): x-vercel-ip-country is stripped
                 // on external rewrite (echo returned null), so per-country
                 // has rules carry it in the internal path segment instead.
-                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "US" }], destination: `${fn}/__kloner_country_echo/US` },
-                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "CA" }], destination: `${fn}/__kloner_country_echo/CA` },
-                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "AR" }], destination: `${fn}/__kloner_country_echo/AR` },
-                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "GB" }], destination: `${fn}/__kloner_country_echo/GB` },
-                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "AU" }], destination: `${fn}/__kloner_country_echo/AU` },
-                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "SG" }], destination: `${fn}/__kloner_country_echo/SG` },
-                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "UA" }], destination: `${fn}/__kloner_country_echo/UA` },
-                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "BE" }], destination: `${fn}/__kloner_country_echo/BE` },
-                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "IN" }], destination: `${fn}/__kloner_country_echo/IN` },
-                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "NZ" }], destination: `${fn}/__kloner_country_echo/NZ` },
-                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "MA" }], destination: `${fn}/__kloner_country_echo/MA` },
-                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "PG" }], destination: `${fn}/__kloner_country_echo/PG` },
-                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "NL" }], destination: `${fn}/__kloner_country_echo/NL` },
-                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "BR" }], destination: `${fn}/__kloner_country_echo/BR` },
-                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "PH" }], destination: `${fn}/__kloner_country_echo/PH` },
-                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "KR" }], destination: `${fn}/__kloner_country_echo/KR` },
-                { source: "/api/__kloner_country_echo", has: [{ type: "header", key: "x-vercel-ip-country", value: "IE" }], destination: `${fn}/__kloner_country_echo/IE` },
                 // Billing tier + ai-edit + auth/session switch (fire only
                 // after dark tests pass and CA echo is proven; one bulked
                 // card). Country has rules first, generic tier last.

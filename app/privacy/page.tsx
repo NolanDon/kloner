@@ -89,8 +89,10 @@ export default function PrivacyPage(): JSX.Element {
                                 data such as IP address, user agent, referer, timestamps, and request identifiers.
                             </p>
                             <p className="mt-2">
-                                If analytics are enabled, we may also collect usage and interaction data from Mixpanel and Google
-                                Analytics, including page views and click events.
+                                If you choose “Accept all” in the cookie banner, we may also collect usage and interaction data
+                                from Mixpanel and Google Analytics, including page views, click events, your account ID when you
+                                sign in, and session replay recordings of how the app is used. None of that runs before you
+                                accept, and choosing “Reject optional” keeps it off and stops it if it was on.
                             </p>
                             <p className="mt-2">
                                 We also receive information from sign-in providers, payment processors, and services you choose to
@@ -107,8 +109,9 @@ export default function PrivacyPage(): JSX.Element {
                                 and other core app functions you request. These are always on.
                             </p>
                             <p className="mt-2">
-                                Analytics cookies, affiliate cookies, and related tracking storage stay off unless you choose “Accept all”
-                                in the cookie banner. Choosing “Reject optional” keeps those technologies off.
+                                Analytics cookies, affiliate cookies, session replay, and related tracking storage stay off unless
+                                you choose “Accept all” in the cookie banner. Choosing “Reject optional” keeps those technologies
+                                off, stops session replay, and clears the related tracking storage.
                             </p>
                             <p className="mt-2">
                                 You can change your choice any time from the Cookie settings link in the footer.

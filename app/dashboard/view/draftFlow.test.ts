@@ -308,6 +308,71 @@ describe("dashboard draft flow", () => {
         ).toBe(true);
     });
 
+    it("suppresses leftover scan warnings on a completed draft even when wording mentions failures", () => {
+        // 2026-12-20 audit: example.org scan previewed fine in the editor,
+        // but the dashboard flagged the draft and hid View. The warning
+        // text containing "failed" kept the issue alive.
+        expect(
+            shouldSuppressCompletedDraftIssue(
+                {
+                    draftId: "draft-example-org",
+                    completed: true,
+                    pendingCompleted: true,
+                    status: "warning",
+                    archiveZipPath: "archives/example-org.zip",
+                    warningCode: "ASSETS_PARTIAL",
+                    warningMessage: "Some assets failed to download during the scan.",
+                },
+                {
+                    blocked: false,
+                    retryable: false,
+                    code: "ASSETS_PARTIAL",
+                    message: "Some assets failed to download during the scan.",
+                    details: null,
+                    action: null,
+                },
+            ),
+        ).toBe(true);
+        // Retryable issues on a completed draft still surface.
+        expect(
+            shouldSuppressCompletedDraftIssue(
+                {
+                    draftId: "draft-retry",
+                    completed: true,
+                    status: "warning",
+                    archiveZipPath: "archives/retry.zip",
+                },
+                {
+                    blocked: false,
+                    retryable: true,
+                    code: "NEEDS_RESCAN",
+                    message: "Rescan recommended",
+                    details: null,
+                    action: "Rescan",
+                },
+            ),
+        ).toBe(false);
+        // A draft still processing never suppresses.
+        expect(
+            shouldSuppressCompletedDraftIssue(
+                {
+                    draftId: "draft-processing",
+                    completed: false,
+                    status: "processing",
+                    archiveZipPath: null,
+                },
+                {
+                    blocked: false,
+                    retryable: false,
+                    code: "SCAN_INFO",
+                    message: "Some assets failed to download during the scan.",
+                    details: null,
+                    action: null,
+                },
+            ),
+        ).toBe(false);
+    });
+
     it("keeps real blocking draft issues visible", () => {
         expect(
             shouldSuppressCompletedDraftIssue(

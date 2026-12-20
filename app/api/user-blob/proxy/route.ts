@@ -116,7 +116,12 @@ export async function GET(req: NextRequest) {
         const bucket = getBucket();
         const file = bucket.file(parsed.objectPath);
         const [metadata] = await file.getMetadata().catch(() => [null as any]);
-        if (!metadata) return NextResponse.json({ error: "Not found" }, { status: 404 });
+        if (!metadata) {
+            // Do not reveal whether a private file exists to a caller who
+            // is not the owner: same response as a wrong download token.
+            if (!authorized) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+            return NextResponse.json({ error: "Not found" }, { status: 404 });
+        }
         if (!authorized) {
             const stored = String(metadata?.metadata?.firebaseStorageDownloadTokens || "");
             authorized = stored.split(",").some((tok: string) => tokenMatches(providedToken, tok.trim()));

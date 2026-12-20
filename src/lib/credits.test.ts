@@ -8,6 +8,7 @@ import {
     resolveEffectiveTier,
     deriveAiEditCreditsRemaining,
     repairAiEditCreditsRemaining,
+    sumCommittedAiEditUsage,
 } from "./credits";
 
 describe("tierFromClaims", () => {
@@ -156,5 +157,17 @@ describe("repairAiEditCreditsRemaining", () => {
     it("leaves unknown tier and missing bucket alone", () => {
         expect(repairAiEditCreditsRemaining({ monthlyLimit: 300, remaining: 0 }, null, 0)).toBe(0);
         expect(repairAiEditCreditsRemaining(null, "pro", 0)).toBeNull();
+    });
+});
+
+describe("sumCommittedAiEditUsage", () => {
+    it("counts a committed event with no cost as one standard edit", () => {
+        expect(sumCommittedAiEditUsage([undefined, null, 0, "3"])).toBe(12);
+        expect(sumCommittedAiEditUsage([3, 6])).toBe(9);
+    });
+    it("heavy genuine use with cost-less events does not refill", () => {
+        const usage = sumCommittedAiEditUsage(Array(100).fill(undefined));
+        expect(usage).toBe(300);
+        expect(repairAiEditCreditsRemaining({ monthlyLimit: 300, remaining: 0 }, "pro", usage)).toBe(0);
     });
 });

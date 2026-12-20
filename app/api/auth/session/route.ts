@@ -84,6 +84,24 @@ export async function POST(req: NextRequest) {
 
         return res;
     } catch (err) {
+        const code = (err as { code?: unknown })?.code;
+        if (typeof code === "string" && code.startsWith("auth/")) {
+            // A malformed, expired, or revoked ID token is a client
+            // auth failure, not a server fault. Return 401 and log at
+            // error severity so bad tokens do not page as CRITICAL 500.
+            await captureCriticalEvent({
+                source: "vercel",
+                severity: "error",
+                statusCode: 401,
+                route: req.nextUrl?.pathname,
+                method: "POST",
+                action: "auth.session.create",
+                message: err instanceof Error ? err.message : "Invalid ID token",
+                service: "next-auth",
+                url: req.url,
+            });
+            return NextResponse.json({ error: "Invalid ID token" }, { status: 401 });
+        }
         await captureException({
             source: "vercel",
             error: err,

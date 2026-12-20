@@ -45,7 +45,7 @@ export default function NavBar(): JSX.Element {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
 
-  const { user } = (useAuth() ?? {}) as { user: User | null };
+  const { user, loading: authLoading } = (useAuth() ?? {}) as { user: User | null; loading?: boolean };
   const { openUrlOverlay } = useUrlOverlay();
 
   useEffect(() => {
@@ -111,10 +111,17 @@ export default function NavBar(): JSX.Element {
       const { resetAuthClientCaches } = await import("@/lib/auth-client");
       const { auth } = await import("@/lib/firebase");
       const { signOut } = await import("firebase/auth");
-      await fetch("/api/auth/session", {
+      const sessionResponse = await fetch("/api/auth/session", {
         method: "DELETE",
         credentials: "include",
       });
+      // fetch only rejects on network failure: a 500 from the session
+      // route would otherwise fall through, sign out client-side, close
+      // the menu, and leave the server session cookie alive, so the
+      // user looks signed out while the server still trusts them.
+      if (!sessionResponse.ok) {
+        throw new Error("Server session could not be cleared.");
+      }
       resetAuthClientCaches();
       await signOut(auth);
       setUserMenuOpen(false);
@@ -274,7 +281,11 @@ export default function NavBar(): JSX.Element {
             </button>
 
             {/* Auth (desktop) */}
-            {!user ? (
+            {!user && authLoading ? (
+              <span className="hidden md:inline text-[15px] text-white/40" aria-hidden="true">
+                Login
+              </span>
+            ) : !user ? (
               <a
                 href="/login"
                 className="hidden md:inline text-[15px] text-white/85 hover:text-white"
@@ -441,7 +452,7 @@ export default function NavBar(): JSX.Element {
                         Start project
                       </button>
 
-                      {!user ? (
+                      {!user && authLoading ? null : !user ? (
                         <Link
                           href="/login"
                           onClick={() => setMOpen(false)}

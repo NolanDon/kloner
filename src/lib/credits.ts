@@ -1,4 +1,5 @@
 import { FREE_EDIT_MONTHLY_CREDITS, FREE_PREVIEW_MONTHLY_CREDITS } from "./billingAccess";
+import { AI_EDIT_CREDIT_COST } from "./aiEditCredits";
 
 export type CreditKind = "screenshot" | "preview" | "edit";
 
@@ -267,4 +268,20 @@ export function repairAiEditCreditsRemaining(
     const bonus = nonNegativeFloor(bucket?.bonusRemaining) ?? 0;
     const floor = Math.max(0, effectiveLimit + bonus - used);
     return Math.min(effectiveLimit + bonus, Math.max(derived, floor));
+}
+
+/**
+ * Total committed AI edit usage from credit-event cost fields. An old
+ * committed event with no usable cost still spent credits, so it counts
+ * as one standard edit. Counting it as zero would let the bucket repair
+ * above refill a heavy genuine user up to their tier cap.
+ */
+export function sumCommittedAiEditUsage(costs: Iterable<unknown>): number {
+    let total = 0;
+    for (const cost of costs) {
+        total += typeof cost === "number" && Number.isFinite(cost) && cost > 0
+            ? Math.floor(cost)
+            : AI_EDIT_CREDIT_COST;
+    }
+    return total;
 }

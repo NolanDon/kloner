@@ -585,17 +585,28 @@ export function shouldSuppressCompletedDraftIssue(
     const archiveReady = Boolean(
         String(source.archiveZipPath || source.archiveZipUrl || source.zipPath || source.zipUrl || "").trim(),
     );
+    const processingLike = ["processing", "queued", "pending", "booting", "in_progress"].includes(status);
     const completedLike = Boolean(
-        source.completed === true ||
-        source.pendingCompleted === true ||
-        status === "ready" ||
-        (archiveReady && !["processing", "queued", "pending", "booting", "in_progress"].includes(status))
+        !processingLike && (
+            source.completed === true ||
+            source.pendingCompleted === true ||
+            status === "ready" ||
+            status === "warning" ||
+            archiveReady ||
+            String(source.canonicalAppId || "").trim()
+        )
     );
 
-    if (!completedLike || !archiveReady) return false;
+    // A draft that finished and opened in the editor is proven ready. A
+    // leftover non-blocking scan warning (missing assets, a failed fetch
+    // during crawl) must not flag it as broken or hide its View button.
+    // Blocked and retryable issues still surface: those drafts truly
+    // cannot open or need a rescan.
+    if (!completedLike) return false;
     if (!issue) return true;
 
     if (issue.blocked || issue.retryable) return false;
+    if (archiveReady || source.completed === true || status === "ready") return true;
 
     const text = [
         issue.code,

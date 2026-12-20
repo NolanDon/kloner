@@ -4,6 +4,7 @@ import Script from "next/script";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import MixpanelClient from "@/components/MixpanelClient";
 import MixpanelAutocapture from "@/components/MixpanelAutocapture";
+import { optOutMixpanelForConsentWithdrawal } from "@/lib/mixpanel";
 
 const CONSENT_STORAGE_KEY = "kloner.cookieConsent.v1";
 const GA_ID = "G-FVKJJK0379";
@@ -60,6 +61,7 @@ function clearNonEssentialTrackingState() {
     if (typeof window === "undefined") return;
 
     setGoogleAnalyticsDisabled(true);
+    optOutMixpanelForConsentWithdrawal();
 
     try {
         for (const name of NON_ESSENTIAL_COOKIE_NAMES) {
@@ -148,7 +150,7 @@ export function CookieConsentBanner() {
                         Essential cookies keep login, previews, routing, and app scope working.
                     </div>
                     <div className="mt-1 text-sm text-neutral-600">
-                        Analytics and affiliate cookies stay off unless you allow them. You can continue with essential cookies only.
+                        Analytics, session replay, and affiliate cookies stay off unless you allow them. You can continue with essential cookies only.
                     </div>
                 </div>
 

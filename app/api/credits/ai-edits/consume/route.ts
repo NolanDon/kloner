@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertCsrf, verifySession, getAdminDb } from "@/app/api/_lib/auth";
-import { repairAiEditCreditsRemaining, monthlyLimitFor, TRIAL_AI_EDIT_CHANGE_LIMIT, type UserTier } from "@/src/lib/credits";
+import { repairAiEditCreditsRemaining, sumCommittedAiEditUsage, monthlyLimitFor, TRIAL_AI_EDIT_CHANGE_LIMIT, type UserTier } from "@/src/lib/credits";
 import { getAuthoritativeUserTier } from "@/app/api/_lib/userTier";
 import { captureCriticalEvent, captureException } from "@/lib/observability";
 import { getAuthoritativeAiEditCreditCost } from "@/src/lib/aiEditCredits";
@@ -75,12 +75,9 @@ async function committedUsageThisPeriod(db: any, uid: string, now: Date, bucketP
             .where("status", "==", "committed")
             .where("createdAtMs", ">=", periodStartMs)
             .get();
-        let total = 0;
-        snap.forEach((doc: any) => {
-            const cost = doc.data()?.cost;
-            if (typeof cost === "number" && Number.isFinite(cost) && cost > 0) total += Math.floor(cost);
-        });
-        return total;
+        const costs: unknown[] = [];
+        snap.forEach((doc: any) => costs.push(doc.data()?.cost));
+        return sumCommittedAiEditUsage(costs);
     } catch {
         // Repair is best-effort; derivation still applies without it.
         return Number.MAX_SAFE_INTEGER;

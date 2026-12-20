@@ -269,6 +269,7 @@ export default function SettingsPage(): JSX.Element {
     "free" | "active" | "trialing" | "trial_cancelled"
   >("free");
   const [stripeStatus, setStripeStatus] = useState<string | null>(null);
+  const [tierSource, setTierSource] = useState<string | null>(null);
   const [stripeSubscriptionId, setStripeSubscriptionId] = useState<
     string | null
   >(null);
@@ -463,6 +464,7 @@ export default function SettingsPage(): JSX.Element {
       setTier(data.tier);
       setBillingState(data.billingState ?? "free");
       setStripeStatus(data.stripeStatus);
+      setTierSource(typeof data.source === "string" ? data.source : null);
       setStripeSubscriptionId(data.stripeSubscriptionId ?? null);
       setCancelAtPeriodEnd(data.cancelAtPeriodEnd ?? null);
       setCurrentPeriodEndSec(data.currentPeriodEnd ?? null);
@@ -1265,6 +1267,17 @@ export default function SettingsPage(): JSX.Element {
 
   const canCancel = hasPaidSubscription && cancelAtPeriodEnd !== true;
 
+  // Comp/override plan: paid tier with no Stripe subscription behind it.
+  // There is nothing to cancel or renew, so say that plainly instead of
+  // implying a sync delay.
+  const isCompPlan =
+    tier !== "free" &&
+    !tierLoading &&
+    !stripeSubscriptionId &&
+    stripeStatus !== "active" &&
+    stripeStatus !== "trialing" &&
+    (tierSource === "override" || !stripeStatus);
+
   const canRenew =
     !!stripeSubscriptionId &&
     (billingState === "trial_cancelled" || cancelAtPeriodEnd);
@@ -1961,8 +1974,16 @@ export default function SettingsPage(): JSX.Element {
 
                 <div className="mt-3 space-y-3">
                   <p className="text-xs leading-5 text-neutral-500">
-                    Stripe status:{" "}
-                    <span className="font-semibold">{stripeStatusLabel}</span>
+                    {isCompPlan ? (
+                      <>
+                        Comp plan · no Stripe subscription to cancel or renew.
+                      </>
+                    ) : (
+                      <>
+                        Stripe status:{" "}
+                        <span className="font-semibold">{stripeStatusLabel}</span>
+                      </>
+                    )}
                     {billingState === "trial_cancelled" ? (
                       <> · trial canceled, access is paused until you renew.</>
                     ) : downgradeNotice ? (

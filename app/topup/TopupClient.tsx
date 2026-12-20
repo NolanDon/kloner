@@ -279,9 +279,9 @@ export default function TopupClient(): JSX.Element {
                                     </p>
                                 ) : null}
 
-                                {user ? null : (
+                                {!user && !authLoading ? (
                                     <p className="mt-2 text-[11px] text-neutral-500">Sign in to purchase a top-up.</p>
-                                )}
+                                ) : null}
                             </div>
                         </div>
                     </section>

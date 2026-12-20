@@ -4,6 +4,8 @@ import mixpanel from "mixpanel-browser";
 
 type MixpanelProps = Record<string, unknown>;
 
+const CONSENT_STORAGE_KEY = "kloner.cookieConsent.v1";
+
 let hasInitAttempted = false;
 let hasInitialized = false;
 let forcedOptOut = false;
@@ -37,7 +39,22 @@ function getBlockedUids(): string[] {
         .filter(Boolean);
 }
 
+// Consent gate (2026-12-20): Mixpanel must never initialize, track,
+// identify, or record before the visitor chooses "Accept all" in the
+// cookie banner, and Reject must truly stop it. Every entry point in
+// this module funnels through canUseMixpanel/ensureMixpanelInitialized,
+// so gating here covers direct callers (e.g. LoginForm identify/track)
+// that bypass the ConsentAwareTracking component gate.
+export function hasAnalyticsConsent(): boolean {
+    try {
+        return typeof window !== "undefined" && window.localStorage.getItem(CONSENT_STORAGE_KEY) === "accepted";
+    } catch {
+        return false;
+    }
+}
+
 function canUseMixpanel(): boolean {
+    if (!hasAnalyticsConsent()) return false;
     if (forcedOptOut) return false;
     if (isDisabled()) return false;
     if (!getToken()) return false;
@@ -117,6 +134,9 @@ function getRecordHeatmapData(): boolean {
 
 export function initMixpanel(): boolean {
     if (hasInitialized) return true;
+    // No consent yet: do not burn the one init attempt, a later
+    // "Accept all" in the same session must still be able to start.
+    if (!hasAnalyticsConsent()) return false;
     if (hasInitAttempted) return false;
     hasInitAttempted = true;
 
@@ -268,4 +288,33 @@ export function createApiDebugHeaders(): { headers: Record<string, string>; requ
     const replayId = getMixpanelReplayId();
     if (replayId) headers["x-mixpanel-replay-id"] = replayId;
     return { headers, requestId };
+}
+
+// Called when the visitor rejects optional cookies or reopens cookie
+// settings: stop recording, opt out with persistence cleared, and reset
+// init state so a later "Accept all" starts clean. No-op if Mixpanel
+// never initialized (the normal pre-consent path).
+export function optOutMixpanelForConsentWithdrawal() {
+    if (!hasInitialized) return;
+    try {
+        (mixpanel as any).stop_session_recording?.();
+    } catch {
+        // ignore
+    }
+    try {
+        (mixpanel as any).opt_out_tracking?.({ clear_persistence: true });
+    } catch {
+        try {
+            (mixpanel as any).opt_out_tracking?.();
+        } catch {
+            // ignore
+        }
+    }
+    try {
+        mixpanel.reset();
+    } catch {
+        // ignore
+    }
+    hasInitialized = false;
+    hasInitAttempted = false;
 }
