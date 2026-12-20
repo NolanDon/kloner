@@ -5,7 +5,7 @@ import { GoogleGenerativeAI } from "@google/generative-ai";
 import { getAdminDb } from "../../_lib/auth";
 import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { captureCriticalEvent, captureException } from "@/lib/observability";
-import { buildSupportPolicyContext, detectSupportEscalation } from "@/src/lib/supportRag";
+import { buildSupportPolicyContext, detectSupportEscalation, isHumanSupportOpen, SUPPORT_HOURS_TEXT } from "@/src/lib/supportRag";
 import { checkSupportChatAccount } from "@/app/api/_lib/supportChatAbuse";
 import { getClientIp } from "../../_lib/route-guard";
 
@@ -740,6 +740,10 @@ export async function POST(req: NextRequest) {
                 "Human escalation is the very last resort: only suggest a human when the user asks " +
                 "for one, the issue is account-specific (a specific charge or account state you cannot " +
                 "see), or you have already failed twice. Otherwise answer directly and completely. " +
+                `Human support hours are ${SUPPORT_HOURS_TEXT}. ` +
+                (isHumanSupportOpen()
+                    ? "It is currently inside support hours, so a human escalation is allowed when the last-resort conditions above are met. "
+                    : "It is currently OUTSIDE support hours. Do not escalate, do not claim the chat is marked for a human, and do not promise a human reply. If the user asks for a human, state the support hours plainly, say it is currently outside those hours, offer support@kloner.app, and still answer their question yourself if you can. ") +
                 "Only if the question is not about Kloner at all, briefly say so and steer back to Kloner help.";
 
             let systemPrompt = baseSystem;
@@ -852,7 +856,11 @@ export async function POST(req: NextRequest) {
                     // not show a Connecting state, and "pending" stops the
                     // inactivity auto-close from hiding it. The inbox doc
                     // is what the admin console lists.
+                    // Outside support hours nothing escalates, model
+                    // failure included (don, Dec 20 2026). The docs
+                    // fallback reply above still goes out.
                     try {
+                      if (isHumanSupportOpen()) {
                         const failTs = admin.firestore.Timestamp.now();
                         await chatRef.set(
                             {
@@ -879,6 +887,7 @@ export async function POST(req: NextRequest) {
                             } as any,
                             { merge: true },
                         );
+                      }
                     } catch (markErr) {
                         console.error("[support-chat] needs-human mark failed", markErr);
                     }
@@ -899,7 +908,17 @@ export async function POST(req: NextRequest) {
                 textRaw,
                 history.filter((m) => m.role === "assistant").map((m) => m.text),
             );
-            if (escalation.escalate) {
+            if (escalation.escalate && !isHumanSupportOpen()) {
+                // Outside Mon-Fri 9-5 CST: no needsHuman mark, no
+                // escalation. State hours plainly, offer email, and the
+                // answer above still goes out. Message stays in chat
+                // history unflagged.
+                aiText =
+                    aiText +
+                    `\n\nHuman support hours are ${SUPPORT_HOURS_TEXT}, and it is currently outside those hours, ` +
+                    "so I have not marked this chat for a human. You can email support@kloner.app, " +
+                    "or ask me here and I will answer what I can.";
+            } else if (escalation.escalate) {
                 try {
                     const escTs = admin.firestore.Timestamp.now();
                     await chatRef.set(

@@ -1,4 +1,4 @@
-import { buildSupportDocsContext, buildSupportPolicyContext, rankSupportDocs } from "./supportRag";
+import { buildSupportDocsContext, buildSupportPolicyContext, isHumanSupportOpen, rankSupportDocs } from "./supportRag";
 
 describe("supportRag", () => {
     const docs = [
@@ -78,5 +78,25 @@ describe("cancellation and refund wording (Dec 20 live-test correction)", () => 
             "Unless applicable law requires otherwise or the checkout terms say otherwise, fees are non-refundable."
         );
         expect(ctx).toContain("never say refunds are considered case by case");
+    });
+});
+
+describe("isHumanSupportOpen (Mon-Fri 9-5 CST, UTC-6 fixed)", () => {
+    // 2026-12-21 is a Monday. CST = UTC-6.
+    it("closed at 08:59 CST, open at 09:00 CST", () => {
+        expect(isHumanSupportOpen(new Date("2026-12-21T14:59:00Z"))).toBe(false);
+        expect(isHumanSupportOpen(new Date("2026-12-21T15:00:00Z"))).toBe(true);
+    });
+    it("open at 16:59 CST, closed at 17:00 CST", () => {
+        expect(isHumanSupportOpen(new Date("2026-12-21T22:59:00Z"))).toBe(true);
+        expect(isHumanSupportOpen(new Date("2026-12-21T23:00:00Z"))).toBe(false);
+    });
+    it("closed weekends even midday CST", () => {
+        expect(isHumanSupportOpen(new Date("2026-12-26T18:00:00Z"))).toBe(false); // Sat 12:00 CST
+        expect(isHumanSupportOpen(new Date("2026-12-27T18:00:00Z"))).toBe(false); // Sun 12:00 CST
+    });
+    it("open Friday, closed Friday evening", () => {
+        expect(isHumanSupportOpen(new Date("2026-12-25T16:00:00Z"))).toBe(true); // Fri 10:00 CST
+        expect(isHumanSupportOpen(new Date("2026-12-26T00:00:00Z"))).toBe(false); // Fri 18:00 CST
     });
 });

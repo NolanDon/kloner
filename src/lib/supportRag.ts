@@ -76,7 +76,7 @@ export const SUPPORT_KNOWLEDGE_DOCS: SupportDoc[] = [
     },
     {
         id: "human-escalation-policy",
-        text: "Human escalation is the last resort. Answer every app question from these docs first, including pricing, refunds terms, cancellation, and credits. Escalate only when: the user explicitly asks for a human, the issue is account-specific (a specific charge, dispute, or account state the helper cannot see), or the helper has already failed to answer twice. When escalating, say plainly the message is saved here and marked for a human to read, and that support@kloner.app also works.",
+        text: "Human support hours are Monday to Friday, 9 AM to 5 PM CST. Human escalation is the last resort and only happens during those hours. Answer every app question from these docs first, including pricing, refunds terms, cancellation, and credits. During support hours, escalate only when: the user explicitly asks for a human, the issue is account-specific (a specific charge, dispute, or account state the helper cannot see), or the helper has already failed to answer twice. When escalating during support hours, state the hours, say plainly the message is saved here and marked for a human to read, and that support@kloner.app also works. Outside support hours, never escalate or claim the chat is marked for a human: state the hours plainly, say it is currently outside those hours, offer support@kloner.app, and still answer the question yourself if you can.",
     },
 ];
 
@@ -97,6 +97,19 @@ const HELPER_FAILURE_HINTS = [
     /i could not reach the ai helper/i,
     /no help article/i,
 ];
+
+export const SUPPORT_HOURS_TEXT = "Monday to Friday, 9 AM to 5 PM CST";
+
+// Human support hours gate (don, Dec 20 2026): Mon-Fri 09:00-17:00 CST.
+// CST here is America/Regina, fixed UTC-6 year round, no daylight saving,
+// so a fixed offset conversion is exact. Server time in, CST wall clock out.
+export function isHumanSupportOpen(now: Date = new Date()): boolean {
+    const cst = new Date(now.getTime() - 6 * 60 * 60 * 1000);
+    const day = cst.getUTCDay(); // 0 Sun .. 6 Sat, in CST wall clock
+    if (day === 0 || day === 6) return false;
+    const minutes = cst.getUTCHours() * 60 + cst.getUTCMinutes();
+    return minutes >= 9 * 60 && minutes < 17 * 60;
+}
 
 export type SupportEscalation = { escalate: boolean; reason: "explicit_human" | "billing_dispute" | "repeated_failure" | null };
 
