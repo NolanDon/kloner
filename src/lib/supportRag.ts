@@ -52,7 +52,7 @@ export const SUPPORT_KNOWLEDGE_DOCS: SupportDoc[] = [
     },
     {
         id: "cancellation",
-        text: "Cancellation: cancel anytime from Settings, Billing & subscription. Cancelling ends paid access; there is no need to email to cancel. If no cancel control shows, the account may be on a free plan or the subscription may still be syncing; check the plan and Stripe status lines in Settings and share a screenshot. Trial: cancelling during the 7-day trial avoids the first charge. Cite kloner.app/price wording: cancel anytime.",
+        text: "Cancellation: cancel anytime from Settings, Billing & subscription. Cancelling revokes paid access immediately and the account reverts to the free plan right away. Paid features stop at cancellation; never say paid access continues after cancelling, because that is wrong for Kloner. There is no need to email to cancel. If no cancel control shows, the account may be on a free plan or the subscription may still be syncing; check the plan and Stripe status lines in Settings and share a screenshot. Trial: cancelling during the 7-day trial avoids the first charge. Cite kloner.app/price wording: cancel anytime.",
     },
     {
         id: "renewal-and-billing",
@@ -60,7 +60,7 @@ export const SUPPORT_KNOWLEDGE_DOCS: SupportDoc[] = [
     },
     {
         id: "refunds-terms",
-        text: "Refunds: the Terms of Service at kloner.app/terms state: \"Unless applicable law requires otherwise or the checkout terms say otherwise, fees are non-refundable.\" Quote that accurately and cite kloner.app/terms. Never promise a refund, credit, or exception. If the user disputes a specific charge on their own account, that is account-specific: escalate to a human with the charge date and amount, and say a human will review it against the terms.",
+        text: "Refunds: the Terms of Service at kloner.app/terms state, verbatim: \"Unless applicable law requires otherwise or the checkout terms say otherwise, fees are non-refundable.\" Quote that sentence exactly, word for word, and cite kloner.app/terms. Do not paraphrase it into different wording. The terms contain no case-by-case review promise, so never say refunds are considered case by case, and never promise a refund, credit, or exception. If the user disputes a specific charge on their own account, that is account-specific: escalate to a human with the charge date and amount, and say a human will review it against the terms.",
     },
     {
         id: "account-and-settings",

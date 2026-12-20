@@ -732,7 +732,10 @@ export async function POST(req: NextRequest) {
                 "cancellation, renewal, refunds, account, extension, and common errors. " +
                 "Cite the relevant page when one exists (kloner.app/price for pricing, " +
                 "kloner.app/terms for refunds and billing terms, kloner.app/topup for credits). " +
-                "For refunds, quote the terms accurately and never promise a refund or exception. " +
+                "For refunds, quote the terms sentence from the docs exactly, word for word, cite kloner.app/terms, " +
+                "and never promise a refund, credit, exception, or case-by-case review. " +
+                "Cancellation revokes paid access immediately and reverts the account to free; never say paid access " +
+                "continues after cancelling. " +
                 "Never invent prices, limits, or policies not in the docs. " +
                 "Human escalation is the very last resort: only suggest a human when the user asks " +
                 "for one, the issue is account-specific (a specific charge or account state you cannot " +

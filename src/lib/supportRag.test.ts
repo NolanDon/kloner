@@ -58,3 +58,25 @@ describe("support knowledge + escalation", () => {
         expect(detectSupportEscalation("still broken", ["I cannot answer that."]).escalate).toBe(false);
     });
 });
+
+describe("cancellation and refund wording (Dec 20 live-test correction)", () => {
+    const ctx = buildSupportPolicyContext("What happens when I cancel, and can I get a refund?") || "";
+
+    it("states cancellation revokes paid access immediately and reverts to free", () => {
+        expect(ctx).toContain("revokes paid access immediately");
+        expect(ctx).toContain("reverts to the free plan right away");
+    });
+
+    it("never carries end-of-billing-period access wording", () => {
+        expect(ctx.toLowerCase()).not.toContain("end of the billing period");
+        expect(ctx.toLowerCase()).not.toContain("until the period ends");
+        expect(ctx.toLowerCase()).not.toContain("access lasts until");
+    });
+
+    it("quotes the terms refund sentence verbatim with no case-by-case promise", () => {
+        expect(ctx).toContain(
+            "Unless applicable law requires otherwise or the checkout terms say otherwise, fees are non-refundable."
+        );
+        expect(ctx).toContain("never say refunds are considered case by case");
+    });
+});
