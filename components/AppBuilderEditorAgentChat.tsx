@@ -1608,6 +1608,14 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
     const buildEditPlanStatusBubbleText = useCallback((job: AppEmbeddingEditPlanJobStatus): string => {
         const status = String(job.status || "queued").toLowerCase();
         const isWorkspaceAutonomyV3 = String((job as any)?.agentMode || "") === "workspace_autonomy_v3";
+        // Status copy must match intent (Dec 20 2026): an Ask-mode question
+        // said "checking what needs to change". Ask gets checking/answering
+        // wording, Task gets edit wording, Auto stays neutral until a stage
+        // proves an edit is actually happening. Intent comes from the mode
+        // the user selected, never a keyword list.
+        const requestIntent = String((job as any)?.requestIntent || "").toLowerCase();
+        const isAsk = requestIntent === "ask";
+        const isAuto = requestIntent !== "ask" && requestIntent !== "task";
         const applyRetryInfo = extractJobApplyRetryInfo(job);
         const isRetryingApply =
             (status === "working" || status === "processing" || status === "applying")
@@ -1628,12 +1636,23 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                 };
                 if (status === "queued") {
                     if (Number((job as any)?.queuedForSeconds || 0) >= 30) {
+                        if (isAsk) return "I’m still checking your page. It’s taking a little longer than usual, and I’ll answer here as soon as I have it.";
                         return pickLine([
                             "I’m still here with your request. It’s taking a bit longer than usual to begin, and I’ll keep checking until I can show you what happened.",
-                            "Your update is taking a little longer to get underway. I’m keeping an eye on it and will share the result here.",
+                            isAuto ? "This is taking a little longer to get underway. I’m keeping an eye on it and will share the result here." : "Your update is taking a little longer to get underway. I’m keeping an eye on it and will share the result here.",
                             "I haven’t forgotten your request. It’s taking a little longer to get started, so I’m staying with it.",
                         ]);
                     }
+                    if (isAsk) return pickLine([
+                        "Thanks, I’m checking your page now.",
+                        "Got it. I’m looking at the page so I can answer that for you.",
+                        "On it. I’ll check and answer here.",
+                    ]);
+                    if (isAuto) return pickLine([
+                        "Thanks, I’m getting started on that now.",
+                        "Got your request. I’m looking through the page now.",
+                        "On it. I’m getting things ready and will show you the result here.",
+                    ]);
                     return pickLine([
                         "Thanks, I’m getting started on that now.",
                         "All right, I’m taking a look at your site and finding the best way to make this change.",
@@ -1642,22 +1661,42 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                         "That sounds good. I’m finding the right place to make the change now.",
                     ]);
                 }
-                if (stage === "checking_progress") return "I’m still working on your update. It’s taking a little longer to get a clear result, so I’m checking again.";
-                if (stage === "workspace_loaded") return "I’ve got your site open. I’m looking for the best place to make that change.";
-                if (stage === "agent_reasoning") return "I’m figuring out how your request fits with the rest of the page.";
-                if (stage === "agent_tools") return "I’m reviewing the relevant files and checking what needs to change.";
-                if (stage === "agent_retry") return "I’m checking the update and adjusting my approach so it matches what you asked for.";
+                if (stage === "checking_progress") return isAsk
+                    ? "I’m still checking your page. It’s taking a little longer to get a clear answer, so I’m checking again."
+                    : isAuto
+                        ? "I’m still working on that. It’s taking a little longer to get a clear result, so I’m checking again."
+                        : "I’m still working on your update. It’s taking a little longer to get a clear result, so I’m checking again.";
+                if (stage === "workspace_loaded") return isAsk
+                    ? "I’ve got your site open. I’m checking the page to answer your question."
+                    : isAuto
+                        ? "I’ve got your site open. I’m looking through the page now."
+                        : "I’ve got your site open. I’m looking for the best place to make that change.";
+                if (stage === "agent_reasoning") return isAsk
+                    ? "I’m checking the page to answer your question."
+                    : "I’m figuring out how your request fits with the rest of the page.";
+                if (stage === "agent_tools") return isAsk
+                    ? "I’m checking the page to answer your question."
+                    : isAuto
+                        ? "I’m reviewing the relevant files to answer or make the change you asked for."
+                        : "I’m reviewing the relevant files and checking what needs to change.";
+                if (stage === "agent_retry") return isAsk
+                    ? "I’m checking again so my answer matches what you asked."
+                    : "I’m checking the update and adjusting my approach so it matches what you asked for.";
                 if (stage === "recovered_mutation") return "I found another way to make that change, and I’m checking that it looks right.";
                 if (stage === "restarting") return "Your changes are saved. I’m refreshing the preview so you can see them.";
                 if (stage === "preview_recovery") return "The preview needs a moment to come back. I’m getting it ready and checking the page again.";
                 if (stage === "health_checks") return "I’m making sure the updated site still opens and looks right.";
                 if (stage === "repairing") return "I spotted something that needs attention. I’m fixing it before I call this done.";
                 if (stage === "finalizing") return "The update is nearly ready. I’ve also saved a way to undo it if you prefer the previous version.";
-                if (status === "completed") return "Your update is finished, and I’ve checked that your site still opens.";
+                if (status === "completed") return isAsk ? "I’ve checked your page." : "Your update is finished, and I’ve checked that your site still opens.";
                 if (status === "failed") {
-                    return "I couldn’t finish this update. Please check your preview before trying again.";
+                    return isAsk
+                        ? "I couldn’t finish checking that. Please ask again."
+                        : "I couldn’t finish this update. Please check your preview before trying again.";
                 }
                 if (status === "expired") return "I couldn’t get started this time. Please send your request again.";
+                if (isAsk) return "I’m checking your page to answer your question.";
+                if (isAuto) return "I’m working through your request and checking the page.";
                 return pickLine([
                     "I’m working through your request and making sure the change feels right.",
                     "I’m putting the finishing touches on your update and checking the result.",
@@ -1669,19 +1708,19 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                 case "queued":
                     return "I’ve received your request and am getting started.";
                 case "picked_up":
-                    return "I’m starting your update now.";
+                    return isAsk ? "I’m checking your page now." : isAuto ? "I’m starting on that now." : "I’m starting your update now.";
                 case "working":
-                    return "I’m making your update now.";
+                    return isAsk ? "I’m checking your page to answer your question." : isAuto ? "I’m working through your request." : "I’m making your update now.";
                 case "processing":
-                    return "I’m making your update now.";
+                    return isAsk ? "I’m checking your page to answer your question." : isAuto ? "I’m working through your request." : "I’m making your update now.";
                 case "completed":
-                    return "Your update is finished.";
+                    return isAsk ? "I’ve checked your page." : "Your update is finished.";
                 case "failed":
-                    return "I couldn’t finish this update. Please check your preview before trying again.";
+                    return isAsk ? "I couldn’t finish checking that. Please ask again." : "I couldn’t finish this update. Please check your preview before trying again.";
                 case "expired":
                     return "I couldn’t get started this time. Please send your request again.";
                 default:
-                    return "I’m working on your update.";
+                    return isAsk ? "I’m checking your page." : isAuto ? "I’m working on that." : "I’m working on your update.";
             }
         })();
 
@@ -5858,7 +5897,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
         throw lastError instanceof Error ? lastError : new Error("Undo could not be confirmed.");
     }, [appId, refreshV3Preview, withCsrfHeaders]);
 
-    const runWorkspaceAutonomyAgentV3 = useCallback(async (params: { query: string; currentPath: string | null; responseLanguage?: AgentLanguage; repairContext?: WorkspaceAutonomyRepairContext | null; conversationHistory?: Array<{ role: "user" | "assistant"; content: string }>; attachments?: AgentImageAttachment[]; paletteChangeId?: string }) => {
+    const runWorkspaceAutonomyAgentV3 = useCallback(async (params: { query: string; requestIntent?: AppBuilderChatMode; currentPath: string | null; responseLanguage?: AgentLanguage; repairContext?: WorkspaceAutonomyRepairContext | null; conversationHistory?: Array<{ role: "user" | "assistant"; content: string }>; attachments?: AgentImageAttachment[]; paletteChangeId?: string }) => {
         v3ActiveJobRef.current = null;
         const requestId = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
             ? crypto.randomUUID()
@@ -5912,7 +5951,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
         const setV3Job = (raw: unknown) => {
             if (!isCurrentRun()) return null;
             const normalized = normalizeEmbeddingEditPlanJobStatus(raw);
-            const v3Job = { ...normalized, agentMode: "workspace_autonomy_v3" } as AppEmbeddingEditPlanJobStatus;
+            const v3Job = { ...normalized, agentMode: "workspace_autonomy_v3", requestIntent: params.requestIntent || "auto" } as AppEmbeddingEditPlanJobStatus;
             v3ActiveJobRef.current = v3Job;
             setActiveEditPlanJob(v3Job);
             return v3Job;
@@ -6186,7 +6225,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                         await new Promise((resolve) => setTimeout(resolve, 5_000));
                         continue;
                     }
-                    const job = { ...snapshot.data, agentMode: "workspace_autonomy_v3" } as AppEmbeddingEditPlanJobStatus;
+                    const job = { ...snapshot.data, agentMode: "workspace_autonomy_v3", requestIntent: (activeEditPlanJob as any)?.requestIntent || "auto" } as AppEmbeddingEditPlanJobStatus;
                     v3ActiveJobRef.current = job;
                     setActiveEditPlanJob(job);
                     const stage = String(job.stage || "").toLowerCase();
@@ -6577,6 +6616,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                     && askLanguage !== "en";
                 await runWorkspaceAutonomyAgentV3({
                     query: messageInput,
+                    requestIntent: chatMode,
                     responseLanguage,
                     currentPath: typeof opts?.forcedCurrentPath === "string"
                         ? (opts.forcedCurrentPath.trim() || null)
