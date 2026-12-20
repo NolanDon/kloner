@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertCsrf, verifySession, getAdminDb } from "@/app/api/_lib/auth";
-import { deriveAiEditCreditsRemaining, monthlyLimitFor, TRIAL_AI_EDIT_CHANGE_LIMIT, type UserTier } from "@/src/lib/credits";
+import { repairAiEditCreditsRemaining, monthlyLimitFor, TRIAL_AI_EDIT_CHANGE_LIMIT, type UserTier } from "@/src/lib/credits";
 import { getAuthoritativeUserTier } from "@/app/api/_lib/userTier";
 import { captureCriticalEvent, captureException } from "@/lib/observability";
 import { getAuthoritativeAiEditCreditCost } from "@/src/lib/aiEditCredits";
@@ -58,6 +58,33 @@ function normalizeNonNegativeInt(v: any): number | null {
     if (typeof v !== "number" || !Number.isFinite(v)) return null;
     if (v < 0) return null;
     return Math.floor(v);
+}
+
+/** Committed AI edit credit usage since the start of the current UTC month. */
+async function committedUsageThisPeriod(db: any, uid: string, now: Date, bucketPeriodEnd: Date | null): Promise<number> {
+    // Count from the earlier of month start and 32 days before the bucket
+    // period end, so Stripe-cycle buckets do not miss prior-month usage.
+    // Over-counting only shrinks the repair; under-counting would invent credits.
+    const monthStartMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+    const periodStartMs = bucketPeriodEnd
+        ? Math.min(monthStartMs, bucketPeriodEnd.getTime() - 32 * 24 * 60 * 60 * 1000)
+        : monthStartMs;
+    try {
+        const snap = await db
+            .collection("kloner_users").doc(uid).collection("credit_events")
+            .where("status", "==", "committed")
+            .where("createdAtMs", ">=", periodStartMs)
+            .get();
+        let total = 0;
+        snap.forEach((doc: any) => {
+            const cost = doc.data()?.cost;
+            if (typeof cost === "number" && Number.isFinite(cost) && cost > 0) total += Math.floor(cost);
+        });
+        return total;
+    } catch {
+        // Repair is best-effort; derivation still applies without it.
+        return Number.MAX_SAFE_INTEGER;
+    }
 }
 
 function creditEventRef(db: any, uid: string, requestId: string) {
@@ -118,6 +145,9 @@ export async function POST(req: NextRequest) {
         }
 
         const overrideEnd = override?.until || null;
+        // Ground-truth usage for repairing buckets poisoned by older
+        // consume writes that stamped the tier limit onto a smaller pool.
+        const committedUsage = await committedUsageThisPeriod(db, uid, now, toDateFromFirestoreTimestampLike(getAiEditsBucket(userDataForTier)?.periodEnd));
 
         let finalRemaining = 0;
         let alreadyCommitted = false;
@@ -158,7 +188,7 @@ export async function POST(req: NextRequest) {
                     // If the period is inactive/expired, monthly credits reset but top-ups remain.
                     finalRemaining =
                         active && existingRemaining !== null
-                            ? deriveAiEditCreditsRemaining(bucket, effectiveTier, finalIsTrialing) ?? existingRemaining
+                            ? repairAiEditCreditsRemaining(bucket, effectiveTier, committedUsage, finalIsTrialing) ?? existingRemaining
                             : limit + inferredBonus;
                     ok = true;
                     return;
@@ -215,7 +245,7 @@ export async function POST(req: NextRequest) {
             // minus inferred usage so override users are not blocked at 0.
             const startRemaining =
                 active && existingRemaining !== null
-                    ? deriveAiEditCreditsRemaining(bucket, effectiveTier, finalIsTrialing) ?? existingRemaining
+                    ? repairAiEditCreditsRemaining(bucket, effectiveTier, committedUsage, finalIsTrialing) ?? existingRemaining
                     : limit + inferredBonus;
 
             if (startRemaining < cost) {

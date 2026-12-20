@@ -240,3 +240,31 @@ export function deriveAiEditCreditsRemaining(
     const used = storedLimit - monthlyRemaining;
     return Math.max(0, effectiveLimit - used) + bonus;
 }
+
+/**
+ * Repair a bucket poisoned by pre-derivation consume writes: those writes
+ * stamped the effective tier limit (e.g. Pro 300) onto a bucket whose
+ * remaining had counted down from a smaller pool (e.g. free 2), so plain
+ * derivation infers the whole Pro pool was used. Committed credit events
+ * are the ground truth for usage this period, so remaining is at least
+ * limit + bonus - committed usage, capped at limit + bonus. Never lowers
+ * the derived balance, so genuine heavy use and top-ups are untouched.
+ */
+export function repairAiEditCreditsRemaining(
+    bucket: AiEditCreditBucket,
+    effectiveTier: UserTier | null | undefined,
+    committedUsageThisPeriod: number,
+    trialing = false,
+): number | null {
+    const derived = deriveAiEditCreditsRemaining(bucket, effectiveTier, trialing);
+    if (derived === null) return null;
+    if (!effectiveTier || effectiveTier === "unknown") return derived;
+    const effectiveLimit = monthlyLimitFor(effectiveTier, "edit", trialing);
+    if (!effectiveLimit) return derived;
+    const used = typeof committedUsageThisPeriod === "number" && Number.isFinite(committedUsageThisPeriod)
+        ? Math.max(0, Math.floor(committedUsageThisPeriod))
+        : 0;
+    const bonus = nonNegativeFloor(bucket?.bonusRemaining) ?? 0;
+    const floor = Math.max(0, effectiveLimit + bonus - used);
+    return Math.min(effectiveLimit + bonus, Math.max(derived, floor));
+}

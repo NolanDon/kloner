@@ -239,6 +239,18 @@ const FREE_PLAN_UPGRADE_PAYWALL_COPY: UpgradePaywallCopy = {
     footerNote: "Cancel anytime before renewal.",
 };
 
+const PAID_AI_CREDITS_PAYWALL_COPY: UpgradePaywallCopy = {
+    title: "You’ve hit the limit on your plan",
+    description: "You’ve used all of your AI edit credits for this month. Add credits to keep building, or wait for your monthly credits to reset.",
+    benefits: [
+        "Top-up credits never expire",
+        "Keep using the AI agent to edit your website",
+        "Unused credits carry over month to month",
+    ],
+    primaryLabel: "Add credits",
+    footerNote: "Your plan stays the same. This only adds AI edit credits.",
+};
+
 const TRIAL_AI_CREDITS_PAYWALL_COPY: UpgradePaywallCopy = {
     title: "You’ve used your trial AI changes",
     description: `Your trial includes ${TRIAL_AI_EDIT_CHANGE_LIMIT} AI changes. Upgrade to keep using the AI agent.`,
@@ -2533,15 +2545,18 @@ export default function AppBuilderEditor({
     }, []);
 
     const openFreePlanUpgradePaywall = useCallback(() => {
+        const paidTier = effectiveUserTier === "pro" || effectiveUserTier === "agency" || effectiveUserTier === "enterprise";
         setUpgradePaywallCopy(
-            downloadBillingState === "trialing"
+            paidTier && downloadBillingState !== "trialing"
+                ? PAID_AI_CREDITS_PAYWALL_COPY
+                : downloadBillingState === "trialing"
                 ? TRIAL_AI_CREDITS_PAYWALL_COPY
                 : viewerBillsImmediately(downloadBillingState, hasSubscriptionHistory)
                     ? { ...FREE_PLAN_UPGRADE_PAYWALL_COPY, primaryLabel: BILLING_STARTS_TODAY_CTA, footerNote: BILLING_STARTS_TODAY_NOTE }
                     : FREE_PLAN_UPGRADE_PAYWALL_COPY,
         );
         setShowDeployUpgradePaywall(true);
-    }, [downloadBillingState, hasSubscriptionHistory]);
+    }, [downloadBillingState, hasSubscriptionHistory, effectiveUserTier]);
 
     const pageOptions = useMemo(() => {
         const seen = new Set<string>();
@@ -9506,6 +9521,11 @@ export default function AppBuilderEditor({
                     billingPending={billingAccessLoading}
                     onClose={() => setShowDeployUpgradePaywall(false)}
                     onStartCheckout={() => {
+                        if (upgradePaywallCopy === PAID_AI_CREDITS_PAYWALL_COPY) {
+                            setShowDeployUpgradePaywall(false);
+                            setTopupModalTrigger((value) => value + 1);
+                            return;
+                        }
                         if (upgradePaywallCopy === TRIAL_AI_CREDITS_PAYWALL_COPY) {
                             void upgradeTrialForAiCredits();
                             return;

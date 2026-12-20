@@ -97,7 +97,7 @@ import {
     shortVersionFromShotPath,
     rendersEqual,
 } from "./page.helpers";
-import { CREDIT_LIMITS, TRIAL_AI_EDIT_CHANGE_LIMIT, TRIAL_CREDIT_LIMITS, UserTier } from "@/src/lib/credits";
+import { CREDIT_LIMITS, TRIAL_AI_EDIT_CHANGE_LIMIT, TRIAL_CREDIT_LIMITS, UserTier, deriveAiEditCreditsRemaining, monthlyLimitFor, resolveEffectiveTier } from "@/src/lib/credits";
 import { bootstrapServerSession, ensureSessionAndCsrf, resetAuthClientCaches } from "@/lib/auth-client";
 import type { UrlDoc } from "@/app/dashboard/types";
 import { sendKlonerSlackEvent } from "@/src/lib/klonerSlackEvents";
@@ -7731,6 +7731,7 @@ export default function PreviewPage(): JSX.Element {
         previewRemaining: number | null;
         editUsed: number;
         editRemaining: number | null;
+        editLimit: number | null;
     };
 
     const [credits, setCredits] = useState<UICredits>({
@@ -7740,6 +7741,7 @@ export default function PreviewPage(): JSX.Element {
         previewRemaining: null,
         editUsed: 0,
         editRemaining: null,
+        editLimit: null,
     });
 
     // derived limits for denominator (fallback only)
@@ -7754,7 +7756,9 @@ export default function PreviewPage(): JSX.Element {
             : null;
 
     const editLimitDisplay =
-        tierLimits.editMonthly && tierLimits.editMonthly > 0 ? tierLimits.editMonthly : null;
+        credits.editLimit && credits.editLimit > 0
+            ? credits.editLimit
+            : tierLimits.editMonthly && tierLimits.editMonthly > 0 ? tierLimits.editMonthly : null;
 
     /* ───────── credits (read from Firestore) ───────── */
 
@@ -7770,6 +7774,7 @@ export default function PreviewPage(): JSX.Element {
                 previewRemaining: null,
                 editUsed: 0,
                 editRemaining: null,
+                editLimit: null,
             });
             setExitOfferClaimed(false);
             setFirstGenerationTrialPromptShown(false);
@@ -7804,6 +7809,7 @@ export default function PreviewPage(): JSX.Element {
                         previewRemaining: previewLimit || null,
                         editUsed: 0,
                         editRemaining: editLimit || null,
+                        editLimit: editLimit || null,
                     });
                     setExitOfferClaimed(false);
                     setFirstGenerationTrialPromptShown(false);
@@ -7907,11 +7913,16 @@ export default function PreviewPage(): JSX.Element {
                         ? snapshotBucket.monthlyLimit
                         : tierLimits.screenshotMonthly || 0;
 
+                // Effective tier includes overrides (e.g. Pro comp), so a
+                // free-minted bucket shows the Pro pool, not 0/2.
+                const effectiveEditTier = resolveEffectiveTier(creditsMap, nextTier || null);
                 const editLimit = isTrialCancelledOverride
                     ? CREDIT_LIMITS.free.editMonthly
-                    : typeof editBucket.monthlyLimit === "number" && editBucket.monthlyLimit >= 0
-                        ? editBucket.monthlyLimit
-                        : tierLimits.editMonthly || 0;
+                    : effectiveEditTier
+                        ? monthlyLimitFor(effectiveEditTier, "edit", isActiveTrial)
+                        : typeof editBucket.monthlyLimit === "number" && editBucket.monthlyLimit >= 0
+                            ? editBucket.monthlyLimit
+                            : tierLimits.editMonthly || 0;
 
                 const previewRemaining =
                     previewLimit === 0
@@ -7951,9 +7962,8 @@ export default function PreviewPage(): JSX.Element {
                                     : editLimit,
                                 editLimit,
                             )
-                        : typeof editBucket.remaining === "number"
-                            ? editBucket.remaining
-                            : editLimit;
+                        : deriveAiEditCreditsRemaining(editBucket, effectiveEditTier, isActiveTrial)
+                            ?? (typeof editBucket.remaining === "number" ? editBucket.remaining : editLimit);
 
                 setCredits({
                     screenshotUsed:
@@ -7971,6 +7981,7 @@ export default function PreviewPage(): JSX.Element {
                             ? 0
                             : Math.max(editLimit - editRemaining, 0),
                     editRemaining,
+                    editLimit: editLimit || null,
                 });
             },
             (err) => {
@@ -7986,6 +7997,7 @@ export default function PreviewPage(): JSX.Element {
                     previewRemaining: null,
                     editUsed: 0,
                     editRemaining: null,
+                    editLimit: null,
                 });
                 setExitOfferClaimed(false);
                 setFirstGenerationTrialPromptShown(false);

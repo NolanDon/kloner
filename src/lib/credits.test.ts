@@ -7,6 +7,7 @@ import {
     canConsumeCredit,
     resolveEffectiveTier,
     deriveAiEditCreditsRemaining,
+    repairAiEditCreditsRemaining,
 } from "./credits";
 
 describe("tierFromClaims", () => {
@@ -133,5 +134,27 @@ describe("deriveAiEditCreditsRemaining", () => {
         expect(deriveAiEditCreditsRemaining({ monthlyLimit: 2, remaining: 1 }, null)).toBe(1);
         expect(deriveAiEditCreditsRemaining({ monthlyLimit: 2, remaining: 1 }, "unknown")).toBe(1);
         expect(deriveAiEditCreditsRemaining({ remaining: 1 }, "pro")).toBe(1);
+    });
+});
+
+describe("repairAiEditCreditsRemaining", () => {
+    it("repairs a bucket poisoned by pre-derivation consume writes", () => {
+        // Free pool of 2 counted down to 0, then a consume write stamped
+        // the Pro limit 300 onto the bucket: derivation alone infers 300 used.
+        expect(deriveAiEditCreditsRemaining({ monthlyLimit: 300, remaining: 0 }, "pro")).toBe(0);
+        expect(repairAiEditCreditsRemaining({ monthlyLimit: 300, remaining: 0 }, "pro", 2)).toBe(298);
+        expect(repairAiEditCreditsRemaining({ monthlyLimit: 300, remaining: 1 }, "pro", 1)).toBe(299);
+    });
+    it("does not invent credits for genuine heavy use", () => {
+        expect(repairAiEditCreditsRemaining({ monthlyLimit: 300, remaining: 0 }, "pro", 300)).toBe(0);
+        expect(repairAiEditCreditsRemaining({ monthlyLimit: 300, remaining: 0 }, "pro", 450)).toBe(0);
+    });
+    it("never lowers a derived balance or strips bonus", () => {
+        expect(repairAiEditCreditsRemaining({ monthlyLimit: 300, remaining: 30, bonusRemaining: 0 }, "pro", 320)).toBe(30);
+        expect(repairAiEditCreditsRemaining({ monthlyLimit: 2, remaining: 102, bonusRemaining: 100 }, "pro", 0)).toBe(400);
+    });
+    it("leaves unknown tier and missing bucket alone", () => {
+        expect(repairAiEditCreditsRemaining({ monthlyLimit: 300, remaining: 0 }, null, 0)).toBe(0);
+        expect(repairAiEditCreditsRemaining(null, "pro", 0)).toBeNull();
     });
 });

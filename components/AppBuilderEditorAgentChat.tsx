@@ -6459,7 +6459,12 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
             onRequestUpgradePaywall?.();
             return;
         }
-        if (!isFreeCompileFixMode && typeof aiCreditsRemaining === "number" && aiCreditsRemaining <= 0) {
+        // Ask mode never consumes edit credits, and paid tiers are decided
+        // by the server consume route (it repairs poisoned buckets), so the
+        // client balance alone must not block either. Free tier keeps the
+        // early block and upgrade modal.
+        const paidTierGate = bannerTier === "pro" || bannerTier === "agency" || bannerTier === "enterprise";
+        if (!isFreeCompileFixMode && chatMode !== "ask" && !paidTierGate && typeof aiCreditsRemaining === "number" && aiCreditsRemaining <= 0) {
             onRequestUpgradePaywall?.();
             const topup = "/topup";
             const errorMessage: Message = {
