@@ -2349,7 +2349,8 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
 
         editPlanJobPollTimerRef.current = window.setTimeout(() => {
             void (async () => {
-                const result = await fetchEmbeddingEditPlanJobStatus(jobStatusUrl, {});
+                const pollToken = await user?.getIdToken?.().catch(() => null);
+                const result = await fetchEmbeddingEditPlanJobStatus(jobStatusUrl, pollToken ? { Authorization: `Bearer ${pollToken}` } : {});
                 if (pollVersion !== editPlanJobVersionRef.current) return;
 
                 if (!result.ok || !result.data) {
@@ -5923,7 +5924,8 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
         const pollUntilTerminal = async () => {
             while (Date.now() - startedAt < 900_000) {
                 if (!isCurrentRun()) return;
-                const snapshot = await fetchEmbeddingEditPlanJobStatus(statusUrl, {});
+                const pollToken = await user?.getIdToken?.().catch(() => null);
+                const snapshot = await fetchEmbeddingEditPlanJobStatus(statusUrl, pollToken ? { Authorization: `Bearer ${pollToken}` } : {});
                 if (!snapshot.ok || !snapshot.data) {
                     statusReadFailures += 1;
                     const currentJob = v3ActiveJobRef.current;
@@ -6148,7 +6150,8 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
         void (async () => {
             try {
                 while (!cancelled && Date.now() - startedAt < 900_000) {
-                    const snapshot = await fetchEmbeddingEditPlanJobStatus(statusUrl, {});
+                    const pollToken = await user?.getIdToken?.().catch(() => null);
+                    const snapshot = await fetchEmbeddingEditPlanJobStatus(statusUrl, pollToken ? { Authorization: `Bearer ${pollToken}` } : {});
                     if (cancelled) return;
                     if (!snapshot.ok || !snapshot.data) {
                         await new Promise((resolve) => setTimeout(resolve, 5_000));
