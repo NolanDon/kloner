@@ -275,6 +275,7 @@ export async function POST(req: NextRequest) {
     try {
       const peek = await peekUserCredit(decoded.uid, tier, "preview");
       if (!isFreeFirstScan && (!peek.ok || (peek.remaining !== null && peek.remaining <= 0))) {
+        trackFunnelEventServer("scan_failed", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "preview_credits_exhausted", route: "/api/generate-app-from-url" });
         await releaseFreeScan();
         await reportZipGenerationFailure({
           req,
@@ -297,6 +298,7 @@ export async function POST(req: NextRequest) {
         );
       }
     } catch {
+      trackFunnelEventServer("scan_failed", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "credit_check_failed", route: "/api/generate-app-from-url" });
       await releaseFreeScan();
       await reportZipGenerationFailure({
         req,

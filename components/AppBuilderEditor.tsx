@@ -21,7 +21,7 @@ import WebContainerRunner from "./WebContainerRunner";
 import EditorColorSchemes from "./EditorColorSchemes";
 import { WorkspaceAgentLoader } from "./WorkspaceAgentActivity";
 import { bootstrapServerSession, ensureSessionAndCsrf, resetAuthClientCaches } from "@/lib/auth-client";
-import { createApiDebugHeaders, getMixpanelDebugContext, trackMixpanel } from "@/lib/mixpanel";
+import { CONSENT_ACCEPTED_EVENT, createApiDebugHeaders, getMixpanelDebugContext, trackMixpanel } from "@/lib/mixpanel";
 import { shouldBypassEditorNavigationGuard } from "@/lib/editorNavigation";
 import { useVercelIntegration } from "@/src/hooks/useVercelIntegration";
 import { auth, db, storage } from "@/lib/firebase";
@@ -1644,12 +1644,20 @@ export default function AppBuilderEditor({
         onCanonicalAppIdResolved(appId);
     }, [onCanonicalAppIdResolved, appId]);
 
-    // Funnel: preview viewed once per app opening.
+    // Funnel: preview viewed once per app opening. Only mark fired when
+    // tracking actually ran (consent accepted); if the editor opened
+    // before Accept, fire on the consent-accepted event instead.
     const previewViewedAppIdRef = useRef<string | null>(null);
     useEffect(() => {
-        if (!appId || previewViewedAppIdRef.current === appId) return;
-        previewViewedAppIdRef.current = appId;
-        trackMixpanel("preview_viewed", { surface: "editor", trigger: "preview", app_id: appId });
+        const fire = () => {
+            if (!appId || previewViewedAppIdRef.current === appId) return;
+            if (trackMixpanel("preview_viewed", { surface: "editor", trigger: "preview", app_id: appId })) {
+                previewViewedAppIdRef.current = appId;
+            }
+        };
+        fire();
+        window.addEventListener(CONSENT_ACCEPTED_EVENT, fire);
+        return () => window.removeEventListener(CONSENT_ACCEPTED_EVENT, fire);
     }, [appId]);
 
     useEffect(() => {
@@ -2840,6 +2848,27 @@ export default function AppBuilderEditor({
         isPreviewBootReady;
     const shouldSurfaceAccessPaywall = shouldLockBuilderEditor || shouldShowBuilderTrialPrompt;
     const [showAccessPaywall, setShowAccessPaywall] = useState(false);
+    // Funnel: paywall_viewed whenever an editor paywall is open, including
+    // access/AI-credits paywalls that had no event, and paywalls already
+    // open when consent is accepted. lib dedupes per trigger+app, so the
+    // deploy/download click handlers do not double count.
+    useEffect(() => {
+        const fire = () => {
+            if (showAccessPaywall) {
+                trackMixpanel("paywall_viewed", { surface: "editor", trigger: "editor_access", app_id: appId });
+            }
+            if (showDeployUpgradePaywall) {
+                const trigger =
+                    upgradePaywallCopy === DOWNLOAD_UPGRADE_PAYWALL_COPY ? "download"
+                    : upgradePaywallCopy === DEPLOY_UPGRADE_PAYWALL_COPY ? "deploy"
+                    : "ai_credits";
+                trackMixpanel("paywall_viewed", { surface: "editor", trigger, app_id: appId });
+            }
+        };
+        fire();
+        window.addEventListener(CONSENT_ACCEPTED_EVENT, fire);
+        return () => window.removeEventListener(CONSENT_ACCEPTED_EVENT, fire);
+    }, [showAccessPaywall, showDeployUpgradePaywall, upgradePaywallCopy, appId]);
     const previousVisualEditorModeRef = useRef<boolean | null>(null);
     const pendingShareResumeRef = useRef(false);
     const previewActionThrottleRef = useRef<{ refreshAt: number; rebuildAt: number; saveAt: number }>({

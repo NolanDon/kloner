@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import { motion, AnimatePresence, useDragControls } from "framer-motion";
 import Image from 'next/image'
 import WebsitePrePaywall from "./WebsitePrePaywall";
+import { CONSENT_ACCEPTED_EVENT, trackMixpanel } from "@/lib/mixpanel";
 import { useModal } from "@/components/ui/ModalContext";
 import { WorkspaceLoadingPanel } from "./KlonerLoader";
 import { pickPreferredHtmlPath } from "@/src/lib/htmlEntrypoint";
@@ -1434,6 +1435,21 @@ export function AppPreviewEditorCore({
     const [exportPrompt, setExportPrompt] = useState(false);
     const [showDeployUpgradePaywall, setShowDeployUpgradePaywall] = useState(false);
     const [showAccessUpgradePaywall, setShowAccessUpgradePaywall] = useState(false);
+    // Funnel: preview-editor paywalls had no paywall_viewed. Fire on open
+    // and on consent-accepted if already open; lib dedupes per trigger.
+    useEffect(() => {
+        const fire = () => {
+            if (showAccessUpgradePaywall) {
+                trackMixpanel("paywall_viewed", { surface: "editor", trigger: "editor_access" });
+            }
+            if (showDeployUpgradePaywall) {
+                trackMixpanel("paywall_viewed", { surface: "editor", trigger: "deploy" });
+            }
+        };
+        fire();
+        window.addEventListener(CONSENT_ACCEPTED_EVENT, fire);
+        return () => window.removeEventListener(CONSENT_ACCEPTED_EVENT, fire);
+    }, [showAccessUpgradePaywall, showDeployUpgradePaywall]);
     const shouldShowTour = typeof showTour === "boolean" ? showTour : true;
     const [hasCompletedPreviewTour, setHasCompletedPreviewTour] = useState(false);
     const [previewTourDontShowAgain, setPreviewTourDontShowAgain] = useState(false);

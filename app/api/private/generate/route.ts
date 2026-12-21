@@ -335,6 +335,7 @@ export async function POST(req: NextRequest) {
             try {
                 const peek = await peekUserCredit(decoded.uid, tier, "snapshot");
                 if (!isFreeFirstScan && (!peek.ok || (peek.remaining !== null && peek.remaining <= 0))) {
+                    trackFunnelEventServer("scan_failed", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "snapshot_credits_exhausted", route: "/api/private/generate" });
                     await releaseFreeScan();
                     return jsonNoStatusAlert(
                         {
@@ -346,6 +347,7 @@ export async function POST(req: NextRequest) {
                     );
                 }
             } catch {
+                trackFunnelEventServer("scan_failed", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "credit_check_failed", route: "/api/private/generate" });
                 await releaseFreeScan();
                 return jsonNoStatusAlert(
                     { error: "Unable to check credits. Try again shortly." },

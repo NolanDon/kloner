@@ -4,7 +4,7 @@ import Script from "next/script";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import MixpanelClient from "@/components/MixpanelClient";
 import MixpanelAutocapture from "@/components/MixpanelAutocapture";
-import { optOutMixpanelForConsentWithdrawal } from "@/lib/mixpanel";
+import { CONSENT_ACCEPTED_EVENT, optOutMixpanelForConsentWithdrawal } from "@/lib/mixpanel";
 
 const CONSENT_STORAGE_KEY = "kloner.cookieConsent.v1";
 const GA_ID = "G-FVKJJK0379";
@@ -124,6 +124,23 @@ export function CookieConsentProvider({ children }: { children: React.ReactNode 
         persistConsent("accepted");
         setGoogleAnalyticsDisabled(false);
         setStatus("accepted");
+        // GA may already be loaded but disabled from an earlier Reject;
+        // re-config so a pageview fires without a reload.
+        try {
+            const w = window as any;
+            if (typeof w.gtag === "function") {
+                w.gtag("config", GA_ID, { page_path: window.location.pathname });
+            }
+        } catch {
+            // ignore
+        }
+        // Let already-open preview/paywall surfaces fire their funnel
+        // events now that consent exists (they must not fire before).
+        try {
+            window.dispatchEvent(new Event(CONSENT_ACCEPTED_EVENT));
+        } catch {
+            // ignore
+        }
     };
 
     const acceptNecessaryOnlyCookies = () => {
@@ -219,8 +236,8 @@ export function AnalyticsScripts() {
 
     return (
         <>
-            <Script src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`} strategy="lazyOnload" />
-            <Script src="/ga-init.js" strategy="lazyOnload" />
+            <Script src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`} strategy="afterInteractive" />
+            <Script src="/ga-init.js" strategy="afterInteractive" />
         </>
     );
 }

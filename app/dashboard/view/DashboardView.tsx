@@ -134,7 +134,7 @@ import WebsitePrePaywall from "@/components/WebsitePrePaywall";
 import { BILLING_STARTS_TODAY_CTA, BILLING_STARTS_TODAY_NOTE, EARLY_GENERATION_PAYWALL_ENABLED, hasSubscriptionAccess, ONE_CLICK_UPGRADE_CHARGE_NOTE, STRIPE_TRIAL_DAYS, TRIAL_CTA_LABEL, viewerBillsImmediately } from "@/src/lib/billingAccess";
 import { getPublicHttpUrlRejectionReason, validateAndNormalizePublicHttpUrl } from "@/src/lib/publicHttpUrl";
 import { recordDeployAnalytics } from "@/components/analytics";
-import { trackMixpanel } from "@/lib/mixpanel";
+import { CONSENT_ACCEPTED_EVENT, trackMixpanel } from "@/lib/mixpanel";
 
 const VERCEL_INTEGRATION_SLUG =
     process.env.NEXT_PUBLIC_VERCEL_INTEGRATION_SLUG || "kloner";
@@ -4268,25 +4268,59 @@ export default function PreviewPage(): JSX.Element {
     }, []);
 
     // Funnel: one paywall_viewed per paywall opening, trigger named.
+    // Only mark fired when tracking ran; a paywall open before Accept
+    // fires on consent-accepted. early_generation is the server
+    // first_scan_gate paywall, already recorded server-side with country.
     const paywallViewedRef = useRef<string | null>(null);
     useEffect(() => {
-        if (!showCreditsPaywall) {
-            paywallViewedRef.current = null;
-            return;
-        }
-        if (paywallViewedRef.current === showCreditsPaywall) return;
-        paywallViewedRef.current = showCreditsPaywall;
-        // early_generation is the server first_scan_gate paywall, already
-        // recorded server-side with country; firing here double-counted it.
-        if (showCreditsPaywall === "early_generation") return;
-        trackMixpanel("paywall_viewed", {
-            surface: "dashboard",
-            trigger: showCreditsPaywall,
-            tier: userTier,
-            plan: userTier,
-            billing_state: billingState,
-        });
+        const fire = () => {
+            if (!showCreditsPaywall) {
+                paywallViewedRef.current = null;
+                return;
+            }
+            if (paywallViewedRef.current === showCreditsPaywall) return;
+            if (showCreditsPaywall === "early_generation") {
+                paywallViewedRef.current = showCreditsPaywall;
+                return;
+            }
+            if (trackMixpanel("paywall_viewed", {
+                surface: "dashboard",
+                trigger: showCreditsPaywall,
+                tier: userTier,
+                plan: userTier,
+                billing_state: billingState,
+            })) {
+                paywallViewedRef.current = showCreditsPaywall;
+            }
+        };
+        fire();
+        window.addEventListener(CONSENT_ACCEPTED_EVENT, fire);
+        return () => window.removeEventListener(CONSENT_ACCEPTED_EVENT, fire);
     }, [showCreditsPaywall, userTier, billingState]);
+
+    // Funnel: dashboard Pro paywall had no paywall_viewed at all.
+    const proPaywallViewedRef = useRef(false);
+    useEffect(() => {
+        const fire = () => {
+            if (!showProPaywall) {
+                proPaywallViewedRef.current = false;
+                return;
+            }
+            if (proPaywallViewedRef.current) return;
+            if (trackMixpanel("paywall_viewed", {
+                surface: "dashboard",
+                trigger: "pro_upgrade",
+                tier: userTier,
+                plan: userTier,
+                billing_state: billingState,
+            })) {
+                proPaywallViewedRef.current = true;
+            }
+        };
+        fire();
+        window.addEventListener(CONSENT_ACCEPTED_EVENT, fire);
+        return () => window.removeEventListener(CONSENT_ACCEPTED_EVENT, fire);
+    }, [showProPaywall, userTier, billingState]);
 
     useEffect(() => {
         if (showCreditsPaywall !== "early_generation") {

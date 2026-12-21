@@ -5,6 +5,7 @@ import mixpanel from "mixpanel-browser";
 type MixpanelProps = Record<string, unknown>;
 
 const CONSENT_STORAGE_KEY = "kloner.cookieConsent.v1";
+export const CONSENT_ACCEPTED_EVENT = "kloner:consent-accepted";
 
 let hasInitAttempted = false;
 let hasInitialized = false;
@@ -165,6 +166,14 @@ export function initMixpanel(): boolean {
             record_mask_all_inputs: false,
         });
         hasInitialized = true;
+        // Reject/opt-out persists an opted-out flag in Mixpanel storage.
+        // initMixpanel only runs after Accept, so explicitly opt back in
+        // or every client event stays dead after Reject -> Accept.
+        try {
+            (mixpanel as any).opt_in_tracking?.();
+        } catch {
+            // ignore
+        }
         return true;
     } catch {
         return false;
@@ -191,8 +200,16 @@ function surfaceFromPathname(): string {
 // (DashboardView skips early_generation), this stops client re-fires.
 const paywallDedupe = new Map<string, number>();
 
-export function trackMixpanel(eventName: string, props?: MixpanelProps) {
-    if (!ensureMixpanelInitialized()) return;
+export function trackMixpanel(eventName: string, props?: MixpanelProps): boolean {
+    if (!ensureMixpanelInitialized()) return false;
+    try {
+        if ((mixpanel as any).has_opted_out_tracking?.()) {
+            (mixpanel as any).opt_in_tracking?.();
+            if ((mixpanel as any).has_opted_out_tracking?.()) return false;
+        }
+    } catch {
+        // ignore, track attempt below decides
+    }
     const merged: MixpanelProps = {
         surface: surfaceFromPathname(),
         consent_status: "accepted",
@@ -202,10 +219,11 @@ export function trackMixpanel(eventName: string, props?: MixpanelProps) {
         const key = `${merged.surface}:${String(merged.trigger || "")}:${String(merged.app_id || "")}`;
         const now = Date.now();
         const last = paywallDedupe.get(key) || 0;
-        if (now - last < 30 * 60 * 1000) return;
+        if (now - last < 30 * 60 * 1000) return true;
         paywallDedupe.set(key, now);
     }
     mixpanel.track(eventName, merged);
+    return true;
 }
 
 export function identifyMixpanel(distinctId: string, profileProps?: MixpanelProps) {
@@ -349,4 +367,5 @@ export function optOutMixpanelForConsentWithdrawal() {
     }
     hasInitialized = false;
     hasInitAttempted = false;
+    paywallDedupe.clear();
 }
