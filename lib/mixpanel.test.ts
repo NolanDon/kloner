@@ -66,6 +66,28 @@ describe("lib/mixpanel consent gate", () => {
         );
     });
 
+    it("sends $opt_in at most once across navigations/tracks", async () => {
+        setupWindow("accepted");
+        mockMixpanel.has_opted_out_tracking.mockReturnValue(true);
+        // opt_in does not clear flag in this mock: still one call.
+        const { trackMixpanel } = await import("./mixpanel");
+        trackMixpanel("Page Viewed", { pathname: "/dashboard" });
+        trackMixpanel("Page Viewed", { pathname: "/price" });
+        trackMixpanel("preview_viewed", { surface: "editor", app_id: "a1" });
+        expect(mockMixpanel.opt_in_tracking).toHaveBeenCalledTimes(1);
+    });
+
+    it("dedupes preview_viewed per app and Page Viewed per pathname", async () => {
+        setupWindow("accepted");
+        const { trackMixpanel } = await import("./mixpanel");
+        trackMixpanel("preview_viewed", { surface: "editor", trigger: "preview", app_id: "a1" });
+        trackMixpanel("preview_viewed", { surface: "editor", trigger: "preview", app_id: "a1" });
+        trackMixpanel("Page Viewed", { pathname: "/dashboard", url: "/dashboard?u=1" });
+        trackMixpanel("Page Viewed", { pathname: "/dashboard", url: "/dashboard" });
+        trackMixpanel("Page Viewed", { pathname: "/price", url: "/price" });
+        expect(mockMixpanel.track).toHaveBeenCalledTimes(3);
+    });
+
     it("dedupes paywall_viewed per surface+trigger+app", async () => {
         setupWindow("accepted");
         const { trackMixpanel } = await import("./mixpanel");

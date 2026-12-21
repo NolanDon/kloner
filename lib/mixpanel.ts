@@ -10,6 +10,7 @@ export const CONSENT_ACCEPTED_EVENT = "kloner:consent-accepted";
 let hasInitAttempted = false;
 let hasInitialized = false;
 let forcedOptOut = false;
+let optInSent = false;
 
 function getToken(): string | undefined {
     const token = process.env.NEXT_PUBLIC_MIXPANEL_TOKEN;
@@ -75,6 +76,18 @@ function ensureMixpanelInitialized(): boolean {
     return hasInitialized;
 }
 
+// opt_in_tracking sends a $opt_in event every call. Send it at most
+// once per consent cycle, only when actually opted out.
+function optInOnce() {
+    if (optInSent) return;
+    try {
+        if ((mixpanel as any).has_opted_out_tracking?.()) {
+            optInSent = true;
+            (mixpanel as any).opt_in_tracking?.();
+        }
+    } catch { /* ignore */ }
+}
+
 export function applyMixpanelPrivacyForUid(uid?: string | null): boolean {
     const blockedUids = getBlockedUids();
     const isBlocked = !!uid && blockedUids.includes(uid);
@@ -110,13 +123,7 @@ export function applyMixpanelPrivacyForUid(uid?: string | null): boolean {
     // If we previously forced opt-out for a blocked uid, allow tracking again for other users.
     if (forcedOptOut) {
         forcedOptOut = false;
-        if (ensureMixpanelInitialized()) {
-            try {
-                (mixpanel as any).opt_in_tracking?.();
-            } catch {
-                // ignore
-            }
-        }
+        if (ensureMixpanelInitialized()) optInOnce();
     }
 
     return false;
@@ -167,13 +174,9 @@ export function initMixpanel(): boolean {
         });
         hasInitialized = true;
         // Reject/opt-out persists an opted-out flag in Mixpanel storage.
-        // initMixpanel only runs after Accept, so explicitly opt back in
-        // or every client event stays dead after Reject -> Accept.
-        try {
-            (mixpanel as any).opt_in_tracking?.();
-        } catch {
-            // ignore
-        }
+        // initMixpanel only runs after Accept, so opt back in once or
+        // every client event stays dead after Reject -> Accept.
+        optInOnce();
         return true;
     } catch {
         return false;
@@ -198,29 +201,34 @@ function surfaceFromPathname(): string {
 // Server scan-gate paywalls and client dashboard paywalls used to double
 // count the same opening; the server event is the record for scan gates
 // (DashboardView skips early_generation), this stops client re-fires.
-const paywallDedupe = new Map<string, number>();
+const eventDedupe = new Map<string, number>();
 
 export function trackMixpanel(eventName: string, props?: MixpanelProps): boolean {
     if (!ensureMixpanelInitialized()) return false;
+    optInOnce();
     try {
-        if ((mixpanel as any).has_opted_out_tracking?.()) {
-            (mixpanel as any).opt_in_tracking?.();
-            if ((mixpanel as any).has_opted_out_tracking?.()) return false;
-        }
-    } catch {
-        // ignore, track attempt below decides
-    }
+        if ((mixpanel as any).has_opted_out_tracking?.()) return false;
+    } catch { /* track attempt below decides */ }
     const merged: MixpanelProps = {
         surface: surfaceFromPathname(),
         consent_status: "accepted",
         ...(props || {}),
     };
-    if (eventName === "paywall_viewed") {
-        const key = `${merged.surface}:${String(merged.trigger || "")}:${String(merged.app_id || "")}`;
+    // Dedupe remount/return-url double fires (Dec 21 retest):
+    // paywall/preview once per surface+trigger+app per 30 min;
+    // Page Viewed once per pathname per 10s (Stripe return strips
+    // ?billing/checkoutContext and ?u= churn re-fired dashboard).
+    const dedupeWindowMs =
+        eventName === "paywall_viewed" || eventName === "preview_viewed" ? 30 * 60 * 1000
+        : eventName === "Page Viewed" ? 10 * 1000
+        : 0;
+    if (dedupeWindowMs > 0) {
+        const key = eventName === "Page Viewed"
+            ? `Page Viewed:${String(merged.pathname || "")}`
+            : `${eventName}:${merged.surface}:${String(merged.trigger || "")}:${String(merged.app_id || "")}`;
         const now = Date.now();
-        const last = paywallDedupe.get(key) || 0;
-        if (now - last < 30 * 60 * 1000) return true;
-        paywallDedupe.set(key, now);
+        if (now - (eventDedupe.get(key) || 0) < dedupeWindowMs) return true;
+        eventDedupe.set(key, now);
     }
     mixpanel.track(eventName, merged);
     return true;
@@ -367,5 +375,6 @@ export function optOutMixpanelForConsentWithdrawal() {
     }
     hasInitialized = false;
     hasInitAttempted = false;
-    paywallDedupe.clear();
+    eventDedupe.clear();
+    optInSent = false;
 }

@@ -12026,6 +12026,14 @@ export default function PreviewPage(): JSX.Element {
         }
 
         if (!canUsePreviewCredit()) {
+            // Client credit gate blocks before any API call, so the
+            // server scan_failed never fires. Emit it here (consent
+            // gated inside trackMixpanel).
+            trackMixpanel("scan_failed", {
+                surface: "dashboard",
+                stage: "preview_credits_exhausted",
+                trigger: "preview_credits_exhausted",
+            });
             push(
                 "You have used all available preview credits for this month on this plan.",
                 "warn",
