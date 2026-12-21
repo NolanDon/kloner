@@ -16,6 +16,7 @@ import {
     freeFirstScanStateForClient,
     reserveFreeFirstScan,
     FREE_FIRST_SCAN_RESERVATION_MS,
+    freeScanFailureResponse,
 } from "./freeFirstScan";
 
 const NOW = Date.UTC(2026, 11, 16, 17, 0, 0);
@@ -172,5 +173,17 @@ describe("reserveFreeFirstScan", () => {
         );
         const result = await reserveFreeFirstScan({ uid: "u1", country: "US", ip: "1.2.3.4", nowMs: NOW });
         expect(result).toEqual({ ok: false, reason: "ip_throttled" });
+    });
+});
+
+describe("freeScanFailureResponse (US-first: glitches never paywall)", () => {
+    it("paywalls only already_used and country_not_eligible", () => {
+        expect(freeScanFailureResponse("already_used")).toMatchObject({ status: 402, paywall: true });
+        expect(freeScanFailureResponse("country_not_eligible")).toMatchObject({ status: 402, paywall: true });
+    });
+    it("returns retry errors, not paywall, for transient failures", () => {
+        expect(freeScanFailureResponse("lookup_failed")).toMatchObject({ status: 503, paywall: false });
+        expect(freeScanFailureResponse("ip_throttled")).toMatchObject({ status: 429, paywall: false });
+        expect(freeScanFailureResponse("already_reserved")).toMatchObject({ status: 409, paywall: false });
     });
 });

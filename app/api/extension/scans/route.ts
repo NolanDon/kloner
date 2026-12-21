@@ -29,7 +29,7 @@ import { getAdminAuth, getAdminDb } from "../../_lib/auth";
 import type { UserTier } from "@/src/lib/credits";
 import { peekUserCredit, consumeUserCredit } from "../../_lib/credits-server";
 import { shouldRequireEarlyGenerationPaywall } from "../../_lib/earlyGenerationGate";
-import { reserveFreeFirstScan, consumeFreeFirstScan, releaseFreeFirstScan, getRequestIp } from "../../_lib/freeFirstScan";
+import { reserveFreeFirstScan, consumeFreeFirstScan, releaseFreeFirstScan, getRequestIp, freeScanFailureResponse } from "../../_lib/freeFirstScan";
 import { trackFunnelEventServer } from "../../_lib/funnelEvents";
 import { EXTENSION_SCAN_PREVIEW_COST } from "../../_lib/extension-costs";
 
@@ -306,25 +306,25 @@ export async function POST(req: NextRequest) {
         url: typeof url === "string" ? url.trim() : null,
       });
       if (!reservation.ok) {
-        trackFunnelEventServer("paywall_viewed", uid, {
-          tier,
-          country: earlyPaywall.country,
-          trigger: reservation.reason === "already_used" ? "second_scan" : "first_scan_gate",
-          reason_class: reservation.reason,
-          route: "/api/extension/scans",
-        });
+        const failure = freeScanFailureResponse(reservation.reason);
+        if (failure.paywall) {
+          trackFunnelEventServer("paywall_viewed", uid, {
+            tier,
+            country: earlyPaywall.country,
+            trigger: reservation.reason === "already_used" ? "second_scan" : "first_scan_gate",
+            reason_class: reservation.reason,
+            route: "/api/extension/scans",
+          });
+        }
         return NextResponse.json(
           {
-            error:
-              reservation.reason === "already_used"
-                ? "Your free first scan is done. Start your 7-day free trial to scan another website. Pro is $29/month after the trial."
-                : "Start your free trial before generating a website.",
-            code: "EARLY_GENERATION_PAYWALL_REQUIRED",
-            paywallRequired: true,
+            error: failure.error,
+            code: failure.code,
+            paywallRequired: failure.paywall,
             paywallReason: earlyPaywall.reason || "trial_required",
-            upgrade: { requiredPlan: "pro", action: "upgrade" },
+            ...(failure.paywall ? { upgrade: { requiredPlan: "pro", action: "upgrade" } } : {}),
           },
-          { status: 402, headers: { "Cache-Control": "private, no-store" } },
+          { status: failure.status, headers: { "Cache-Control": "private, no-store" } },
         );
       }
       freeScanReservationId = reservation.reservationId;

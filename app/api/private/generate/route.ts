@@ -13,7 +13,7 @@ import {
     consumeUserCredit,
 } from "../../_lib/credits-server";
 import { shouldRequireEarlyGenerationPaywall } from "../../_lib/earlyGenerationGate";
-import { reserveFreeFirstScan, releaseFreeFirstScan, getRequestIp } from "../../_lib/freeFirstScan";
+import { reserveFreeFirstScan, releaseFreeFirstScan, getRequestIp, freeScanFailureResponse } from "../../_lib/freeFirstScan";
 import { trackFunnelEventServer } from "../../_lib/funnelEvents";
 
 export const runtime = "nodejs";
@@ -292,25 +292,25 @@ export async function POST(req: NextRequest) {
                     url: normalizedUrl,
                 });
                 if (!reservation.ok) {
-                    trackFunnelEventServer("paywall_viewed", decoded.uid, {
-                        tier,
-                        country: earlyPaywall.country,
-                        trigger: reservation.reason === "already_used" ? "second_scan" : "first_scan_gate",
-                        reason_class: reservation.reason,
-                        route: "/api/private/generate",
-                    });
+                    const failure = freeScanFailureResponse(reservation.reason);
+                    if (failure.paywall) {
+                        trackFunnelEventServer("paywall_viewed", decoded.uid, {
+                            tier,
+                            country: earlyPaywall.country,
+                            trigger: reservation.reason === "already_used" ? "second_scan" : "first_scan_gate",
+                            reason_class: reservation.reason,
+                            route: "/api/private/generate",
+                        });
+                    }
                     return jsonNoStatusAlert(
                         {
-                            error:
-                                reservation.reason === "already_used"
-                                    ? "Your free first scan is done. Start your 7-day free trial to scan another website. Pro is $29/month after the trial."
-                                    : "Start your free trial before scanning a website.",
-                            code: "EARLY_GENERATION_PAYWALL_REQUIRED",
-                            paywallRequired: true,
+                            error: failure.error,
+                            code: failure.code,
+                            paywallRequired: failure.paywall,
                             paywallReason: earlyPaywall.reason || "trial_required",
-                            upgrade: { requiredPlan: "pro", action: "upgrade" },
+                            ...(failure.paywall ? { upgrade: { requiredPlan: "pro", action: "upgrade" } } : {}),
                         },
-                        { status: 402, headers: { "Cache-Control": "private, no-store" } },
+                        { status: failure.status, headers: { "Cache-Control": "private, no-store" } },
                     );
                 }
                 freeScanReservationId = reservation.reservationId;

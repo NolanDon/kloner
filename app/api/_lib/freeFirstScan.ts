@@ -41,6 +41,33 @@ export type FreeFirstScanDecision =
               | "lookup_failed";
       };
 
+/**
+ * US-first guard: only a real gate (country not eligible, or free scan
+ * already used) may show the trial paywall. Transient failures
+ * (lookup_failed, ip_throttled, already_reserved) must return a retry
+ * error, never a paywall, so an eligible US user is never asked for a
+ * card before seeing a preview because of a glitch or shared IP.
+ */
+export function freeScanFailureResponse(reason: Exclude<FreeFirstScanDecision, { ok: true }>["reason"]): {
+    status: number;
+    paywall: boolean;
+    code: string;
+    error: string;
+} {
+    switch (reason) {
+        case "already_used":
+            return { status: 402, paywall: true, code: "EARLY_GENERATION_PAYWALL_REQUIRED", error: "Your free first scan is done. Start your 7-day free trial to scan another website. Pro is $29/month after the trial." };
+        case "country_not_eligible":
+            return { status: 402, paywall: true, code: "EARLY_GENERATION_PAYWALL_REQUIRED", error: "Start your free trial before scanning a website." };
+        case "ip_throttled":
+            return { status: 429, paywall: false, code: "FREE_SCAN_RATE_LIMITED", error: "Too many scan attempts from this network. Wait a few minutes and try again. Your free scan was not used." };
+        case "already_reserved":
+            return { status: 409, paywall: false, code: "FREE_SCAN_IN_PROGRESS", error: "Your free scan is already in progress. Wait for it to finish, then try again." };
+        case "lookup_failed":
+            return { status: 503, paywall: false, code: "FREE_SCAN_LOOKUP_FAILED", error: "We could not start your free scan right now. Try again in a moment. Your free scan was not used." };
+    }
+}
+
 type UserDocLike = {
     freeFirstScanUsedAt?: unknown;
     freeFirstScanReservationId?: unknown;
