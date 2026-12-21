@@ -8071,6 +8071,19 @@ export default function PreviewPage(): JSX.Element {
         return previewRemaining > 0;
     }
 
+    // Client credit gates block before any API call, so the server
+    // scan_failed never fires. Emit it here (consent gated inside
+    // trackMixpanel: nothing fires before Accept).
+    function trackScanCreditGateFailed(stage: string) {
+        trackMixpanel("scan_failed", {
+            surface: "dashboard",
+            stage,
+            trigger: stage,
+            tier: userTier,
+            plan: userTier,
+        });
+    }
+
 
     /* ───────── storage helpers ───────── */
 
@@ -8469,6 +8482,7 @@ export default function PreviewPage(): JSX.Element {
                         at: Date.now(),
                     });
                 },
+                onScanFailed: trackScanCreditGateFailed,
             });
         },
         [billingState, canUseScreenshotCredit, canUsePreviewCredit, devEarlyGenerationPaywallEnabled, fetch, isDev, isAdmin, push, setErr, setInfo, setPendingDraftApps, setDraftApps, setShowCreditsPaywall, setWebsiteSubmissionPendingUrl, setUrlProcessingHandoff, stripeStatus, userTier]
@@ -8866,6 +8880,7 @@ export default function PreviewPage(): JSX.Element {
         };
 
         if (!draft.skipPreviewCreditGate && !canUsePreviewCredit()) {
+            trackScanCreditGateFailed("preview_credits_exhausted");
             setErr("");
             setInfo("");
             push("You have used all available preview credits for this month.", "warn");
@@ -11860,6 +11875,7 @@ export default function PreviewPage(): JSX.Element {
             if (alreadyQueued || pendingByKey[primaryKey]) return;
 
             if (!canUsePreviewCredit()) {
+                trackScanCreditGateFailed("preview_credits_exhausted");
                 push(
                     "You have used all available preview credits for this month.",
                     "warn",
@@ -12026,14 +12042,7 @@ export default function PreviewPage(): JSX.Element {
         }
 
         if (!canUsePreviewCredit()) {
-            // Client credit gate blocks before any API call, so the
-            // server scan_failed never fires. Emit it here (consent
-            // gated inside trackMixpanel).
-            trackMixpanel("scan_failed", {
-                surface: "dashboard",
-                stage: "preview_credits_exhausted",
-                trigger: "preview_credits_exhausted",
-            });
+            trackScanCreditGateFailed("preview_credits_exhausted");
             push(
                 "You have used all available preview credits for this month on this plan.",
                 "warn",

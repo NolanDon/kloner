@@ -649,6 +649,7 @@ export async function submitDashboardUrlDraft({
     setGenerationInFlight,
     onProcessingSessionChange,
     onProcessingError,
+    onScanFailed,
 }: {
     rawUrl: string;
     canUseScreenshotCredit: () => boolean;
@@ -666,6 +667,9 @@ export async function submitDashboardUrlDraft({
     setGenerationInFlight?: (canonicalUrl: string | null) => void;
     onProcessingSessionChange?: Setter<DashboardUrlProcessingSession | null>;
     onProcessingError?: (message: string, sourceUrl: string | null) => void;
+    // Client credit gates block before any API call, so the server
+    // scan_failed never fires. Caller emits it (consent gated there).
+    onScanFailed?: (stage: "screenshot_credits_exhausted" | "preview_credits_exhausted") => void;
 }): Promise<boolean> {
     // Clear any previous error/info as soon as a new submission begins
     setErr("");
@@ -680,6 +684,7 @@ export async function submitDashboardUrlDraft({
     }
 
     if (!canUseScreenshotCredit()) {
+        onScanFailed?.("screenshot_credits_exhausted");
         setErr("");
         setInfo("");
         push("You have used all available screenshot credits for this month.", "warn");
@@ -688,6 +693,7 @@ export async function submitDashboardUrlDraft({
     }
 
     if (!canUsePreviewCredit?.()) {
+        onScanFailed?.("preview_credits_exhausted");
         setErr("");
         setInfo("");
         push("You have used all available scan credits for this month.", "warn");

@@ -672,4 +672,42 @@ describe("async scan completed pending store (card 200)", () => {
         expect(peekAsyncScanRequestIdInMap(pruned, otherUrl, now)).toBeNull();
         expect(peekAsyncScanRequestIdInMap(map, url, now + dayMs + 1000)).toBeNull();
     });
+
+    it("reports scan_failed stage at the client credit gates before any API call", async () => {
+        const base = {
+            rawUrl: "example.com",
+            fetchImpl: jest.fn(async () => { throw new Error("gate must block before fetch"); }) as any,
+            push: jest.fn(),
+            setErr: jest.fn(),
+            setInfo: jest.fn(),
+            setShowCreditsPaywall: jest.fn(),
+            setWebsiteSubmissionPendingUrl: jest.fn(),
+            setDraftApps: jest.fn(),
+            setPendingDraftApps: jest.fn(),
+        };
+
+        const previewFailed: string[] = [];
+        const previewOk = await submitDashboardUrlDraft({
+            ...base,
+            canUseScreenshotCredit: () => true,
+            canUsePreviewCredit: () => false,
+            onScanFailed: (stage) => previewFailed.push(stage),
+        });
+        expect(previewOk).toBe(false);
+        expect(previewFailed).toEqual(["preview_credits_exhausted"]);
+        expect(base.setShowCreditsPaywall).toHaveBeenCalledWith("preview");
+        expect(base.fetchImpl).not.toHaveBeenCalled();
+
+        const screenshotFailed: string[] = [];
+        const screenshotOk = await submitDashboardUrlDraft({
+            ...base,
+            canUseScreenshotCredit: () => false,
+            canUsePreviewCredit: () => true,
+            onScanFailed: (stage) => screenshotFailed.push(stage),
+        });
+        expect(screenshotOk).toBe(false);
+        expect(screenshotFailed).toEqual(["screenshot_credits_exhausted"]);
+        expect(base.setShowCreditsPaywall).toHaveBeenCalledWith("screenshot");
+        expect(base.fetchImpl).not.toHaveBeenCalled();
+    });
 });
