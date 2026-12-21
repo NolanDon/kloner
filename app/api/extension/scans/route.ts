@@ -31,6 +31,7 @@ import { peekUserCredit, consumeUserCredit } from "../../_lib/credits-server";
 import { shouldRequireEarlyGenerationPaywall } from "../../_lib/earlyGenerationGate";
 import { reserveFreeFirstScan, consumeFreeFirstScan, releaseFreeFirstScan, getRequestIp, freeScanFailureResponse } from "../../_lib/freeFirstScan";
 import { trackFunnelEventServer } from "../../_lib/funnelEvents";
+import { hasAnalyticsConsent } from "@/app/api/_lib/analyticsConsent";
 import { EXTENSION_SCAN_PREVIEW_COST } from "../../_lib/extension-costs";
 
 export const runtime = "nodejs";
@@ -308,7 +309,7 @@ export async function POST(req: NextRequest) {
       if (!reservation.ok) {
         const failure = freeScanFailureResponse(reservation.reason);
         if (failure.paywall) {
-          trackFunnelEventServer("paywall_viewed", uid, {
+          trackFunnelEventServer("paywall_viewed", uid, { analytics_consent: hasAnalyticsConsent(req), surface: "extension", plan: tier,
             tier,
             country: earlyPaywall.country,
             trigger: reservation.reason === "already_used" ? "second_scan" : "first_scan_gate",
@@ -336,7 +337,7 @@ export async function POST(req: NextRequest) {
         freeScanReservationId = null;
       }
     };
-    trackFunnelEventServer("scan_started", uid, {
+    trackFunnelEventServer("scan_started", uid, { analytics_consent: hasAnalyticsConsent(req), surface: "extension", plan: tier,
       tier,
       country: earlyPaywall.country,
       is_free_first_scan: isFreeFirstScan,
@@ -435,7 +436,7 @@ export async function POST(req: NextRequest) {
       });
     } catch (e: any) {
       await releaseFreeScan();
-      trackFunnelEventServer("scan_failed", uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "extension_backend_unreachable", route: "/api/extension/scans" });
+      trackFunnelEventServer("scan_failed", uid, { analytics_consent: hasAnalyticsConsent(req), surface: "extension", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "extension_backend_unreachable", route: "/api/extension/scans" });
       return NextResponse.json(
         { error: e?.message || "Failed to reach the backend generation service." },
         { status: 502 },
@@ -448,7 +449,7 @@ export async function POST(req: NextRequest) {
       String(backendData?.error || "") === "Backend fetch failed";
     if (backendFailedFetch) {
       await releaseFreeScan();
-      trackFunnelEventServer("scan_failed", uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "extension_backend_unreachable", route: "/api/extension/scans" });
+      trackFunnelEventServer("scan_failed", uid, { analytics_consent: hasAnalyticsConsent(req), surface: "extension", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "extension_backend_unreachable", route: "/api/extension/scans" });
       return NextResponse.json(
         { error: "Failed to reach the backend generation service.", code: "BACKEND_UNREACHABLE" },
         { status: 502 },
@@ -460,7 +461,7 @@ export async function POST(req: NextRequest) {
     // that is not an extension scan, so fail closed and charge nothing.
     if (backendResponse.status < 200 || backendResponse.status >= 300) {
       await releaseFreeScan();
-      trackFunnelEventServer("scan_failed", uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "extension_backend_rejected", route: "/api/extension/scans" });
+      trackFunnelEventServer("scan_failed", uid, { analytics_consent: hasAnalyticsConsent(req), surface: "extension", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "extension_backend_rejected", route: "/api/extension/scans" });
       const upstreamStatus = backendResponse.status || 502;
       return NextResponse.json(
         {
@@ -477,7 +478,7 @@ export async function POST(req: NextRequest) {
     }
     if (backendData.captureAccepted !== true) {
       await releaseFreeScan();
-      trackFunnelEventServer("scan_failed", uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "extension_capture_not_deployed", route: "/api/extension/scans" });
+      trackFunnelEventServer("scan_failed", uid, { analytics_consent: hasAnalyticsConsent(req), surface: "extension", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "extension_capture_not_deployed", route: "/api/extension/scans" });
       return NextResponse.json(
         {
           error:
@@ -498,7 +499,7 @@ export async function POST(req: NextRequest) {
         : "";
     if (!acceptedAppId || !acceptedJobId) {
       await releaseFreeScan();
-      trackFunnelEventServer("scan_failed", uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "extension_missing_job_id", route: "/api/extension/scans" });
+      trackFunnelEventServer("scan_failed", uid, { analytics_consent: hasAnalyticsConsent(req), surface: "extension", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "extension_missing_job_id", route: "/api/extension/scans" });
       return NextResponse.json(
         { error: "App generation started without a job id.", code: "INVALID_ACCEPTED_RESPONSE" },
         { status: 502 },
@@ -510,7 +511,7 @@ export async function POST(req: NextRequest) {
       await consumeFreeFirstScan({ uid, reservationId: freeScanReservationId });
       freeScanReservationId = null;
     }
-    trackFunnelEventServer("scan_completed", uid, {
+    trackFunnelEventServer("scan_completed", uid, { analytics_consent: hasAnalyticsConsent(req), surface: "extension", plan: tier,
       tier,
       country: earlyPaywall.country,
       is_free_first_scan: isFreeFirstScan,

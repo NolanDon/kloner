@@ -27,6 +27,7 @@ import { deliverRecoveryOfferEmail } from "@/app/api/_lib/recoveryOfferDelivery"
 import { buildRecoveryOfferEmail } from "@/app/api/_lib/recoveryOfferEmail";
 import { checkStripeCheckoutAbuse } from "@/app/api/_lib/stripeCheckoutAbuse";
 import { trackFunnelEventServer } from "@/app/api/_lib/funnelEvents";
+import { hasStoredAnalyticsConsent } from "@/app/api/_lib/analyticsConsent";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -1364,9 +1365,40 @@ export async function POST(req: NextRequest) {
           cancelAtPeriodEnd: (sub as any).cancel_at_period_end ?? undefined,
         });
 
+        // Funnel events obey stored consent: unknown/rejected = no tracking.
+        const funnelConsent = hasStoredAnalyticsConsent(userData);
+        const funnelCountry =
+          cleanStr(sub.metadata?.analyticsCountry, 2) ||
+          cleanStr(userData.analyticsCountry, 2) ||
+          null;
+        const funnelSurface = cleanStr(sub.metadata?.analyticsSurface, 32) || "webhook";
+        const funnelTrigger = cleanStr(sub.metadata?.analyticsTrigger, 64) || "unknown";
+
         if (event.type === "customer.subscription.created" && status === "trialing") {
-          trackFunnelEventServer("trial_started", uid, { tier, route: "/api/stripe/webhook" });
+          trackFunnelEventServer("trial_started", uid, {
+            analytics_consent: funnelConsent,
+            surface: funnelSurface,
+            trigger: funnelTrigger,
+            country: funnelCountry,
+            plan: tier,
+            tier,
+            dedupe_key: `trial_started:${sub.id}`,
+            route: "/api/stripe/webhook",
+          });
           await sendTrialStartedSlackAlert(uid, sub.id);
+        }
+
+        if (event.type === "customer.subscription.deleted") {
+          trackFunnelEventServer("subscription_cancelled", uid, {
+            analytics_consent: funnelConsent,
+            surface: funnelSurface,
+            trigger: funnelTrigger,
+            country: funnelCountry,
+            plan: tier,
+            tier,
+            dedupe_key: `subscription_cancelled:${sub.id}`,
+            route: "/api/stripe/webhook",
+          });
         }
 
         break;
@@ -1437,6 +1469,48 @@ export async function POST(req: NextRequest) {
             paymentIntentId: piId || null,
           },
         });
+
+        // subscription_paid, once per invoice (invoice.paid and
+        // invoice.payment_succeeded both fire; dedupe_key collapses them).
+        // Amount > 0 only, so $0 trial invoices never count as paid.
+        if ((inv.amount_paid ?? 0) > 0) {
+          const paidCustomerId =
+            typeof inv.customer === "string" ? inv.customer : inv.customer?.id;
+          const paidUid = paidCustomerId
+            ? await resolveUidForCustomerId(paidCustomerId)
+            : null;
+          if (paidUid) {
+            const paidUserSnap = await db.collection("kloner_users").doc(paidUid).get();
+            const paidUserData = paidUserSnap.exists
+              ? (paidUserSnap.data() as Record<string, any>)
+              : {};
+            const paidMeta =
+              ((inv as any).subscription_details?.metadata as Record<string, string> | undefined) ||
+              {};
+            const paidPriceId =
+              (inv.lines?.data?.[0] as any)?.price?.id ||
+              (inv.lines?.data?.[0] as any)?.pricing?.price_details?.price ||
+              null;
+            const paidTier = mapPriceToTier(
+              typeof paidPriceId === "string" ? paidPriceId : null,
+            );
+            trackFunnelEventServer("subscription_paid", paidUid, {
+              analytics_consent: hasStoredAnalyticsConsent(paidUserData),
+              surface: cleanStr(paidMeta.analyticsSurface, 32) || "webhook",
+              trigger: cleanStr(paidMeta.analyticsTrigger, 64) || "renewal",
+              country:
+                cleanStr(paidMeta.analyticsCountry, 2) ||
+                cleanStr(paidUserData.analyticsCountry, 2) ||
+                null,
+              plan: paidTier,
+              tier: paidTier,
+              amount_paid: inv.amount_paid,
+              currency: inv.currency,
+              dedupe_key: `subscription_paid:${inv.id}`,
+              route: "/api/stripe/webhook",
+            });
+          }
+        }
 
         break;
       }

@@ -4276,9 +4276,14 @@ export default function PreviewPage(): JSX.Element {
         }
         if (paywallViewedRef.current === showCreditsPaywall) return;
         paywallViewedRef.current = showCreditsPaywall;
+        // early_generation is the server first_scan_gate paywall, already
+        // recorded server-side with country; firing here double-counted it.
+        if (showCreditsPaywall === "early_generation") return;
         trackMixpanel("paywall_viewed", {
-            trigger: showCreditsPaywall === "early_generation" ? "first_scan_gate" : showCreditsPaywall,
+            surface: "dashboard",
+            trigger: showCreditsPaywall,
             tier: userTier,
+            plan: userTier,
             billing_state: billingState,
         });
     }, [showCreditsPaywall, userTier, billingState]);

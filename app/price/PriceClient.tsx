@@ -328,7 +328,7 @@ export default function PriceClient(): JSX.Element {
                     ...(csrf ? { "x-csrf": csrf } : {}),
                 },
                 credentials: "include",
-                body: JSON.stringify({ plan }),
+                body: JSON.stringify({ plan, checkoutContext: "pricing_page" }),
             });
 
             if (res.status === 401) {

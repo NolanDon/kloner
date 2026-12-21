@@ -1870,6 +1870,7 @@ export function AppPreviewEditorCore({
                 cache: "no-store",
                 body: JSON.stringify({
                     plan: "pro",
+                    checkoutContext: "editor_deploy",
                     returnRenderId: draftId,
                     returnStep: 3,
                 }),

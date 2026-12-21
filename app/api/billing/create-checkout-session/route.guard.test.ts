@@ -47,6 +47,7 @@ jest.mock("@/app/api/_lib/monthlyPrice", () => ({
 jest.mock("@/app/api/_lib/earlyGenerationGate", () => ({
     __esModule: true,
     shouldRequireEarlyGenerationPaywall: async () => false,
+    getRequestCountry: () => "US",
 }));
 
 jest.mock("@/app/api/_lib/freeTrial", () => ({

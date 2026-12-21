@@ -1649,7 +1649,7 @@ export default function AppBuilderEditor({
     useEffect(() => {
         if (!appId || previewViewedAppIdRef.current === appId) return;
         previewViewedAppIdRef.current = appId;
-        trackMixpanel("preview_viewed", { app_id: appId });
+        trackMixpanel("preview_viewed", { surface: "editor", trigger: "preview", app_id: appId });
     }, [appId]);
 
     useEffect(() => {
@@ -4412,7 +4412,7 @@ export default function AppBuilderEditor({
 
     const handleDownloadCode = async () => {
         if (isDownloadingCode) return;
-        trackMixpanel("download_clicked", { app_id: appId });
+        trackMixpanel("download_clicked", { surface: "editor", trigger: "download", app_id: appId });
         setIsDownloadingCode(true);
         try {
             const csrf = await ensureSessionAndCsrf();
@@ -4426,7 +4426,7 @@ export default function AppBuilderEditor({
                 setDownloadBillingState(data.billingState || "free");
                 setUpgradePaywallCopy(DOWNLOAD_UPGRADE_PAYWALL_COPY);
                 setShowDeployUpgradePaywall(true);
-                trackMixpanel("paywall_viewed", { trigger: "download", app_id: appId });
+                trackMixpanel("paywall_viewed", { surface: "editor", trigger: "download", app_id: appId });
                 void sendKlonerSlackEvent("editor_download_paywall_shown", {
                     email: user?.email,
                     billingState: data.billingState || "free",
@@ -7062,7 +7062,7 @@ export default function AppBuilderEditor({
 
     const handleDeploy = async () => {
         if (!app || isDeploying || deployInFlightRef.current) return;
-        trackMixpanel("deploy_clicked", { app_id: appId, deploy_locked: deployLocked });
+        trackMixpanel("deploy_clicked", { surface: "editor", trigger: "deploy", app_id: appId, deploy_locked: deployLocked });
         deployInFlightRef.current = true;
         if (deployLocked) {
             if (deployPaywallEventAppIdRef.current !== appId) {
@@ -7091,7 +7091,7 @@ export default function AppBuilderEditor({
                     console.warn("[app-builder] failed to report deploy paywall view", error);
                 });
             }
-            trackMixpanel("paywall_viewed", { trigger: "deploy", app_id: appId });
+            trackMixpanel("paywall_viewed", { surface: "editor", trigger: "deploy", app_id: appId });
             openDeployUpgradePaywall();
             deployInFlightRef.current = false;
             return;

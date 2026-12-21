@@ -15,6 +15,7 @@ import {
 import { shouldRequireEarlyGenerationPaywall } from "../../_lib/earlyGenerationGate";
 import { reserveFreeFirstScan, releaseFreeFirstScan, getRequestIp, freeScanFailureResponse } from "../../_lib/freeFirstScan";
 import { trackFunnelEventServer } from "../../_lib/funnelEvents";
+import { hasAnalyticsConsent } from "@/app/api/_lib/analyticsConsent";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -294,7 +295,7 @@ export async function POST(req: NextRequest) {
                 if (!reservation.ok) {
                     const failure = freeScanFailureResponse(reservation.reason);
                     if (failure.paywall) {
-                        trackFunnelEventServer("paywall_viewed", decoded.uid, {
+                        trackFunnelEventServer("paywall_viewed", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier,
                             tier,
                             country: earlyPaywall.country,
                             trigger: reservation.reason === "already_used" ? "second_scan" : "first_scan_gate",
@@ -322,7 +323,7 @@ export async function POST(req: NextRequest) {
                     freeScanReservationId = null;
                 }
             };
-            trackFunnelEventServer("scan_started", decoded.uid, {
+            trackFunnelEventServer("scan_started", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier,
                 tier,
                 country: earlyPaywall.country,
                 is_free_first_scan: isFreeFirstScan,
@@ -444,7 +445,7 @@ export async function POST(req: NextRequest) {
                 // the free first scan is released for a retry.
                 if (!logicalOk) {
                     await releaseFreeScan();
-                    trackFunnelEventServer("scan_failed", decoded.uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "snapshot_failed", route: "/api/private/generate" });
+                    trackFunnelEventServer("scan_failed", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "snapshot_failed", route: "/api/private/generate" });
                     const status =
                         r.status && r.status >= 400
                             ? r.status
@@ -577,7 +578,7 @@ export async function POST(req: NextRequest) {
                     backendSource: (payload as any)?.source || null,
                 });
 
-                trackFunnelEventServer("scan_completed", decoded.uid, {
+                trackFunnelEventServer("scan_completed", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier,
                     tier,
                     country: earlyPaywall.country,
                     is_free_first_scan: isFreeFirstScan,
@@ -594,7 +595,7 @@ export async function POST(req: NextRequest) {
                 });
             } catch (e: any) {
                 await releaseFreeScan();
-                trackFunnelEventServer("scan_failed", decoded.uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "snapshot_proxy_failed", route: "/api/private/generate" });
+                trackFunnelEventServer("scan_failed", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "snapshot_proxy_failed", route: "/api/private/generate" });
                 await captureUrlScanFailure({
                     uid: decoded.uid,
                     targetUrl: normalizedUrl,

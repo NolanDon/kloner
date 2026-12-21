@@ -611,7 +611,7 @@ export default function LoginPage(): JSX.Element {
 
             if (isNew) {
                 identifyMixpanel(cred.user.uid);
-                trackMixpanel("signup_completed", { method: "google" });
+                trackMixpanel("signup_completed", { surface: "login", trigger: "signup", method: "google" });
                 await recordSignupConsent("google");
                 void Promise.allSettled([
                     ensureUserCreatedAt(cred.user),
@@ -663,7 +663,7 @@ export default function LoginPage(): JSX.Element {
                     throw error;
                 }
                 identifyMixpanel(cred.user.uid);
-                trackMixpanel("signup_completed", { method: "email" });
+                trackMixpanel("signup_completed", { surface: "login", trigger: "signup", method: "email" });
                 void Promise.allSettled([
                     ensureUserCreatedAt(cred.user),
                     attachAffiliateToUserDoc(cred.user),

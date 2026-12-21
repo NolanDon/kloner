@@ -17,6 +17,7 @@ import {
   freeScanFailureResponse,
 } from "../_lib/freeFirstScan";
 import { trackFunnelEventServer } from "../_lib/funnelEvents";
+import { hasAnalyticsConsent } from "@/app/api/_lib/analyticsConsent";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -234,7 +235,7 @@ export async function POST(req: NextRequest) {
       if (!reservation.ok) {
         const failure = freeScanFailureResponse(reservation.reason);
         if (failure.paywall) {
-          trackFunnelEventServer("paywall_viewed", decoded.uid, {
+          trackFunnelEventServer("paywall_viewed", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier,
             tier,
             country: earlyPaywall.country,
             trigger: reservation.reason === "already_used" ? "second_scan" : "first_scan_gate",
@@ -262,7 +263,7 @@ export async function POST(req: NextRequest) {
         freeScanReservationId = null;
       }
     };
-    trackFunnelEventServer("scan_started", decoded.uid, {
+    trackFunnelEventServer("scan_started", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier,
       tier,
       country: earlyPaywall.country,
       is_free_first_scan: isFreeFirstScan,
@@ -330,7 +331,7 @@ export async function POST(req: NextRequest) {
 
       if (isBackendFetchFailed(appResponse)) {
         await releaseFreeScan();
-        trackFunnelEventServer("scan_failed", decoded.uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "backend_unreachable", route: "/api/generate-app-from-url" });
+        trackFunnelEventServer("scan_failed", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "backend_unreachable", route: "/api/generate-app-from-url" });
         const hint = backendConfigHint();
         await reportZipGenerationFailure({
           req,
@@ -385,7 +386,7 @@ export async function POST(req: NextRequest) {
 
         if (isTerminalFailure || !acceptedAppId || !acceptedJobId) {
           await releaseFreeScan();
-          trackFunnelEventServer("scan_failed", decoded.uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "backend_terminal_failure", route: "/api/generate-app-from-url" });
+          trackFunnelEventServer("scan_failed", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "backend_terminal_failure", route: "/api/generate-app-from-url" });
           const message =
             typeof appData?.error === "string" && appData.error.trim()
               ? appData.error.trim()
@@ -427,7 +428,7 @@ export async function POST(req: NextRequest) {
           await consumeFreeFirstScan({ uid: decoded.uid, reservationId: freeScanReservationId });
           freeScanReservationId = null;
         }
-        trackFunnelEventServer("scan_completed", decoded.uid, {
+        trackFunnelEventServer("scan_completed", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier,
           tier,
           country: earlyPaywall.country,
           is_free_first_scan: isFreeFirstScan,
@@ -551,7 +552,7 @@ export async function POST(req: NextRequest) {
 
       if (appData?.code === "SCAN_POLICY_BLOCKED") {
         await releaseFreeScan();
-        trackFunnelEventServer("scan_failed", decoded.uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "policy_blocked", route: "/api/generate-app-from-url" });
+        trackFunnelEventServer("scan_failed", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "policy_blocked", route: "/api/generate-app-from-url" });
         await reportZipGenerationFailure({
           req,
           uid: decoded.uid,
@@ -582,7 +583,7 @@ export async function POST(req: NextRequest) {
         appData?.code === "ARCHIVE_SIZE_LIMIT_REACHED"
       ) {
         await releaseFreeScan();
-        trackFunnelEventServer("scan_failed", decoded.uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "archive_size_limit", route: "/api/generate-app-from-url" });
+        trackFunnelEventServer("scan_failed", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "archive_size_limit", route: "/api/generate-app-from-url" });
         await reportZipGenerationFailure({
           req,
           uid: decoded.uid,
@@ -609,7 +610,7 @@ export async function POST(req: NextRequest) {
 
       if (upstreamStatus === 404) {
         await releaseFreeScan();
-        trackFunnelEventServer("scan_failed", decoded.uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "backend_route_not_found", route: "/api/generate-app-from-url" });
+        trackFunnelEventServer("scan_failed", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "backend_route_not_found", route: "/api/generate-app-from-url" });
         const routePath = typeof appData?.path === "string" && appData.path.trim() ? appData.path.trim() : null;
         const routeScope = typeof appData?.scope === "string" && appData.scope.trim() ? appData.scope.trim() : null;
         const backendMessage = appData.error || appData.message || "Not found";
@@ -646,7 +647,7 @@ export async function POST(req: NextRequest) {
       }
 
       await releaseFreeScan();
-      trackFunnelEventServer("scan_failed", decoded.uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "backend_rejected", route: "/api/generate-app-from-url" });
+      trackFunnelEventServer("scan_failed", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "backend_rejected", route: "/api/generate-app-from-url" });
       await reportZipGenerationFailure({
         req,
         uid: decoded.uid,
@@ -682,7 +683,7 @@ export async function POST(req: NextRequest) {
 
     } catch (e: any) {
       await releaseFreeScan();
-      trackFunnelEventServer("scan_failed", decoded.uid, { tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "request_failed", route: "/api/generate-app-from-url" });
+      trackFunnelEventServer("scan_failed", decoded.uid, { analytics_consent: hasAnalyticsConsent(req), surface: "dashboard", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "request_failed", route: "/api/generate-app-from-url" });
       await reportZipGenerationFailure({
         req,
         uid: decoded.uid,

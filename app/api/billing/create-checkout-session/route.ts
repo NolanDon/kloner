@@ -8,7 +8,8 @@ import { linkCustomerToUid, refreshTierFromStripeForUid } from "../../_lib/billi
 import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { captureCriticalEvent, captureException } from "@/lib/observability";
 import { resolveMonthlyPriceId } from "@/app/api/_lib/monthlyPrice";
-import { shouldRequireEarlyGenerationPaywall } from "@/app/api/_lib/earlyGenerationGate";
+import { getRequestCountry, shouldRequireEarlyGenerationPaywall } from "@/app/api/_lib/earlyGenerationGate";
+import { hasAnalyticsConsent, surfaceTriggerForCheckoutContext } from "@/app/api/_lib/analyticsConsent";
 import { trackFunnelEventServer } from "@/app/api/_lib/funnelEvents";
 import { hasPriorSubscriptionHistoryForAccount } from "@/app/api/_lib/freeTrial";
 import { parseFirstTouch, attributionToStripeMeta } from "@/lib/attribution";
@@ -217,7 +218,7 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
         offerReason, // optional
         offerPromoCode, // optional: "DEPLOY40" (human code)
     } = body as any;
-    const checkoutContext = requestedCheckoutContext === "editor_deploy" || requestedCheckoutContext === "editor_download" || requestedCheckoutContext === "dashboard_deploy" || requestedCheckoutContext === "dashboard_scan"
+    const checkoutContext = requestedCheckoutContext === "editor_deploy" || requestedCheckoutContext === "editor_download" || requestedCheckoutContext === "dashboard_deploy" || requestedCheckoutContext === "dashboard_scan" || requestedCheckoutContext === "pricing_page"
         ? requestedCheckoutContext
         : "dashboard_scan";
 
@@ -651,6 +652,15 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
         ...(returnRenderId ? { returnRenderId: String(returnRenderId) } : {}),
         ...(returnStep ? { returnStep: String(returnStep) } : {}),
         checkoutContext,
+        // Funnel attribution for the webhook (trial/paid/cancel carry the
+        // paywall surface + trigger + country). Only stored with consent.
+        ...(hasAnalyticsConsent(req)
+            ? {
+                  analyticsSurface: surfaceTriggerForCheckoutContext(checkoutContext).surface,
+                  analyticsTrigger: surfaceTriggerForCheckoutContext(checkoutContext).trigger,
+                  ...(getRequestCountry(req) ? { analyticsCountry: getRequestCountry(req) as string } : {}),
+              }
+            : {}),
         ...(includeTrial ? { trialWelcomeEmail: "1" } : {}),
         ...(exitOfferRequested ? { checkoutFlow: "recovery_exit40" } : {}),
         ...(isAppDeployTrialSuccess ? { checkoutFlow: "app_deploy_trial" } : {}),
@@ -743,7 +753,14 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
     }
 
     trackFunnelEventServer("checkout_started", uid, {
+        analytics_consent: hasAnalyticsConsent(req),
+        surface: surfaceTriggerForCheckoutContext(checkoutContext).surface,
+        trigger: surfaceTriggerForCheckoutContext(checkoutContext).trigger,
+        country: getRequestCountry(req),
+        plan,
+        tier: plan,
         include_trial: includeTrial,
+        dedupe_key: `checkout_started:${session.id}`,
         route: "/api/billing/create-checkout-session",
     });
     return NextResponse.json({ url: session.url, trial: includeTrial, trialReason }, { status: 200 });

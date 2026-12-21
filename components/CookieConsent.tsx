@@ -40,6 +40,37 @@ function persistConsent(status: Exclude<CookieConsentStatus, "unknown">) {
     } catch {
         // ignore storage failures
     }
+    // Mirror the choice to an essential cookie so server funnel events can
+    // obey it (they cannot read localStorage). Unknown/rejected = no
+    // server tracking. Also sync onto the user doc for webhook events.
+    try {
+        const secure = window.location.protocol === "https:" ? "; Secure" : "";
+        document.cookie = `kloner_cookie_consent=${status}; Path=/; Max-Age=${180 * 24 * 60 * 60}; SameSite=Lax${secure}`;
+    } catch {
+        // ignore cookie failures
+    }
+    void syncAnalyticsConsentToServer(status);
+}
+
+export async function syncAnalyticsConsentToServer(
+    status: Exclude<CookieConsentStatus, "unknown">,
+): Promise<void> {
+    try {
+        const { ensureSessionAndCsrf } = await import("@/lib/auth-client");
+        const csrf = await ensureSessionAndCsrf().catch(() => null);
+        await fetch("/api/analytics-consent", {
+            method: "POST",
+            credentials: "include",
+            headers: {
+                "content-type": "application/json",
+                ...(csrf ? { "x-csrf": csrf } : {}),
+            },
+            body: JSON.stringify({ status }),
+        });
+    } catch {
+        // Anonymous or offline: the cookie still governs server events,
+        // and MixpanelClient re-syncs after sign-in.
+    }
 }
 
 function setGoogleAnalyticsDisabled(disabled: boolean) {
@@ -108,6 +139,12 @@ export function CookieConsentProvider({ children }: { children: React.ReactNode 
         } catch {
             // ignore storage failures
         }
+        try {
+            document.cookie = "kloner_cookie_consent=; Path=/; Max-Age=0; SameSite=Lax";
+        } catch {
+            // ignore
+        }
+        void syncAnalyticsConsentToServer("necessary");
         clearNonEssentialTrackingState();
         setStatus("unknown");
     };

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { applyMixpanelPrivacyForUid, initMixpanel, identifyMixpanel, resetMixpanel, trackMixpanel } from "@/lib/mixpanel";
 import { useAuth } from "@/src/hooks/useAuth";
+import { syncAnalyticsConsentToServer } from "@/components/CookieConsent";
 
 function safeSearchParams(sp: ReturnType<typeof useSearchParams> | null): string {
     try {
@@ -52,6 +53,9 @@ export default function MixpanelClient() {
 
         if (uid !== lastIdentifiedUidRef.current) {
             lastIdentifiedUidRef.current = uid;
+            // This component only mounts after Accept; make sure the server
+            // copy of consent exists so webhook funnel events can fire.
+            void syncAnalyticsConsentToServer("accepted");
             identifyMixpanel(uid, {
                 userTier: userTier || null,
                 isAdmin: !!isAdmin,

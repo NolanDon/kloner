@@ -171,9 +171,41 @@ export function initMixpanel(): boolean {
     }
 }
 
+function surfaceFromPathname(): string {
+    try {
+        const path = window.location.pathname;
+        if (path.startsWith("/dashboard")) return "dashboard";
+        if (path.startsWith("/app-builder") || path.includes("/editor")) return "editor";
+        if (path.startsWith("/price")) return "pricing";
+        if (path.startsWith("/login")) return "login";
+        if (path === "/") return "homepage";
+        return "other";
+    } catch {
+        return "other";
+    }
+}
+
+// One paywall_viewed per surface+trigger+app per 30 minutes in this tab.
+// Server scan-gate paywalls and client dashboard paywalls used to double
+// count the same opening; the server event is the record for scan gates
+// (DashboardView skips early_generation), this stops client re-fires.
+const paywallDedupe = new Map<string, number>();
+
 export function trackMixpanel(eventName: string, props?: MixpanelProps) {
     if (!ensureMixpanelInitialized()) return;
-    mixpanel.track(eventName, props);
+    const merged: MixpanelProps = {
+        surface: surfaceFromPathname(),
+        consent_status: "accepted",
+        ...(props || {}),
+    };
+    if (eventName === "paywall_viewed") {
+        const key = `${merged.surface}:${String(merged.trigger || "")}:${String(merged.app_id || "")}`;
+        const now = Date.now();
+        const last = paywallDedupe.get(key) || 0;
+        if (now - last < 30 * 60 * 1000) return;
+        paywallDedupe.set(key, now);
+    }
+    mixpanel.track(eventName, merged);
 }
 
 export function identifyMixpanel(distinctId: string, profileProps?: MixpanelProps) {
