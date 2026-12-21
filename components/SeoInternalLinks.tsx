@@ -17,7 +17,7 @@ const CORE_LINKS: LinkItem[] = [
 // A small set of distinct, maintained website guides complements the product pages.
 const AFFECTED_BLOG_POSTS: LinkItem[] = [
   { label: "How to clone a website", href: "/blog/how-to-clone-a-website" },
-  { label: "Clone a website from a URL", href: "/blog/clone-website-from-url" },
+  { label: "Clone a website from a URL", href: "/" },
   { label: "Free website preview and plan limits", href: "/blog/clone-website-free" },
   { label: "Website cloner vs website downloader", href: "/blog/website-cloner-vs-website-downloader" },
   { label: "Clone a WordPress website", href: "/blog/clone-wordpress-website" },
