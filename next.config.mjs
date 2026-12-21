@@ -136,6 +136,16 @@ const nextConfig = {
                 { source: "/api/billing/tier", destination: `${fn}/api/billing/tier` },
                 { source: "/api/ai-edit", destination: `${fn}/api/ai-edit` },
                 { source: "/api/auth/session", destination: `${fn}/api/auth/session` },
+                // Country echo closed (Dec 21, 2026): the Dec 18 proof
+                // path stayed public 200 through the wave 4 fallback
+                // rewrite after its own rewrites were removed Dec 20,
+                // because the klonerWave1 handler still answered.
+                // Handler removed in functions; this explicit rewrite
+                // to a guaranteed-unknown function path keeps the
+                // kloner.app path a cheap 404 even if a handler ever
+                // returns. Billing tier country segment is untouched.
+                { source: "/api/__kloner_country_echo", destination: `${fn}/api/__closed_country_echo` },
+                { source: "/api/__kloner_country_echo/:cc", destination: `${fn}/api/__closed_country_echo` },
                 { source: "/api/private/send-welcome-email", destination: `${fn}/api/private/send-welcome-email` },
                 { source: "/api/private/send-signup-alert", destination: `${fn}/api/private/send-signup-alert` },
                 { source: "/api/auth/csrf", destination: `${fn}/api/auth/csrf` },
