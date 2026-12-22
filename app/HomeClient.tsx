@@ -15,7 +15,6 @@ const ParallaxTypeHero = dynamic(() => import("@/components/ParallaxTypeHero"));
 const PreviewDashboard = dynamic(() => import("@/components/StartsWithLabs"));
 const KlonerExamples = dynamic(() => import("@/components/KlonerExamples"));
 const HomeCompare = dynamic(() => import("@/components/HomeCompare"));
-const WhyClone = dynamic(() => import("@/components/WhyClone"));
 const ProofStrip = dynamic(() => import("@/components/ProofStrip"));
 
 export default function HomeClient() {
@@ -61,9 +60,6 @@ export default function HomeClient() {
                     <ProofStrip />
                 </section>
 
-                <section id="why-clone" className="snap-start snap-always">
-                    <WhyClone />
-                </section>
 
                 <section id="whats-included" className="snap-start snap-always min-h-screen flex flex-col">
                     <WhatsIncluded />
