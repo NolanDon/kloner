@@ -3,7 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/src/hooks/useAuth";
 import { useModal } from "@/components/ui/ModalContext";
-import SuccessConfetti from "@/components/tools/SuccessConfetti";
+import dynamic from "next/dynamic";
+
+// Speed (Dec 21, 2026): this handler mounts app-wide, and its static
+// SuccessConfetti import put lottie-react (77.7 KiB, 67.8 KiB unused) in
+// the first bundle of the homepage and every blog page, though confetti
+// only shows after a credit top-up return. Load it only when it opens.
+const SuccessConfetti = dynamic(() => import("@/components/tools/SuccessConfetti"), {
+    ssr: false,
+});
 
 const TOPUP_RETURN_HANDLED_PREFIX = "kloner.topup.return.handled:";
 
@@ -187,6 +195,7 @@ export default function CreditTopupReturnHandler(): JSX.Element | null {
         })();
     }, [authLoading, showAlert, user]);
 
+    if (topupSuccessCredits === null) return null;
     return (
         <SuccessConfetti
             open={topupSuccessCredits !== null}

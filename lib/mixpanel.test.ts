@@ -18,6 +18,13 @@ const mockMixpanel = {
 
 jest.mock("mixpanel-browser", () => ({ __esModule: true, default: mockMixpanel }));
 
+// mixpanel-browser loads via dynamic import after consent (speed fix,
+// Dec 21 2026); queued calls replay once it resolves.
+async function flushLoad() {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 function setupWindow(consent: string | null) {
     const store = new Map<string, string>();
     if (consent) store.set("kloner.cookieConsent.v1", consent);
@@ -58,6 +65,7 @@ describe("lib/mixpanel consent gate", () => {
         });
         const { trackMixpanel } = await import("./mixpanel");
         expect(trackMixpanel("preview_viewed", { surface: "editor" })).toBe(true);
+        await flushLoad();
         expect(mockMixpanel.init).toHaveBeenCalledTimes(1);
         expect(mockMixpanel.opt_in_tracking).toHaveBeenCalled();
         expect(mockMixpanel.track).toHaveBeenCalledWith(
@@ -74,6 +82,7 @@ describe("lib/mixpanel consent gate", () => {
         trackMixpanel("Page Viewed", { pathname: "/dashboard" });
         trackMixpanel("Page Viewed", { pathname: "/price" });
         trackMixpanel("preview_viewed", { surface: "editor", app_id: "a1" });
+        await flushLoad();
         expect(mockMixpanel.opt_in_tracking).toHaveBeenCalledTimes(1);
     });
 
@@ -85,6 +94,7 @@ describe("lib/mixpanel consent gate", () => {
         trackMixpanel("Page Viewed", { pathname: "/dashboard", url: "/dashboard?u=1" });
         trackMixpanel("Page Viewed", { pathname: "/dashboard", url: "/dashboard" });
         trackMixpanel("Page Viewed", { pathname: "/price", url: "/price" });
+        await flushLoad();
         expect(mockMixpanel.track).toHaveBeenCalledTimes(3);
     });
 
@@ -94,6 +104,7 @@ describe("lib/mixpanel consent gate", () => {
         const props = { surface: "editor", trigger: "deploy", app_id: "a1" };
         expect(trackMixpanel("paywall_viewed", props)).toBe(true);
         expect(trackMixpanel("paywall_viewed", props)).toBe(true);
+        await flushLoad();
         expect(mockMixpanel.track).toHaveBeenCalledTimes(1);
     });
 });

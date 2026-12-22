@@ -1,6 +1,24 @@
 "use client";
 
-import mixpanel from "mixpanel-browser";
+// Speed (Dec 21, 2026): mixpanel-browser is NOT statically imported. The
+// static import put the 86.6 KiB Mixpanel chunk (74.2 KiB unused) in the
+// first bundle of every public page, even though consent gating means it
+// never initializes before "Accept all". The library now loads with a
+// dynamic import only after consent; calls made while it loads are queued
+// and replayed in order after init, so no accepted-consent event is lost.
+type MixpanelLib = typeof import("mixpanel-browser")["default"];
+let mixpanel: MixpanelLib | null = null;
+let loadPromise: Promise<void> | null = null;
+let loadGeneration = 0;
+const pendingCalls: Array<(mp: MixpanelLib) => void> = [];
+
+function queueOrRun(fn: (mp: MixpanelLib) => void) {
+    if (mixpanel && hasInitialized) {
+        fn(mixpanel);
+    } else {
+        pendingCalls.push(fn);
+    }
+}
 
 type MixpanelProps = Record<string, unknown>;
 
@@ -63,27 +81,56 @@ function canUseMixpanel(): boolean {
     return true;
 }
 
+// True when Mixpanel is initialized OR loading after consent (calls queue
+// and replay after init). False only when consent/config forbids it.
 function ensureMixpanelInitialized(): boolean {
     if (!canUseMixpanel()) return false;
     if (hasInitialized) return true;
+    startMixpanelLoad();
+    return true;
+}
 
-    try {
-        initMixpanel();
-    } catch {
-        return false;
-    }
-
-    return hasInitialized;
+function startMixpanelLoad() {
+    if (loadPromise || hasInitialized) return;
+    if (hasInitAttempted) return;
+    hasInitAttempted = true;
+    const generation = loadGeneration;
+    loadPromise = import("mixpanel-browser")
+        .then((mod) => {
+            loadPromise = null;
+            // Consent withdrawn (or a blocked uid) while loading: never
+            // init for that cycle. If consent came back during the load,
+            // start a fresh cycle instead of staying dead.
+            if (generation !== loadGeneration || !canUseMixpanel()) {
+                hasInitAttempted = false;
+                if (canUseMixpanel()) startMixpanelLoad();
+                return;
+            }
+            mixpanel = mod.default;
+            if (!initLoadedMixpanel(mixpanel)) {
+                pendingCalls.length = 0;
+                return;
+            }
+            const queued = pendingCalls.splice(0, pendingCalls.length);
+            for (const fn of queued) {
+                try { fn(mixpanel); } catch { /* one bad call must not drop the rest */ }
+            }
+        })
+        .catch(() => {
+            loadPromise = null;
+            hasInitAttempted = false;
+            pendingCalls.length = 0;
+        });
 }
 
 // opt_in_tracking sends a $opt_in event every call. Send it at most
 // once per consent cycle, only when actually opted out.
-function optInOnce() {
+function optInOnce(mp: MixpanelLib) {
     if (optInSent) return;
     try {
-        if ((mixpanel as any).has_opted_out_tracking?.()) {
+        if ((mp as any).has_opted_out_tracking?.()) {
             optInSent = true;
-            (mixpanel as any).opt_in_tracking?.();
+            (mp as any).opt_in_tracking?.();
         }
     } catch { /* ignore */ }
 }
@@ -94,8 +141,11 @@ export function applyMixpanelPrivacyForUid(uid?: string | null): boolean {
 
     if (isBlocked) {
         forcedOptOut = true;
-        const isReady = ensureMixpanelInitialized();
-        if (!isReady) {
+        // Cancel any in-flight load and queued calls: a blocked uid must
+        // never initialize or send, even if consent was accepted first.
+        loadGeneration += 1;
+        pendingCalls.length = 0;
+        if (!mixpanel || !hasInitialized) {
             return true;
         }
         try {
@@ -123,7 +173,8 @@ export function applyMixpanelPrivacyForUid(uid?: string | null): boolean {
     // If we previously forced opt-out for a blocked uid, allow tracking again for other users.
     if (forcedOptOut) {
         forcedOptOut = false;
-        if (ensureMixpanelInitialized()) optInOnce();
+        hasInitAttempted = false;
+        if (ensureMixpanelInitialized()) queueOrRun((mp) => optInOnce(mp));
     }
 
     return false;
@@ -145,18 +196,22 @@ export function initMixpanel(): boolean {
     // No consent yet: do not burn the one init attempt, a later
     // "Accept all" in the same session must still be able to start.
     if (!hasAnalyticsConsent()) return false;
-    if (hasInitAttempted) return false;
-    hasInitAttempted = true;
-
     if (forcedOptOut) return false;
     if (isDisabled()) return false;
+    if (!getToken()) return false;
+    startMixpanelLoad();
+    return hasInitialized;
+}
+
+function initLoadedMixpanel(mp: MixpanelLib): boolean {
+    if (hasInitialized) return true;
     const token = getToken();
     if (!token) return false;
 
     const recordSessionsPercent = getRecordSessionsPercent();
 
     try {
-        mixpanel.init(token, {
+        mp.init(token, {
             debug: process.env.NODE_ENV !== "production",
             persistence: "localStorage",
             ignore_dnt: false,
@@ -176,7 +231,7 @@ export function initMixpanel(): boolean {
         // Reject/opt-out persists an opted-out flag in Mixpanel storage.
         // initMixpanel only runs after Accept, so opt back in once or
         // every client event stays dead after Reject -> Accept.
-        optInOnce();
+        optInOnce(mp);
         return true;
     } catch {
         return false;
@@ -205,10 +260,6 @@ const eventDedupe = new Map<string, number>();
 
 export function trackMixpanel(eventName: string, props?: MixpanelProps): boolean {
     if (!ensureMixpanelInitialized()) return false;
-    optInOnce();
-    try {
-        if ((mixpanel as any).has_opted_out_tracking?.()) return false;
-    } catch { /* track attempt below decides */ }
     const merged: MixpanelProps = {
         surface: surfaceFromPathname(),
         consent_status: "accepted",
@@ -230,37 +281,45 @@ export function trackMixpanel(eventName: string, props?: MixpanelProps): boolean
         if (now - (eventDedupe.get(key) || 0) < dedupeWindowMs) return true;
         eventDedupe.set(key, now);
     }
-    mixpanel.track(eventName, merged);
+    queueOrRun((mp) => {
+        optInOnce(mp);
+        try {
+            if ((mp as any).has_opted_out_tracking?.()) return;
+        } catch { /* track attempt below decides */ }
+        mp.track(eventName, merged);
+    });
     return true;
 }
 
 export function identifyMixpanel(distinctId: string, profileProps?: MixpanelProps) {
     if (!ensureMixpanelInitialized()) return;
-    mixpanel.identify(distinctId);
-    mixpanel.register({ uid: distinctId });
-    if (profileProps && Object.keys(profileProps).length > 0) {
-        mixpanel.people.set(profileProps);
-    }
+    queueOrRun((mp) => {
+        mp.identify(distinctId);
+        mp.register({ uid: distinctId });
+        if (profileProps && Object.keys(profileProps).length > 0) {
+            mp.people.set(profileProps);
+        }
+    });
 }
 
 export function resetMixpanel() {
     if (!ensureMixpanelInitialized()) return;
-    mixpanel.reset();
+    queueOrRun((mp) => mp.reset());
 }
 
 // Session Replay helpers
 export function startMixpanelSessionRecording() {
     if (!ensureMixpanelInitialized()) return;
-    (mixpanel as any).start_session_recording?.();
+    queueOrRun((mp) => (mp as any).start_session_recording?.());
 }
 
 export function stopMixpanelSessionRecording() {
     if (!ensureMixpanelInitialized()) return;
-    (mixpanel as any).stop_session_recording?.();
+    queueOrRun((mp) => (mp as any).stop_session_recording?.());
 }
 
 export function getMixpanelSessionRecordingProperties(): Record<string, unknown> {
-    if (!ensureMixpanelInitialized()) return {};
+    if (!ensureMixpanelInitialized() || !mixpanel) return {};
     try {
         const props = (mixpanel as any).get_session_recording_properties?.();
         return props && typeof props === "object" ? props : {};
@@ -270,7 +329,7 @@ export function getMixpanelSessionRecordingProperties(): Record<string, unknown>
 }
 
 export function getMixpanelSessionReplayUrl(): string | null {
-    if (!ensureMixpanelInitialized()) return null;
+    if (!ensureMixpanelInitialized() || !mixpanel) return null;
     try {
         const url = (mixpanel as any).get_session_replay_url?.();
         return typeof url === "string" && url.trim() ? url.trim() : null;
@@ -283,7 +342,7 @@ export function getMixpanelSessionReplayUrl(): string | null {
 // with the Firebase uid (see components/MixpanelClient.tsx), so this is the
 // uid whenever the user is signed in.
 export function getMixpanelDistinctId(): string | null {
-    if (!ensureMixpanelInitialized()) return null;
+    if (!ensureMixpanelInitialized() || !mixpanel) return null;
     try {
         const id = (mixpanel as any).get_distinct_id?.();
         return typeof id === "string" && id.trim() ? id.trim() : null;
@@ -353,7 +412,17 @@ export function createApiDebugHeaders(): { headers: Record<string, string>; requ
 // init state so a later "Accept all" starts clean. No-op if Mixpanel
 // never initialized (the normal pre-consent path).
 export function optOutMixpanelForConsentWithdrawal() {
-    if (!hasInitialized) return;
+    // Cancel an in-flight load and queued calls even if init never ran:
+    // Reject during the load must not let Mixpanel start afterwards.
+    loadGeneration += 1;
+    pendingCalls.length = 0;
+    if (!hasInitialized || !mixpanel) {
+        hasInitialized = false;
+        hasInitAttempted = false;
+        eventDedupe.clear();
+        optInSent = false;
+        return;
+    }
     try {
         (mixpanel as any).stop_session_recording?.();
     } catch {

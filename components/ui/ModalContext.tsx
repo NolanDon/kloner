@@ -1,7 +1,13 @@
 "use client";
 
 import { createContext, useContext, useState, ReactNode } from "react";
-import UniformModal from "./UniformModal";
+import dynamic from "next/dynamic";
+
+// Speed (Dec 21, 2026): the modal is closed on first paint everywhere,
+// but its static import put framer-motion in the first bundle of public
+// pages. Load it on first open and keep it mounted after, so the close
+// animation still runs.
+const UniformModal = dynamic(() => import("./UniformModal"), { ssr: false });
 
 interface ModalState {
   isOpen: boolean;
@@ -47,6 +53,7 @@ export function ModalProvider({ children }: ModalProviderProps) {
   });
 
   const showAlert = (message: ReactNode, title = "Alert"): Promise<void> => {
+    setEverOpened(true);
     return new Promise((resolve) => {
       setModalState({
         isOpen: true,
@@ -64,6 +71,7 @@ export function ModalProvider({ children }: ModalProviderProps) {
     title = "Confirm",
     options?: { confirmText?: string; cancelText?: string }
   ): Promise<boolean> => {
+    setEverOpened(true);
     return new Promise((resolve) => {
       setModalState({
         isOpen: true,
@@ -77,6 +85,8 @@ export function ModalProvider({ children }: ModalProviderProps) {
       });
     });
   };
+
+  const [everOpened, setEverOpened] = useState(false);
 
   const hideModal = () => {
     setModalState((prev) => ({ ...prev, isOpen: false }));
@@ -107,6 +117,7 @@ export function ModalProvider({ children }: ModalProviderProps) {
   return (
     <ModalContext.Provider value={{ showAlert, showConfirm, hideModal }}>
       {children}
+      {everOpened ? (
       <UniformModal
         isOpen={modalState.isOpen}
         onClose={handleClose}
@@ -117,6 +128,7 @@ export function ModalProvider({ children }: ModalProviderProps) {
         confirmText={modalState.confirmText}
         cancelText={modalState.cancelText}
       />
+      ) : null}
     </ModalContext.Provider>
   );
 }
