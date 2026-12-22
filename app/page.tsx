@@ -113,27 +113,6 @@ export default function Page() {
           },
         ],
       },
-      {
-        "@type": "Product",
-        name: "Kloner Pro",
-        description: "AI website cloner: clone a website from a URL, edit it, then deploy or download the code.",
-        brand: { "@id": "https://kloner.app/#organization" },
-        image: "https://kloner.app/images/opengraph.jpg",
-        url: "https://kloner.app/price",
-        offers: {
-          "@type": "Offer",
-          price: "29",
-          priceCurrency: "USD",
-          url: "https://kloner.app/price",
-          availability: "https://schema.org/InStock",
-          priceSpecification: {
-            "@type": "UnitPriceSpecification",
-            price: "29",
-            priceCurrency: "USD",
-            billingDuration: "P1M",
-          },
-        },
-      },
     ],
   };
 
