@@ -221,7 +221,7 @@ export default function PreviewDashboard({
     }, [controls]);
 
     const isDeployedState = phase === "cooldown";
-    const deployCtaLabel = isDeployedState ? "Deployed" : "Deploy";
+    const deployCtaLabel = "Deploy";
 
     return (
         <section className="starts-with-labs section bg-white text-neutral-800">
@@ -358,12 +358,7 @@ export default function PreviewDashboard({
                                                 className="relative mt-2 sm:mt-3 mx-2 sm:mx-3 md:mx-4 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm"
                                             >
                                                 <div className="flex items-center justify-between p-3 border-b border-neutral-200 bg-gray-50/95">
-                                                    <div className="inline-flex items-center gap-2 rounded-full border border-neutral-200 bg-white px-2 py-1 shadow-sm">
-                                                        <div className="px-1.5 text-[11px] font-semibold text-neutral-700 whitespace-nowrap">
-                                                            <span className="mr-2 inline-block h-2 w-2 rounded-full bg-green-500" aria-hidden="true" />
-                                                            Machine: Ready
-                                                        </div>
-                                                    </div>
+                                                    <div />
 
                                                     <motion.button
                                                         type="button"
@@ -393,7 +388,7 @@ export default function PreviewDashboard({
                                                 <div className="relative w-full aspect-[3/4] md:aspect-[16/9] bg-neutral-100 md:bg-transparent">
                                                     <Image
                                                         src="/images/showcase/mobile_showcase2.jpg"
-                                                        alt="Website showcase"
+                                                        alt=""
                                                         width={900}
                                                         height={1200}
                                                         sizes="(max-width: 768px) calc(100vw - 1.5rem), 0px"
@@ -402,7 +397,7 @@ export default function PreviewDashboard({
                                                     />
                                                     <Image
                                                         src="/images/showcase/showcase2.jpg"
-                                                        alt="Website showcase"
+                                                        alt=""
                                                         width={1600}
                                                         height={900}
                                                         sizes="(max-width: 768px) 0px, 1100px"
