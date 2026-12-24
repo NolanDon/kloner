@@ -8,6 +8,9 @@ const Footer = dynamic(() => import("@/components/Footer"));
 const FAQSection = dynamic(() => import("@/components/FaqSection"));
 const ParallaxTypeHero = dynamic(() => import("@/components/ParallaxTypeHero"));
 const PreviewDashboard = dynamic(() => import("@/components/StartsWithLabs"));
+const Stories = dynamic(() => import("@/components/Stories"));
+const KlonerExamples = dynamic(() => import("@/components/KlonerExamples"));
+const WhatsIncluded = dynamic(() => import("@/components/WhatsIncluded"));
 
 export default function HomeClient() {
     return (
@@ -27,7 +30,17 @@ export default function HomeClient() {
                     <PreviewDashboard />
                 </section>
 
+                <section id="stories" className="snap-start snap-always">
+                    <Stories />
+                </section>
 
+                <section id="examples" className="snap-start snap-always">
+                    <KlonerExamples />
+                </section>
+
+                <section id="whats-included" className="snap-start snap-always min-h-screen flex flex-col">
+                    <WhatsIncluded />
+                </section>
 
                 <section id="faq" className="snap-start snap-always min-h-screen flex flex-col">
                     <FAQSection />
