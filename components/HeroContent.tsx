@@ -99,7 +99,7 @@ export default function HeroContent({
             ? { fontFamily: "var(--font-inter), Inter, sans-serif" }
             : {
                 fontFamily: "var(--font-manrope), Manrope, ui-sans-serif, sans-serif",
-                fontSize: "clamp(2rem, 5vw, 4rem)",
+                fontSize: "clamp(3rem, 7.5vw, 6rem)",
                 WebkitFontSmoothing: "antialiased",
                 MozOsxFontSmoothing: "grayscale",
                 textRendering: "optimizeLegibility",
@@ -110,7 +110,7 @@ export default function HeroContent({
               className={`hero-title ${displayClassName} block leading-[1.02] font-extrabold tracking-[-0.055em] text-[#fff8ed]`}
               style={{
                 fontFamily: "var(--font-manrope), Manrope, ui-sans-serif, sans-serif",
-                fontSize: "clamp(2rem, 5vw, 4rem)",
+                fontSize: "clamp(3rem, 7.5vw, 6rem)",
                 WebkitFontSmoothing: "antialiased",
                 MozOsxFontSmoothing: "grayscale",
                 textRendering: "optimizeLegibility",
