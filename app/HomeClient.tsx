@@ -20,7 +20,7 @@ export default function HomeClient() {
             <main className="h-screen snap-y snap-mandatory scroll-smooth motion-reduce:snap-none motion-reduce:scroll-auto">
                 <section id="hero" className="snap-start snap-always min-h-screen flex flex-col">
                     <Hero
-                        eyebrow="Trusted 6,000+ designers, founders, and product teams"
+                        eyebrow="Trusted by 6,000+ designers, founders, and product teams"
                         heading={<>AI Website <span className="text-[#ff922d]" style={{ fontStyle: "oblique 6deg" }}>Cloner</span></>}
                         subhead="Paste a URL below, and Kloner clones the structure, layout, and style for you to customize."
                     />
