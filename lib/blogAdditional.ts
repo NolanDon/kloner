@@ -918,6 +918,7 @@ export const ADDITIONAL_BLOG_POSTS: BlogPost[] = drafts.map((draft) => ({
   slug: draft.slug,
   title: draft.title,
   h1: draft.h1,
+  metaTitle: draft.metaTitle,
   metaDescription: draft.metaDescription,
   description: draft.description,
   publishedAt: draft.publishedAt,
