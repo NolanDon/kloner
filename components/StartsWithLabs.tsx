@@ -14,8 +14,8 @@ import {
     ArrowRight,
     LoaderCircle,
 } from "lucide-react";
-import { ClickyCursor } from "./ClickyCursor";
 import { useUrlOverlay } from "./UrlOverlayProvider";
+import KlonerWordmark from "@/components/KlonerWordmark";
 
 /**
  * Responsive, alignment-safe layout:
@@ -216,7 +216,7 @@ export default function PreviewDashboard({
 
     const controls = useAnimation();
     useEffect(() => {
-        controls.start({ opacity: 1, y: 0 });
+        controls.start({ opacity: 1 });
     }, [controls]);
 
     const isDeployedState = phase === "cooldown";
@@ -226,57 +226,12 @@ export default function PreviewDashboard({
         <section className="starts-with-labs section bg-white text-neutral-800">
             <div className="container-soft">
                 <FeaturesStrip />
+            </div>
 
-                <motion.div
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={controls}
-                    transition={{ duration: 0.35 }}
-                    className="text-center px-2 pb-8"
-                >
-                    <div className="flex flex-col items-center gap-3">
-                        <h2 className="text-4xl sm:text-5xl md:text-6xl text-neutral-950 leading-[1.05] dark-readable-heading">
-                            Clone a website from a URL
-                        </h2>
-                        <ClickyCursor size={30} />
-                    </div>
-
-                    <p className="text-neutral-600 mt-3 max-w-2xl mx-auto text-base sm:text-lg leading-relaxed">
-                        Paste a public URL. Kloner creates a supported website preview you can
-                        customize with AI and deploy when it is ready.
-                    </p>
-
-                    <button
-                        type="button"
-                        onClick={openUrlOverlay}
-                        className="group inline-flex min-h-14 items-center rounded-full bg-[#FF8D21] px-7 py-3 text-base font-semibold text-white mt-5 whitespace-nowrap shadow-sm transition-all duration-200 ease-out hover:scale-[1.04] hover:shadow-[0_8px_20px_rgba(255,141,33,0.28)] active:scale-[0.98]"
-                    >
-                        <span>Clone a website</span>
-
-                        <span
-                            className="ml-0 w-0 overflow-hidden inline-flex items-center transition-[width,margin] duration-200 ease-out group-hover:w-4 group-hover:ml-1"
-                            aria-hidden="true"
-                        >
-                            <svg
-                                viewBox="0 0 20 20"
-                                className="h-4 w-4 -translate-x-1 opacity-0 transition-all duration-200 ease-out group-hover:translate-x-0 group-hover:opacity-100"
-                            >
-                                <path
-                                    d="M7 4l6 6-6 6"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                />
-                            </svg>
-                        </span>
-                    </button>
-                </motion.div>
-
-                {/* Single focused browser demo */}
-                <div className="relative">
-                    {/* Center browser */}
-                    <div className="mx-auto w-[85%]">
+            <div className="mx-auto grid w-full max-w-[1440px] gap-10 px-4 sm:px-6 lg:grid-cols-[minmax(0,952px)_minmax(300px,1fr)] lg:items-center lg:gap-12">
+                {/* Single focused browser demo, left on desktop */}
+                <div className="relative order-2 lg:order-1">
+                    <div className="mx-auto w-[85%] max-w-[952px] lg:w-full">
                         <BrowserFrame
                             // urlDisplay={url}
                             className="mx-auto"
@@ -417,6 +372,55 @@ export default function PreviewDashboard({
                         </BrowserFrame>
                     </div>
                 </div>
+
+                <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={controls}
+                    transition={{ duration: 0.35 }}
+                    className="order-1 lg:order-2"
+                >
+                    <div className="flex flex-wrap items-center justify-start gap-x-3 gap-y-1 text-base text-neutral-600 sm:text-lg">
+                        <span className="block font-sans text-[16px] uppercase tracking-[0.1em] text-neutral-500">
+                            Website Cloner
+                        </span>
+                        <KlonerWordmark className="text-2xl sm:text-3xl" />
+                    </div>
+
+                    <h2 className="mt-8 max-w-xl text-4xl leading-tight tracking-tight text-neutral-900 sm:text-4xl md:text-6xl">
+                        Clone a website from a URL
+                    </h2>
+
+                    <p className="mt-6 max-w-2xl text-base leading-relaxed text-neutral-600 sm:mt-10 sm:text-lg">
+                        Paste a public URL. Kloner creates a supported website preview you can
+                        customize with AI and deploy when it is ready.
+                    </p>
+
+                    <button
+                        type="button"
+                        onClick={openUrlOverlay}
+                        className="group mt-8 inline-flex min-h-14 items-center rounded-full bg-[#FF8D21] px-7 py-3 text-base font-semibold text-white whitespace-nowrap shadow-sm transition-all duration-200 ease-out hover:scale-[1.04] hover:shadow-[0_8px_20px_rgba(255,141,33,0.28)] active:scale-[0.98]"
+                    >
+                        <span>Clone a website</span>
+                        <span
+                            className="ml-0 w-0 overflow-hidden inline-flex items-center transition-[width,margin] duration-200 ease-out group-hover:w-4 group-hover:ml-1"
+                            aria-hidden="true"
+                        >
+                            <svg
+                                viewBox="0 0 20 20"
+                                className="h-4 w-4 -translate-x-1 opacity-0 transition-all duration-200 ease-out group-hover:translate-x-0 group-hover:opacity-100"
+                            >
+                                <path
+                                    d="M7 4l6 6-6 6"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                />
+                            </svg>
+                        </span>
+                    </button>
+                </motion.div>
             </div>
         </section>
     );
