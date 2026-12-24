@@ -93,7 +93,7 @@ function EditorCarousel() {
             {slide.mode === "chat" ? (
               <Image
                 src="/images/editor-demo/ai-editor-dark.webp"
-                alt="Kloner AI chat editor beside a live website preview in dark mode"
+                alt="Kloner AI website cloner editor preview with AI chat panel customizing a cloned website"
                 fill
                 sizes="(min-width: 1280px) 1000px, 90vw"
                 className="object-contain"
@@ -158,7 +158,7 @@ export default function Stories() {
         <div className="mb-8 flex items-center justify-between gap-4 sm:mb-10">
           <h2 className="mt-1 flex flex-wrap items-center justify-start gap-x-3 gap-y-1 text-base text-neutral-600 sm:text-lg">
             <span className="block font-sans text-[16px] uppercase tracking-[0.1em] text-neutral-500">
-              Make every detail yours with
+              AI Website Cloner Editor
             </span>
             <KlonerWordmark className="text-2xl sm:text-3xl" />
           </h2>
@@ -167,10 +167,10 @@ export default function Stories() {
         <div className="mb-10 grid gap-3 sm:mb-12 sm:gap-5 md:grid-cols-[0.72fr_1fr] md:items-end md:gap-10">
           <SectionReveal>
             <h2 className="max-w-xl text-4xl leading-tight tracking-tight text-neutral-900 sm:text-4xl md:text-6xl">
-              Your website, edited live.
+              Edit cloned sites to your liking
             </h2>
              <p className="max-w-2xl text-base leading-relaxed text-neutral-600 sm:text-lg mt-10">
-              Refine copy, images, colors, and layout in the in-app editor, then see every change in your live preview before you launch.
+              Clone a website from a URL, then customize it in the AI editor. Chat with the AI agent to change copy, images, colors, and layout, and preview every edit live before you launch.
             </p>
           </SectionReveal>
        
