@@ -90,7 +90,7 @@ export default function HeroContent({
   return (
     <div className="hero-content relative z-20 flex h-full w-full items-center justify-center px-4 pt-16 pb-[clamp(1.25rem,3.5vh,2.5rem)] sm:px-6 sm:py-[clamp(1.25rem,3.5vh,2.5rem)]">
       <div className="hero-enter w-full max-w-[1400px] text-center">
-        {eyebrow ? <div className="mb-6 hidden text-sm font-semibold uppercase tracking-[0.24em] text-white/80 sm:block md:mb-8" style={{ fontFamily: "var(--font-inter), Inter, sans-serif" }}>{eyebrow}</div> : null}
+        {eyebrow ? <div className="mb-6 hidden text-sm font-semibold text-white/80 sm:block md:mb-8" style={{ fontFamily: "var(--font-inter), Inter, sans-serif" }}>{eyebrow}</div> : null}
         <h1
           className={subheadInHeading
             ? "inline whitespace-normal text-lg font-medium text-white/90 sm:text-xl md:text-2xl lg:text-[1.65rem]"
@@ -179,15 +179,12 @@ export default function HeroContent({
 
           <div
             id={error ? errorId : hintId}
-            className={error ? "mt-3 sm:mt-4 text-xs sm:text-sm text-white font-medium" : "sr-only"}
+            className="mt-3 sm:mt-4 text-xs sm:text-sm text-white font-medium"
             aria-live="polite"
           >
-            {error ?? "Clone a public website • Preview the result • Customize and launch"}
+            {error ?? "Free preview before you pay. First scan free after signup, no credit card."}
           </div>
         </form>
-        <p className="hero-social-proof mt-3 text-sm text-white/70">
-          Join 6,000+ users who clone, edit and publish their sites with Kloner
-        </p>
 
         <div className="mt-[clamp(1rem,3.8vh,3rem)] flex justify-center">
           {/* <a

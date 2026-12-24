@@ -48,18 +48,6 @@ const FOOTER_SECTIONS: Array<{ title: string; items: LinkItem[]; note?: { atInde
       { label: "Pricing", href: "/price" },
     ],
   },
-  {
-    title: "Resources",
-    items: [
-      { label: "YouTube", href: "https://www.youtube.com/@klonerapp", external: true },
-      { label: "Next.js Docs", href: "https://nextjs.org/docs", external: true },
-      { label: "Vercel Docs", href: "https://vercel.com/docs", external: true },
-      { label: "Tailwind CSS", href: "https://tailwindcss.com/docs/installation/using-vite", external: true },
-      { label: "MDN Web Docs", href: "https://developer.mozilla.org/en-US/", external: true },
-      { label: "Supabase", href: "https://supabase.com/docs", external: true },
-      { label: "Stripe", href: "https://docs.stripe.com/", external: true },
-    ],
-  },
 ];
 
 function slugify(label: string) {

@@ -3,16 +3,16 @@ import HomeClient from "./HomeClient";
 import { WEBSITE_CLONER_FAQ } from "@/lib/websiteClonerFaq";
 
 export const metadata: Metadata = {
-  title: { absolute: "Website Cloner — Clone a Website from a URL | Kloner" },
+  title: { absolute: "Website Cloner — Clone Any Website Design Instantly" },
   description:
-    "Turn a public URL into an editable website preview with Kloner. Start with a free preview, customize it, then deploy your site.",
+    "Clone and recreate website designs instantly. Paste a URL, preview free, customize the layout, and publish your own version in seconds.",
   alternates: {
     canonical: "https://kloner.app/",
   },
   openGraph: {
-    title: "Website Cloner — Clone a Website from a URL | Kloner",
+    title: "Website Cloner — Clone Any Website Design Instantly",
     description:
-      "Turn a public URL into an editable website preview with Kloner. Start with a free preview, customize it, then deploy your site.",
+      "Clone and recreate website designs instantly. Paste a URL, preview free, customize the layout, and publish your own version in seconds.",
     url: "https://kloner.app/",
     siteName: "Kloner",
     type: "website",
@@ -27,9 +27,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Website Cloner — Clone a Website from a URL | Kloner",
+    title: "Website Cloner — Clone Any Website Design Instantly",
     description:
-      "Turn a public URL into an editable website preview with Kloner. Start with a free preview, customize it, then deploy your site.",
+      "Clone and recreate website designs instantly. Paste a URL, preview free, customize the layout, and publish your own version in seconds.",
     images: ["/images/opengraph.jpg"],
   },
 };

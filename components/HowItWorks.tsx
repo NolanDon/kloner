@@ -269,8 +269,8 @@ type ModalPlain = React.ComponentType;
 
 const items = [
   {
-    title: "Paste a URL",
-    text: "Drop in a public website URL and Kloner builds a supported starting point.",
+    title: "Clone any website with a URL",
+    text: "Paste a URL below, and Kloner clones the structure, layout, and style for you to customize.",
     step: 1,
     Modal: UrlInputModal as ModalPlain,
     needsProgress: false,
@@ -283,7 +283,7 @@ const items = [
     needsProgress: false,
   },
   {
-    title: "Make it your own",
+    title: "Edit cloned sites to your liking",
     text: "Use AI or manual mode to edit copy, swap images, and customize the design to match your brand.",
     step: 3,
     Modal: EditBlocksModal as ModalPlain,
@@ -498,16 +498,6 @@ export default function HowItWorks() {
                   Modal={items[2].Modal}
                   progress={scrollYProgress}
                   needsProgress={false}
-                />
-                <Card
-                  step={items[3].step}
-                  title={items[3].title}
-                  text={items[3].text}
-                  opacity={c4Opacity}
-                  scale={c4Scale}
-                  Modal={items[3].Modal}
-                  progress={scrollYProgress}
-                  needsProgress={true}
                 />
               </div>
             </div>
