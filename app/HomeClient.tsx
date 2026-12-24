@@ -22,7 +22,7 @@ export default function HomeClient() {
                     <Hero
                         eyebrow="Trusted 6,000+ designers, founders, and product teams"
                         heading={<>AI Website <span className="text-[#ff922d]" style={{ fontStyle: "oblique 6deg" }}>Cloner</span></>}
-                        subhead="Recreate any website in seconds. Paste a URL below, and Kloner clones the structure, layout, and style for you to customize and make your own version of the website."
+                        subhead="Paste a URL below, and Kloner clones the structure, layout, and style for you to customize."
                     />
                 </section>
 

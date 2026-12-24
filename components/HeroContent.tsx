@@ -90,7 +90,7 @@ export default function HeroContent({
   return (
     <div className="hero-content relative z-20 flex h-full w-full items-center justify-center px-4 pt-16 pb-[clamp(1.25rem,3.5vh,2.5rem)] sm:px-6 sm:py-[clamp(1.25rem,3.5vh,2.5rem)]">
       <div className="hero-enter w-full max-w-[1400px] text-center">
-        {eyebrow ? <div className="mb-6 hidden text-sm font-semibold text-white/80 sm:block md:mb-8" style={{ fontFamily: "var(--font-inter), Inter, sans-serif" }}>{eyebrow}</div> : null}
+        {eyebrow ? <div className="mb-4 hidden text-sm font-semibold text-white/80 sm:block md:mb-5" style={{ fontFamily: "var(--font-inter), Inter, sans-serif" }}>{eyebrow}</div> : null}
         <h1
           className={subheadInHeading
             ? "inline whitespace-normal text-lg font-medium text-white/90 sm:text-xl md:text-2xl lg:text-[1.65rem]"
@@ -99,6 +99,7 @@ export default function HeroContent({
             ? { fontFamily: "var(--font-inter), Inter, sans-serif" }
             : {
                 fontFamily: "var(--font-manrope), Manrope, ui-sans-serif, sans-serif",
+                fontSize: "clamp(2rem, 5vw, 4rem)",
                 WebkitFontSmoothing: "antialiased",
                 MozOsxFontSmoothing: "grayscale",
                 textRendering: "optimizeLegibility",
@@ -109,6 +110,7 @@ export default function HeroContent({
               className={`hero-title ${displayClassName} block leading-[1.02] font-extrabold tracking-[-0.055em] text-[#fff8ed]`}
               style={{
                 fontFamily: "var(--font-manrope), Manrope, ui-sans-serif, sans-serif",
+                fontSize: "clamp(2rem, 5vw, 4rem)",
                 WebkitFontSmoothing: "antialiased",
                 MozOsxFontSmoothing: "grayscale",
                 textRendering: "optimizeLegibility",
@@ -134,12 +136,12 @@ export default function HeroContent({
             {subheadTail}
           </span>
         ) : (
-          <p className="hero-subhead mx-auto mt-[clamp(1rem,2.2vh,1.75rem)] max-w-4xl text-lg font-normal text-white/90 sm:text-xl md:text-2xl lg:text-[1.65rem]">
+          <p className="hero-subhead mx-auto mt-3 max-w-3xl text-base font-normal text-white/90 sm:text-lg md:mt-4 md:text-xl lg:text-[1.25rem]">
             {subheadText}
           </p>
         )}
 
-        <form onSubmit={onSubmit} className="hero-url-form mx-auto mt-[clamp(1.75rem,4vh,3rem)] w-full max-w-[800px] space-y-3">
+        <form onSubmit={onSubmit} className="hero-url-form mx-auto mt-[clamp(1.25rem,3vh,2rem)] w-full max-w-[800px] space-y-3">
           <label htmlFor="hero-url-input" className="sr-only">
             Website URL
           </label>
