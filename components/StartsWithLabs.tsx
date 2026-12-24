@@ -13,7 +13,16 @@ import {
     MousePointer,
     ArrowRight,
     LoaderCircle,
+    Download,
+    X,
+    MessageSquare,
+    Images,
+    Paintbrush,
+    Palette,
+    Check,
+    RotateCcw,
 } from "lucide-react";
+import { EDITOR_COLOR_PRESETS } from "@/src/lib/editorColorPresets";
 import { useUrlOverlay } from "./UrlOverlayProvider";
 import KlonerWordmark from "@/components/KlonerWordmark";
 
@@ -29,13 +38,15 @@ import KlonerWordmark from "@/components/KlonerWordmark";
 type Phase =
     | "idle"
     | "typing"
+    | "cloneClick"
     | "loading"
-    | "revealing"
-    | "highlight"
-    | "previewClick"
+    | "preview"
+    | "editor"
+    | "colorClick"
+    | "colorApplied"
+    | "deployClick"
     | "deploying"
     | "success"
-    | "deployClick"
     | "cooldown";
 
 /* ------------------------------ Mini features strip (static) ----------------- */
@@ -122,105 +133,81 @@ export default function PreviewDashboard({
 
     const [phase, setPhase] = useState<Phase>("idle");
     const [typed, setTyped] = useState<string>("");
+    const [selectedPaletteId, setSelectedPaletteId] = useState<string | null>(null);
+    const [reducedMotion, setReducedMotion] = useState(false);
     const sceneRef = useRef<HTMLDivElement>(null);
     const previewButtonRef = useRef<HTMLButtonElement>(null);
+    const paletteButtonRef = useRef<HTMLButtonElement>(null);
     const deployButtonRef = useRef<HTMLButtonElement>(null);
-    const [previewReadyFlash, setPreviewReadyFlash] = useState<boolean>(false);
-    const [previewClicked, setPreviewClicked] = useState(false);
-    const previewEnabled = typed === url && phase !== "deploying";
-    const previewPressed = previewClicked || phase === "previewClick";
     const { openUrlOverlay } = useUrlOverlay();
-
-    useEffect(() => {
-        if (!previewClicked) return;
-        const timeout = setTimeout(() => setPreviewClicked(false), 650);
-        return () => clearTimeout(timeout);
-    }, [previewClicked]);
-
-    // The showcase box below is always in flow with a fixed aspect ratio,
-    // so the browser frame height is reserved before the picture appears
-    // and nothing below the demo shifts when it fades in.
+    const ocean = EDITOR_COLOR_PRESETS.find((item) => item.id === "ocean") ?? EDITOR_COLOR_PRESETS[0];
+    const selectedPalette = EDITOR_COLOR_PRESETS.find((item) => item.id === selectedPaletteId) ?? null;
+    const colorApplied = ["colorApplied", "deployClick", "deploying", "success", "cooldown"].includes(phase) || Boolean(selectedPalette);
+    const editorVisible = ["preview", "editor", "colorClick", "colorApplied", "deployClick", "deploying", "success", "cooldown"].includes(phase);
+    const previewEnabled = typed === url;
     const CANVAS_CLASS = "relative overflow-hidden";
 
     useEffect(() => {
-        let cancelled = false;
-        let timeout: ReturnType<typeof setTimeout>;
-        const sleep = (ms: number) => new Promise<void>((resolve) => {
-            timeout = setTimeout(resolve, ms);
-        });
-        const runLoop = async () => {
-            setPhase("idle");
-            setTyped("");
-            setPreviewClicked(false);
-            setPreviewReadyFlash(false);
+        const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+        const update = () => setReducedMotion(media.matches);
+        update();
+        media.addEventListener("change", update);
+        return () => media.removeEventListener("change", update);
+    }, []);
 
-            await sleep(T.startDelayMs);
-            if (cancelled) return;
-
-            setPhase("typing");
-            for (let i = 1; i <= url.length; i++) {
-                setTyped(url.slice(0, i));
-                await sleep(T.typeMsPerChar);
-                if (cancelled) return;
-            }
-
-            setPreviewReadyFlash(true);
-            await sleep(500);
-            if (cancelled) return;
-            setPreviewReadyFlash(false);
-
-            setPhase("loading");
-            await sleep(T.skeletonMs);
-            if (cancelled) return;
-
-            setPhase("revealing");
-            await sleep(T.revealStaggerMs);
-            if (cancelled) return;
-
-            setPhase("highlight");
-            // Let the cursor finish its 620 ms movement before pressing the button.
-            await sleep(700);
-            if (cancelled) return;
-            setPhase("previewClick");
-            await sleep(Math.max(300, T.highlightMs - 700));
-            if (cancelled) return;
-
-            setPhase("deploying");
-            await sleep(T.deployingMs);
-            if (cancelled) return;
-
+    useEffect(() => {
+        if (reducedMotion) {
+            setTyped(url);
+            setSelectedPaletteId("ocean");
             setPhase("success");
-            setTyped("");
-            await sleep(700);
-            if (cancelled) return;
-            setPhase("deployClick");
-            await sleep(300);
-            if (cancelled) return;
-
-            setPhase("cooldown");
-            await sleep(T.cooldownMs + Math.max(0, T.successMs - 1000));
-            if (cancelled) return;
-
-            void runLoop();
+            return;
+        }
+        let cancelled = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let visible = false;
+        let wake: (() => void) | null = null;
+        const observer = new IntersectionObserver(([entry]) => {
+            visible = entry.isIntersecting;
+            if (visible && wake) { const fn = wake; wake = null; fn(); }
+        }, { threshold: 0.25 });
+        if (sceneRef.current) observer.observe(sceneRef.current);
+        const sleep = async (ms: number) => {
+            let remaining = ms;
+            while (remaining > 0 && !cancelled) {
+                if (!visible) await new Promise<void>((resolve) => { wake = resolve; });
+                if (cancelled) return;
+                const started = Date.now();
+                await new Promise<void>((resolve) => { timer = setTimeout(resolve, Math.min(remaining, 200)); });
+                if (visible) remaining -= Date.now() - started;
+            }
+        };
+        const runLoop = async () => {
+            while (!cancelled) {
+                setPhase("idle"); setTyped(""); setSelectedPaletteId(null);
+                await sleep(T.startDelayMs); if (cancelled) return;
+                setPhase("typing");
+                for (let i = 1; i <= url.length; i++) { setTyped(url.slice(0, i)); await sleep(T.typeMsPerChar); if (cancelled) return; }
+                await sleep(650); if (cancelled) return;
+                setPhase("cloneClick"); await sleep(350); if (cancelled) return;
+                setPhase("loading"); await sleep(T.skeletonMs); if (cancelled) return;
+                setPhase("preview"); await sleep(1100); if (cancelled) return;
+                setPhase("editor"); await sleep(1300); if (cancelled) return;
+                setPhase("colorClick"); await sleep(350); if (cancelled) return;
+                setSelectedPaletteId("ocean"); setPhase("colorApplied"); await sleep(1600); if (cancelled) return;
+                setPhase("deployClick"); await sleep(350); if (cancelled) return;
+                setPhase("deploying"); await sleep(T.deployingMs); if (cancelled) return;
+                setPhase("success"); await sleep(T.successMs); if (cancelled) return;
+                setPhase("cooldown"); await sleep(T.cooldownMs); if (cancelled) return;
+            }
         };
         void runLoop();
-        return () => {
-            cancelled = true;
-            clearTimeout(timeout);
-        };
+        return () => { cancelled = true; observer.disconnect(); if (timer) clearTimeout(timer); if (wake) wake(); };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [url]);
-
-    const showcaseVisible =
-        phase === "success" || phase === "deployClick" || phase === "cooldown";
+    }, [url, reducedMotion]);
 
     const controls = useAnimation();
-    useEffect(() => {
-        controls.start({ opacity: 1 });
-    }, [controls]);
-
-    const isDeployedState = phase === "cooldown";
-    const deployCtaLabel = "Deploy";
+    useEffect(() => { controls.start({ opacity: 1 }); }, [controls]);
+    const isDeployedState = phase === "success" || phase === "cooldown";
 
     return (
         <section className="starts-with-labs section bg-white text-neutral-800">
@@ -238,136 +225,84 @@ export default function PreviewDashboard({
                             contentClassName={CANVAS_CLASS}
                         >
                             {/* Inner app layout (flow-based, no absolute offsets) */}
-                            <div ref={sceneRef} className="relative">
-                                <SequenceCursor
-                                    phase={phase}
-                                    sceneRef={sceneRef}
-                                    previewButtonRef={previewButtonRef}
-                                    deployButtonRef={deployButtonRef}
-                                />
+                            <div ref={sceneRef} className="relative aspect-[3/4] w-full overflow-hidden bg-white sm:aspect-[16/10]" data-demo-phase={phase}>
+                                {!reducedMotion && <SequenceCursor phase={phase} sceneRef={sceneRef} previewButtonRef={previewButtonRef} paletteButtonRef={paletteButtonRef} deployButtonRef={deployButtonRef} />}
 
-                                {/* In-app header panel (sticky) */}
-                                {!showcaseVisible && (
-                                    <div className="absolute inset-x-0 top-0 z-20">
-                                    <div className="px-3 sm:px-4 md:px-6 pt-3 sm:pt-4 min-h-[220px] flex items-center justify-center">
-                                        <div className="w-full max-w-5xl px-4 sm:px-5 py-4 sm:py-5">
-                                                <div className="mt-3 relative flex items-center bg-white/95 backdrop-blur-md p-2 pl-4 sm:pl-6 shadow-[0_20px_50px_rgba(0,0,0,0.08)] ring-1 ring-neutral-200 transition-all duration-300 ease-out rounded-full h-[64px] sm:h-[72px]">
-                                                    <input
-                                                        readOnly
-                                                        value={typed}
-                                                        className="flex-1 bg-transparent outline-none text-neutral-700 text-base sm:text-lg placeholder:text-neutral-400 font-medium pr-16 sm:pr-18 md:pr-0"
-                                                        placeholder="groundedtherapy.ca"
-                                                        aria-label="URL preview"
-                                                    />
-
-                                                    <motion.button
-                                                        type="button"
-                                                        ref={previewButtonRef}
-                                                        disabled={!previewEnabled}
-                                                        onClick={() => setPreviewClicked(true)}
-                                                        aria-label={previewPressed || phase === "deploying" ? "Cloning website" : "Clone website"}
-                                                        aria-busy={previewPressed || phase === "deploying"}
-                                                        className={[
-                                                            "absolute inset-y-2 right-2 h-auto w-10 rounded-full px-0 inline-flex items-center justify-center gap-2 transition-all duration-200 disabled:cursor-not-allowed disabled:hover:scale-100 sm:static sm:h-full sm:w-[190px] sm:shrink-0 sm:inset-y-auto sm:px-10 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-200",
-                                                            previewEnabled
-                                                                ? "bg-[#FF8D21] text-white shadow-sm hover:scale-[1.03] hover:shadow-[0_8px_20px_rgba(255,141,33,0.28)] active:scale-[0.98] cursor-pointer"
-                                                                : "bg-neutral-100 text-neutral-400 ring-1 ring-neutral-200",
-                                                            previewReadyFlash ? "ring-4 ring-orange-200" : "",
-                                                        ].join(" ")}
-                                                        animate={{
-                                                            scale: previewPressed ? 0.94 : 1,
-                                                            y: previewPressed ? 1 : 0,
-                                                        }}
-                                                        whileTap={previewEnabled ? { scale: 0.94, y: 1 } : undefined}
-                                                        transition={{ duration: 0.14, ease: "easeOut" }}
-                                                    >
-                                                        {previewPressed || phase === "deploying" ? (
-                                                            <LoaderCircle className="absolute h-4 w-4 animate-spin sm:left-4" aria-hidden="true" />
-                                                        ) : (
-                                                            <ArrowRight className="h-4.5 w-4.5 sm:hidden" />
-                                                        )}
-                                                        <span className="hidden sm:inline">{previewPressed || phase === "deploying" ? "Cloning…" : "Clone"}</span>
-                                                    </motion.button>
-                                                </div>
+                                {/* Step 1: paste URL, same pill and Clone button as homepage hero */}
+                                <motion.div initial={false} animate={{ opacity: editorVisible ? 0 : 1 }} transition={{ duration: reducedMotion ? 0 : 0.25 }} aria-hidden={editorVisible} className={`absolute inset-0 z-10 flex items-center justify-center px-4 sm:px-8 ${editorVisible ? "pointer-events-none" : ""}`}>
+                                    <div className="w-full max-w-3xl">
+                                        <p className="mb-4 text-center text-sm font-semibold uppercase tracking-[0.12em] text-neutral-500">Paste a website URL</p>
+                                        <div className="relative flex h-[64px] items-center rounded-full bg-white/95 p-2 pl-4 shadow-[0_20px_50px_rgba(0,0,0,0.08)] ring-1 ring-neutral-200 backdrop-blur-md sm:h-[72px] sm:pl-6">
+                                            <input readOnly value={typed} placeholder="groundedtherapy.ca" aria-label="URL preview" className="min-w-0 flex-1 bg-transparent pr-14 text-base font-medium text-neutral-700 outline-none placeholder:text-neutral-400 sm:pr-0 sm:text-lg" />
+                                            <motion.button type="button" ref={previewButtonRef} disabled={!previewEnabled} onClick={() => setPhase("loading")} aria-label="Clone website" className={`absolute inset-y-2 right-2 inline-flex w-10 items-center justify-center rounded-full transition-all duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-200 sm:static sm:h-full sm:w-[190px] sm:shrink-0 sm:px-10 ${previewEnabled ? "cursor-pointer bg-[#FF8D21] text-white shadow-sm hover:scale-[1.03] hover:shadow-[0_8px_20px_rgba(255,141,33,0.28)]" : "bg-neutral-100 text-neutral-400 ring-1 ring-neutral-200"}`} animate={{ scale: phase === "cloneClick" ? 0.94 : 1, y: phase === "cloneClick" ? 1 : 0 }} transition={{ duration: 0.14 }}>
+                                                {phase === "loading" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4 sm:hidden" />}
+                                                <span className="hidden sm:inline">{phase === "loading" ? "Cloning…" : "Clone"}</span>
+                                            </motion.button>
+                                        </div>
+                                        <div className="mt-6 flex h-6 items-center justify-center text-sm text-neutral-500" aria-live="polite">
+                                            {phase === "loading" ? <span className="inline-flex items-center gap-2"><LoaderCircle className="h-4 w-4 animate-spin text-[#FF8D21]" /> Creating your preview…</span> : <span>Preview before you pay</span>}
                                         </div>
                                     </div>
-
-                                    {/* subtle fade separator under sticky header */}
-                                    <div className="pointer-events-none h-6 bg-gradient-to-b from-white/80 to-transparent demo-browser-header-fade" />
-                                    </div>
-                                )}
-
-                                {/* Content area */}
-                                <div className="px-3 sm:px-4 md:px-6 pb-6 sm:pb-8">
-                                    {phase === "deploying" && <InlineKlonerLoader />}
-
-                                <motion.div
-                                            key="showcase2"
-                                            initial={false}
-                                            animate={{
-                                                opacity: showcaseVisible ? 1 : 0,
-                                                y: showcaseVisible ? 0 : 10,
-                                            }}
-                                            transition={{ duration: 0.22 }}
-                                            aria-hidden={!showcaseVisible}
-                                            className={[
-                                                "relative mt-2 sm:mt-3 mx-2 sm:mx-3 md:mx-4 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm",
-                                                showcaseVisible ? "" : "pointer-events-none",
-                                            ].join(" ")}
-                                        >
-                                            <div className="flex items-center justify-between p-3 border-b border-neutral-200 bg-gray-50/95">
-                                                <div />
-
-                                                <motion.button
-                                                    type="button"
-                                                    ref={deployButtonRef}
-                                                    disabled={!showcaseVisible}
-                                                    tabIndex={showcaseVisible ? 0 : -1}
-                                                    onClick={() => setPhase("cooldown")}
-                                                    className={[
-                                                        "inline-flex h-8 w-8 md:w-auto items-center justify-center gap-1.5 rounded-full px-0 md:px-3 py-1 text-[13px] font-semibold text-white transition cursor-pointer shadow-sm hover:brightness-110 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-200",
-                                                        isDeployedState
-                                                            ? "border border-emerald-600 bg-emerald-600"
-                                                            : "border border-[#FF8D21] bg-[#FF8D21]",
-                                                    ].join(" ")}
-                                                    animate={{
-                                                        scale: phase === "deployClick" ? 0.94 : 1,
-                                                        y: phase === "deployClick" ? 1 : 0,
-                                                    }}
-                                                    transition={{ duration: 0.14, ease: "easeOut" }}
-                                                >
-                                                    {isDeployedState ? (
-                                                        <CheckCircle2 className="h-3.5 w-3.5 md:mr-1" />
-                                                    ) : (
-                                                        <Rocket className="h-3.5 w-3.5 md:mr-1" />
-                                                    )}
-                                                    <span className="hidden md:inline">{deployCtaLabel}</span>
-                                                </motion.button>
-                                            </div>
-
-                                            <div className="relative w-full aspect-[3/4] md:aspect-[16/9] bg-neutral-100 md:bg-transparent">
-                                                <Image
-                                                    src="/images/showcase/mobile_showcase2.jpg"
-                                                    alt=""
-                                                    width={900}
-                                                    height={1200}
-                                                    sizes="(max-width: 768px) calc(100vw - 1.5rem), 0px"
-                                                    className="absolute inset-0 h-full w-full object-cover object-top md:hidden"
-                                                    priority
-                                                />
-                                                <Image
-                                                    src="/images/showcase/showcase2.jpg"
-                                                    alt=""
-                                                    width={1600}
-                                                    height={900}
-                                                    sizes="(max-width: 768px) 0px, 1100px"
-                                                    className="hidden md:block absolute inset-0 h-full w-full object-cover"
-                                                    priority
-                                                />
-                                                <div className="absolute inset-0 hidden bg-black/10 md:block" />
-                                            </div>
                                 </motion.div>
-                                </div>
+
+                                {/* Steps 2-4: actual editor shell styles, tabs, color schemes, Deploy */}
+                                <motion.div initial={false} animate={{ opacity: editorVisible ? 1 : 0 }} transition={{ duration: reducedMotion ? 0 : 0.3 }} aria-hidden={!editorVisible} className={`absolute inset-0 z-20 flex flex-col bg-white ${editorVisible ? "" : "pointer-events-none"}`}>
+                                    <div className="flex h-12 shrink-0 items-center gap-2 border-b border-neutral-200 bg-white px-3 sm:px-4">
+                                        <KlonerWordmark className="mr-auto text-xl sm:text-2xl" />
+                                        <button type="button" tabIndex={editorVisible ? 0 : -1} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-2 py-1 text-[12px] font-semibold text-neutral-700 shadow-md hover:bg-neutral-50 xl:px-3" aria-label="Download code"><Download className="h-3.5 w-3.5" /><span className="hidden xl:inline">Download code</span></button>
+                                        <motion.button type="button" ref={deployButtonRef} tabIndex={editorVisible ? 0 : -1} onClick={() => setPhase("success")} className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-2 py-1 text-[12px] font-semibold text-white shadow-md transition hover:opacity-90 xl:px-3 xl:text-[13px] ${isDeployedState ? "border-emerald-600 bg-emerald-600" : "border-[#FF8D21] bg-[#FF8D21]"}`} animate={{ scale: phase === "deployClick" ? 0.94 : 1, y: phase === "deployClick" ? 1 : 0 }} transition={{ duration: 0.14 }} aria-label="Deploy">
+                                            {phase === "deploying" ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : isDeployedState ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Rocket className="h-3.5 w-3.5" />}
+                                            <span className="hidden sm:inline">{phase === "deploying" ? "Deploying…" : isDeployedState ? "Deployed" : "Deploy"}</span>
+                                        </motion.button>
+                                        <button type="button" tabIndex={editorVisible ? 0 : -1} className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-neutral-300 bg-white text-neutral-700 shadow-md hover:bg-neutral-50" aria-label="Close editor"><X className="h-4 w-4" /></button>
+                                    </div>
+
+                                    <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+                                        <aside className="order-2 flex shrink-0 flex-col border-t border-neutral-200 bg-gray-50 sm:order-1 sm:w-[270px] sm:border-r sm:border-t-0 lg:w-[310px]">
+                                            <div className="flex items-center justify-center gap-2 p-2 sm:p-3">
+                                                <div className="inline-flex max-w-full gap-1 overflow-hidden rounded-[1.5rem] border border-neutral-200 bg-white/70 p-1 shadow-[0_10px_30px_rgba(15,23,42,0.04)] backdrop-blur sm:gap-2">
+                                                    <span className="inline-flex items-center gap-1 rounded-full bg-neutral-900 px-2.5 py-1.5 text-xs font-semibold text-white sm:px-3"><MessageSquare className="h-4 w-4" />Chat</span>
+                                                    <span className="hidden items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold text-neutral-600 2xl:inline-flex"><Images className="h-4 w-4" />Images</span>
+                                                    <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-neutral-600 sm:px-3"><Paintbrush className="h-4 w-4" />Custom</span>
+                                                </div>
+                                                <span className="inline-flex items-center rounded-full border border-neutral-200 bg-white p-2 text-xs font-medium text-neutral-800" title="Preview color schemes"><Palette className="h-4 w-4" /></span>
+                                            </div>
+                                            <div className="min-h-0 flex-1 overflow-hidden px-3 pb-3 sm:px-4">
+                                                <div className="rounded-2xl border border-neutral-200 bg-white p-3 shadow-sm sm:p-4">
+                                                    <h3 className="text-sm font-semibold text-neutral-900 sm:text-base">Find your color scheme</h3>
+                                                    <p className="mt-1 hidden text-sm text-neutral-500 sm:block">Try a look instantly. Save it when it feels right.</p>
+                                                    <div className="mt-3 grid grid-cols-4 gap-2 sm:grid-cols-2">
+                                                        {EDITOR_COLOR_PRESETS.filter((item) => ["paper", "midnight", "ocean", "forest"].includes(item.id)).map((palette) => (
+                                                            <button key={palette.id} ref={palette.id === "ocean" ? paletteButtonRef : undefined} type="button" tabIndex={editorVisible ? 0 : -1} aria-label={palette.name} aria-pressed={selectedPaletteId === palette.id} onClick={() => { setSelectedPaletteId(palette.id); setPhase("colorApplied"); }} className="rounded-xl border bg-white p-1.5 text-left transition hover:-translate-y-0.5 sm:p-2" style={{ borderColor: selectedPaletteId === palette.id ? "#FF8D21" : "#e5e5e5" }}>
+                                                                <span className="flex h-5 overflow-hidden rounded-md sm:h-6">{[palette.background, palette.surface, palette.primary, palette.accent].map((color, index) => <span key={index} className="flex-1" style={{ background: color }} />)}</span>
+                                                                <span className="mt-1 hidden truncate text-xs text-neutral-700 sm:block">{palette.name}</span>
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                    <div className="mt-3 hidden gap-2 sm:flex">
+                                                        <button type="button" tabIndex={editorVisible ? 0 : -1} onClick={() => setSelectedPaletteId(null)} className="flex items-center gap-1 rounded-full border border-neutral-200 px-3 py-2 text-sm text-neutral-700"><RotateCcw className="h-3 w-3" />Reset</button>
+                                                        <span className={`ml-auto inline-flex items-center gap-1 rounded-full px-4 py-2 text-sm font-semibold text-white ${colorApplied ? "bg-[#FF8D21]" : "bg-neutral-300"}`}><Check className="h-4 w-4" />Save scheme</span>
+                                                    </div>
+                                                </div>
+                                                <p className="mt-3 hidden rounded-2xl bg-white px-3 py-2 text-xs leading-relaxed text-neutral-600 shadow-sm lg:block">Change the colors to ocean and coral.</p>
+                                            </div>
+                                        </aside>
+
+                                        <div className="relative order-1 min-h-0 flex-1 overflow-hidden transition-colors duration-500 sm:order-2" style={{ background: colorApplied ? (selectedPalette ?? ocean).background : "#f7f7f5", color: colorApplied ? (selectedPalette ?? ocean).text : "#262626" }}>
+                                            <div className="flex items-center justify-between px-4 py-3 text-[10px] font-semibold uppercase tracking-[0.14em] sm:px-6 sm:text-xs"><span className="font-serif text-base normal-case tracking-[0.2em]">TGC</span><span className="hidden gap-4 md:flex"><span>Home</span><span>Services</span><span>Contact</span><span>Blog</span></span><span className="rounded-sm px-2 py-1 text-[9px] text-white transition-colors duration-500 sm:text-[10px]" style={{ background: colorApplied ? (selectedPalette ?? ocean).primary : "#7d8b94" }}>Book an Appointment</span></div>
+                                            <div className="relative z-10 px-4 pt-5 text-center sm:pt-10">
+                                                <p className="text-[9px] uppercase tracking-[0.22em] sm:text-[11px]">Welcome to</p>
+                                                <h3 className="mt-2 font-serif text-2xl leading-tight sm:text-5xl">The Grounded Collective</h3>
+                                                <p className="mt-2 text-[10px] uppercase tracking-[0.2em] sm:text-xs">Therapy Group</p>
+                                                <span className="mt-4 inline-block px-4 py-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-white transition-colors duration-500 sm:mt-6" style={{ background: colorApplied ? (selectedPalette ?? ocean).primary : "#8a9ba3" }}>Book Now →</span>
+                                                <p className="mt-3 text-[9px] uppercase tracking-[0.18em]">Alberta | Canada</p>
+                                            </div>
+                                            <Image src="/images/showcase/showcase2.jpg" alt="" width={1600} height={900} sizes="900px" className="pointer-events-none absolute inset-0 h-full w-full object-cover object-bottom opacity-90 mix-blend-multiply [clip-path:inset(64%_0_0_0)]" priority />
+                                            {phase === "deploying" && <div className="absolute inset-0 z-20 grid place-items-center bg-white/70 backdrop-blur-[2px]"><span className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-neutral-800 shadow-lg"><LoaderCircle className="h-4 w-4 animate-spin text-[#FF8D21]" />Deploying your site…</span></div>}
+                                            {isDeployedState && <div className="absolute bottom-4 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-lg" role="status"><CheckCircle2 className="mr-1.5 inline h-4 w-4" />Deployed successfully</div>}
+                                        </div>
+                                    </div>
+                                </motion.div>
                             </div>
                         </BrowserFrame>
                     </div>
@@ -461,27 +396,30 @@ function SequenceCursor({
     phase,
     sceneRef,
     previewButtonRef,
+    paletteButtonRef,
     deployButtonRef,
 }: {
     phase: Phase;
     sceneRef: React.RefObject<HTMLDivElement>;
     previewButtonRef: React.RefObject<HTMLButtonElement>;
+    paletteButtonRef: React.RefObject<HTMLButtonElement>;
     deployButtonRef: React.RefObject<HTMLButtonElement>;
 }) {
     const [target, setTarget] = useState({ x: 0, y: 0 });
-    const clickPhase = phase === "previewClick" || phase === "deployClick";
+    const clickPhase = phase === "cloneClick" || phase === "colorClick" || phase === "deployClick";
     const isResetting = phase === "idle";
 
     useLayoutEffect(() => {
         const scene = sceneRef.current;
         if (!scene) return;
         const updateTarget = () => {
-            const isDeploy = phase === "success" || phase === "deployClick" || phase === "cooldown";
-            const button = isDeploy ? deployButtonRef.current : previewButtonRef.current;
+            const button = phase === "editor" || phase === "colorClick" ? paletteButtonRef.current
+                : phase === "colorApplied" || phase === "deployClick" || phase === "deploying" || phase === "success" || phase === "cooldown" ? deployButtonRef.current
+                : previewButtonRef.current;
             if (!button) return;
             const bounds = scene.getBoundingClientRect();
             const buttonBounds = button.getBoundingClientRect();
-            const approaching = phase === "idle" || phase === "typing" || phase === "loading" || phase === "revealing";
+            const approaching = phase === "idle" || phase === "typing" || phase === "preview" || phase === "editor" || phase === "colorApplied";
             setTarget({
                 x: buttonBounds.left - bounds.left + buttonBounds.width / 2 - (approaching ? 70 : 0),
                 y: buttonBounds.top - bounds.top + buttonBounds.height / 2 + (approaching ? 65 : 0),
@@ -491,9 +429,10 @@ function SequenceCursor({
         const observer = new ResizeObserver(updateTarget);
         observer.observe(scene);
         if (previewButtonRef.current) observer.observe(previewButtonRef.current);
+        if (paletteButtonRef.current) observer.observe(paletteButtonRef.current);
         if (deployButtonRef.current) observer.observe(deployButtonRef.current);
         return () => observer.disconnect();
-    }, [phase, sceneRef, previewButtonRef, deployButtonRef]);
+    }, [phase, sceneRef, previewButtonRef, paletteButtonRef, deployButtonRef]);
 
     return (
         <motion.div
