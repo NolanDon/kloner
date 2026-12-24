@@ -4,10 +4,10 @@
 import dynamic from "next/dynamic";
 import NavBar from "@/components/NavBar";
 import Hero from "@/components/Hero";
+import PreviewDashboard from "@/components/StartsWithLabs";
 const Footer = dynamic(() => import("@/components/Footer"));
 const FAQSection = dynamic(() => import("@/components/FaqSection"));
 const ParallaxTypeHero = dynamic(() => import("@/components/ParallaxTypeHero"));
-const PreviewDashboard = dynamic(() => import("@/components/StartsWithLabs"));
 const Stories = dynamic(() => import("@/components/Stories"));
 const KlonerExamples = dynamic(() => import("@/components/KlonerExamples"));
 const WhatsIncluded = dynamic(() => import("@/components/WhatsIncluded"));

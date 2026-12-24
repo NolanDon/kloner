@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { motion, AnimatePresence, useAnimation } from "framer-motion";
+import { motion, useAnimation } from "framer-motion";
 import Image from "next/image";
 import {
     Rocket,
@@ -137,11 +137,10 @@ export default function PreviewDashboard({
         return () => clearTimeout(timeout);
     }, [previewClicked]);
 
-    // stable viewport sizing for the browser content area
-    const CANVAS_CLASS =
-        "relative overflow-hidden " +
-        "min-h-[560px] sm:min-h-[600px] lg:min-h-[640px] " +
-        "max-h-[720px] md:max-h-[760px]";
+    // The showcase box below is always in flow with a fixed aspect ratio,
+    // so the browser frame height is reserved before the picture appears
+    // and nothing below the demo shifts when it fades in.
+    const CANVAS_CLASS = "relative overflow-hidden";
 
     useEffect(() => {
         let cancelled = false;
@@ -277,7 +276,7 @@ export default function PreviewDashboard({
                 {/* Single focused browser demo */}
                 <div className="relative">
                     {/* Center browser */}
-                    <div className="mx-auto max-w-6xl px-2 sm:px-3 md:px-0">
+                    <div className="mx-auto w-[85%]">
                         <BrowserFrame
                             // urlDisplay={url}
                             className="mx-auto"
@@ -294,7 +293,7 @@ export default function PreviewDashboard({
 
                                 {/* In-app header panel (sticky) */}
                                 {!showcaseVisible && (
-                                    <div className="sticky top-0 z-20">
+                                    <div className="absolute inset-x-0 top-0 z-20">
                                     <div className="px-3 sm:px-4 md:px-6 pt-3 sm:pt-4 min-h-[220px] flex items-center justify-center">
                                         <div className="w-full max-w-5xl px-4 sm:px-5 py-4 sm:py-5">
                                                 <div className="mt-3 relative flex items-center bg-white/95 backdrop-blur-md p-2 pl-4 sm:pl-6 shadow-[0_20px_50px_rgba(0,0,0,0.08)] ring-1 ring-neutral-200 transition-all duration-300 ease-out rounded-full h-[64px] sm:h-[72px]">
@@ -347,68 +346,72 @@ export default function PreviewDashboard({
                                 <div className="px-3 sm:px-4 md:px-6 pb-6 sm:pb-8">
                                     {phase === "deploying" && <InlineKlonerLoader />}
 
-                                    <AnimatePresence>
-                                        {showcaseVisible && (
-                                            <motion.div
-                                                key="showcase2"
-                                                initial={{ opacity: 0, y: 10 }}
-                                                animate={{ opacity: 1, y: 0 }}
-                                                exit={{ opacity: 0, y: 8 }}
-                                                transition={{ duration: 0.22 }}
-                                                className="relative mt-2 sm:mt-3 mx-2 sm:mx-3 md:mx-4 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm"
-                                            >
-                                                <div className="flex items-center justify-between p-3 border-b border-neutral-200 bg-gray-50/95">
-                                                    <div />
+                                <motion.div
+                                            key="showcase2"
+                                            initial={false}
+                                            animate={{
+                                                opacity: showcaseVisible ? 1 : 0,
+                                                y: showcaseVisible ? 0 : 10,
+                                            }}
+                                            transition={{ duration: 0.22 }}
+                                            aria-hidden={!showcaseVisible}
+                                            className={[
+                                                "relative mt-2 sm:mt-3 mx-2 sm:mx-3 md:mx-4 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm",
+                                                showcaseVisible ? "" : "pointer-events-none",
+                                            ].join(" ")}
+                                        >
+                                            <div className="flex items-center justify-between p-3 border-b border-neutral-200 bg-gray-50/95">
+                                                <div />
 
-                                                    <motion.button
-                                                        type="button"
-                                                        ref={deployButtonRef}
-                                                        onClick={() => setPhase("cooldown")}
-                                                        className={[
-                                                            "inline-flex h-8 w-8 md:w-auto items-center justify-center gap-1.5 rounded-full px-0 md:px-3 py-1 text-[13px] font-semibold text-white transition cursor-pointer shadow-sm hover:brightness-110 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-200",
-                                                            isDeployedState
-                                                                ? "border border-emerald-600 bg-emerald-600"
-                                                                : "border border-[#FF8D21] bg-[#FF8D21]",
-                                                        ].join(" ")}
-                                                        animate={{
-                                                            scale: phase === "deployClick" ? 0.94 : 1,
-                                                            y: phase === "deployClick" ? 1 : 0,
-                                                        }}
-                                                        transition={{ duration: 0.14, ease: "easeOut" }}
-                                                    >
-                                                        {isDeployedState ? (
-                                                            <CheckCircle2 className="h-3.5 w-3.5 md:mr-1" />
-                                                        ) : (
-                                                            <Rocket className="h-3.5 w-3.5 md:mr-1" />
-                                                        )}
-                                                        <span className="hidden md:inline">{deployCtaLabel}</span>
-                                                    </motion.button>
-                                                </div>
+                                                <motion.button
+                                                    type="button"
+                                                    ref={deployButtonRef}
+                                                    disabled={!showcaseVisible}
+                                                    tabIndex={showcaseVisible ? 0 : -1}
+                                                    onClick={() => setPhase("cooldown")}
+                                                    className={[
+                                                        "inline-flex h-8 w-8 md:w-auto items-center justify-center gap-1.5 rounded-full px-0 md:px-3 py-1 text-[13px] font-semibold text-white transition cursor-pointer shadow-sm hover:brightness-110 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-200",
+                                                        isDeployedState
+                                                            ? "border border-emerald-600 bg-emerald-600"
+                                                            : "border border-[#FF8D21] bg-[#FF8D21]",
+                                                    ].join(" ")}
+                                                    animate={{
+                                                        scale: phase === "deployClick" ? 0.94 : 1,
+                                                        y: phase === "deployClick" ? 1 : 0,
+                                                    }}
+                                                    transition={{ duration: 0.14, ease: "easeOut" }}
+                                                >
+                                                    {isDeployedState ? (
+                                                        <CheckCircle2 className="h-3.5 w-3.5 md:mr-1" />
+                                                    ) : (
+                                                        <Rocket className="h-3.5 w-3.5 md:mr-1" />
+                                                    )}
+                                                    <span className="hidden md:inline">{deployCtaLabel}</span>
+                                                </motion.button>
+                                            </div>
 
-                                                <div className="relative w-full aspect-[3/4] md:aspect-[16/9] bg-neutral-100 md:bg-transparent">
-                                                    <Image
-                                                        src="/images/showcase/mobile_showcase2.jpg"
-                                                        alt=""
-                                                        width={900}
-                                                        height={1200}
-                                                        sizes="(max-width: 768px) calc(100vw - 1.5rem), 0px"
-                                                        className="absolute inset-0 h-full w-full object-cover object-top md:hidden"
-                                                        priority
-                                                    />
-                                                    <Image
-                                                        src="/images/showcase/showcase2.jpg"
-                                                        alt=""
-                                                        width={1600}
-                                                        height={900}
-                                                        sizes="(max-width: 768px) 0px, 1100px"
-                                                        className="hidden md:block absolute inset-0 h-full w-full object-cover"
-                                                        priority
-                                                    />
-                                                    <div className="absolute inset-0 hidden bg-black/10 md:block" />
-                                                </div>
-                                            </motion.div>
-                                        )}
-                                    </AnimatePresence>
+                                            <div className="relative w-full aspect-[3/4] md:aspect-[16/9] bg-neutral-100 md:bg-transparent">
+                                                <Image
+                                                    src="/images/showcase/mobile_showcase2.jpg"
+                                                    alt=""
+                                                    width={900}
+                                                    height={1200}
+                                                    sizes="(max-width: 768px) calc(100vw - 1.5rem), 0px"
+                                                    className="absolute inset-0 h-full w-full object-cover object-top md:hidden"
+                                                    priority
+                                                />
+                                                <Image
+                                                    src="/images/showcase/showcase2.jpg"
+                                                    alt=""
+                                                    width={1600}
+                                                    height={900}
+                                                    sizes="(max-width: 768px) 0px, 1100px"
+                                                    className="hidden md:block absolute inset-0 h-full w-full object-cover"
+                                                    priority
+                                                />
+                                                <div className="absolute inset-0 hidden bg-black/10 md:block" />
+                                            </div>
+                                </motion.div>
                                 </div>
                             </div>
                         </BrowserFrame>
@@ -423,7 +426,7 @@ export default function PreviewDashboard({
 
 function InlineKlonerLoader() {
     return (
-        <div className="mt-2 sm:mt-3 mb-4 mx-2 sm:mx-3 md:mx-4 rounded-2xl bg-white p-8 sm:p-10 grid place-items-center min-h-[220px]">
+        <div className="absolute inset-0 z-10 grid place-items-center">
             <motion.div
                 className="relative h-20 w-20"
                 initial={{ opacity: 0 }}
