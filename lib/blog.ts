@@ -257,6 +257,8 @@ Here’s a workflow that works in the real world.
 
 If you already have an inspiration URL, cloning gives you a strong baseline layout. If your target stack is Next.js, [clone a website to Next.js](/blog/clone-website-to-nextjs) walks through turning that baseline into production structure. If you don’t, start from a prompt describing the app you want.
 
+For a marketing page rather than an app, start with the [website cloner](/) and paste a public URL to preview the layout.
+
 Try it now:
 
 - Create an account: [Sign up for Kloner](/login?mode=signup)
