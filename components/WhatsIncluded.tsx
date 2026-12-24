@@ -118,14 +118,14 @@ type CardData = {
 };
 
 const CARDS: CardData[] = [
-  { title: 'Customize with AI', sub: 'Select page elements and adjust the layout, spacing, and style directly.', Mini: MiniAiEditor },
-  { title: 'Manual customization', sub: 'Fine-tune typography, colors, spacing, images, and more in the visual editor.', Mini: MiniCustomEditor },
+  { title: 'Customize with AI chat', sub: 'Ask the AI agent to change copy, images, colors, layout, and sections. Preview every edit live.', Mini: MiniAiEditor },
+  { title: 'Manual editor, one-click deploy', sub: 'Fine-tune typography, spacing, and images visually, then publish to your domain or download the code on Pro.', Mini: MiniCustomEditor },
 ];
 
 /* ----------------------------------------------------------------
    Section
 ------------------------------------------------------------------*/
-export default function MembershipSticky({ heading = 'What your website cloner includes' }: { heading?: string } = {}) {
+export default function MembershipSticky({ heading = 'Clone, edit, and launch your website' }: { heading?: string } = {}) {
   const { openUrlOverlay } = useUrlOverlay();
 
   return (
@@ -141,7 +141,7 @@ export default function MembershipSticky({ heading = 'What your website cloner i
 
               <div className="mt-10">
                 <p className="mt-[-40px] md:mt-3 max-w-md text-lg leading-relaxed text-neutral-600 md:text-xl">
-                  After entering your public URL, review the supported website structure and available assets, edit the result with AI, and deploy when it is ready.
+                  Paste a URL, preview free, customize with AI chat or the manual editor, then deploy with one click or download the code on Pro. Free preview, 7-day free trial, then Pro $29/mo.
                 </p>
               </div>
 
