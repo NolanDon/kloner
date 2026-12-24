@@ -3,6 +3,7 @@ import { ADDITIONAL_BLOG_POSTS } from "./blogAdditional";
 export type BlogPost = {
   slug: string;
   title: string;
+  metaTitle?: string;
   h1?: string;
   description: string;
   metaDescription?: string;
@@ -1405,7 +1406,7 @@ If you want a more cloning-specific checklist, read: [Best AI Website Builder fo
 - [Recreate a public web interface](/blog/clone-web-app-ui)
 - [Clone a website for an MVP](/blog/clone-website-for-mvp)
 
-Ready to try it? Start in the [dashboard](/dashboard) or compare plans on [Pricing](/price).
+Ready to try it? Start in the [website cloner](/) or compare plans on [Pricing](/price).
 `,
   },
   {
@@ -1485,7 +1486,7 @@ For a buying guide, see: [Best AI Website Builder for Cloning](/blog/best-ai-web
 - [AI Website Builder: What It Means in 2026](/blog/ai-website-builder)
 - [Clone a website for an MVP](/blog/clone-website-for-mvp)
 
-Want to build something real? Start from a URL in the [dashboard](/dashboard).
+Want to build something real? Start from a URL in the [website cloner](/).
 `,
   },
   {
@@ -1547,7 +1548,7 @@ Choose Kloner if:
 - [How to Create a Website for Free (That Doesn’t Load Like a Brick)](/blog/how-to-create-a-website-for-free)
 - [How to clone a website](/blog/how-to-clone-a-website)
 
-If you want to test Kloner quickly, start from a URL in the [dashboard](/dashboard) and compare plans on [Pricing](/price).
+If you want to test Kloner quickly, start from a URL in the [website cloner](/) and compare plans on [Pricing](/price).
 `,
   },
   {
@@ -1600,7 +1601,7 @@ Choose Kloner if you want:
 - [AI Website Builder: What It Means in 2026](/blog/ai-website-builder)
 - [Clone a website for an MVP](/blog/clone-website-for-mvp)
 
-Try Kloner from a URL in the [dashboard](/dashboard).
+Try Kloner from a URL in the [website cloner](/).
 `,
   },
   {
@@ -1642,7 +1643,7 @@ This is especially useful if you’re running SEO experiments and need performan
 - [How to clone a website](/blog/how-to-clone-a-website)
 - [How to Create a Website for Free](/blog/how-to-create-a-website-for-free)
 
-Start from a URL in the [dashboard](/dashboard) and see how fast you can get to “good enough to ship.”
+Start from a URL in the [website cloner](/) and see how fast you can get to “good enough to ship.”
 `,
   },
   {
@@ -1680,7 +1681,7 @@ If you’re trying to learn a market fast, this post is useful: [Clone a website
 - [AI Website Builder: What It Means in 2026](/blog/ai-website-builder)
 - [Best AI Website Builder for Cloning](/blog/best-ai-website-builder-for-cloning)
 
-Try starting from a URL in the [dashboard](/dashboard).
+Try starting from a URL in the [website cloner](/).
 `,
   },
   {
@@ -1718,7 +1719,7 @@ Kloner is built for:
 - [How to Create a Website for Free](/blog/how-to-create-a-website-for-free)
 - [How to clone a website](/blog/how-to-clone-a-website)
 
-Start in the [dashboard](/dashboard) if you want to generate and iterate.
+Start in the [website cloner](/) if you want to generate and iterate.
 `,
   },
   {
@@ -1760,7 +1761,7 @@ If you’re building something more than a brochure site, the second path is oft
 - [AI Website Builder: What It Means in 2026](/blog/ai-website-builder)
 - [Recreate a public web interface](/blog/clone-web-app-ui)
 
-Start from a URL in the [dashboard](/dashboard).
+Start from a URL in the [website cloner](/).
 `,
   },
   {
@@ -1818,7 +1819,7 @@ If your goal is performance and ownership, you’ll often prefer a workflow that
 - [Wix Website Builder vs Kloner](/blog/wix-website-builder-vs-kloner)
 - [Best Website Builder for Small Business](/blog/best-ai-website-builder-for-cloning)
 
-If you want to move fast, start in the [dashboard](/dashboard) and iterate.
+If you want to move fast, start in the [website cloner](/) and iterate.
 `,
   },
   {
@@ -1869,7 +1870,7 @@ If that sounds like you, read: [Best AI Website Builder for Cloning](/blog/best-
 - [AI Website Builder: What It Means in 2026](/blog/ai-website-builder)
 - [How to Create a Website for Free](/blog/how-to-create-a-website-for-free)
 
-Start in the [dashboard](/dashboard) to generate a first version, then iterate until it converts.
+Start in the [website cloner](/) to generate a first version, then iterate until it converts.
 `,
   },
   {
@@ -1971,7 +1972,7 @@ Aim for a title that’s not too short or too long (roughly 50–60 characters),
 ### 3) Add internal links that help users take action
 
 Internal links are both UX and SEO. For Kloner, the useful paths are:
-- Start building: [dashboard](/dashboard)
+- Start building: [website cloner](/)
 - Understand the workflow: [How it works](/#how-it-works)
 - Decide if it fits: [Compare](/compare)
 
@@ -3297,6 +3298,7 @@ A site copier is useful when it gives you momentum without locking you into the 
   {
     slug: "website-cloner-vs-website-downloader",
     title: "Website Cloner vs Website Downloader: Which Do You Need? (2026)",
+    metaTitle: "Website Cloner vs Downloader: Which Do You Need?",
     h1: "Website Cloner vs Website Downloader: What’s the Difference?",
     metaDescription: "Website cloner vs downloader — cloners give you an editable copy, downloaders give you static files. Compare the best website cloner tools and pick right.",
     faqs: [{ question: "How do I compare different website cloner tools?", answer: "Compare the quality of the editable output, responsive behavior, source-file ownership, asset handling, multi-page support, and how much cleanup is needed before you can safely customize and deploy the result." }],

@@ -50,7 +50,7 @@ export default function FAQSection() {
                 <div className="mx-auto max-w-4xl mb-10 md:mb-12 flex items-start justify-between gap-6">
                     <h2 className="text-4xl md:text-5xl tracking-tight">Frequently Asked Questions</h2>
                     <a
-                        href="/dashboard/docs"
+                        href="/dashboard/docs" rel="nofollow"
                         className="hidden whitespace-nowrap md:inline-flex items-center rounded-full border border-neutral-200 px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50"
                     >
                         View documentation
@@ -66,7 +66,7 @@ export default function FAQSection() {
                 {/* Mobile read more */}
                 <div className="mx-auto max-w-4xl mt-8 md:hidden">
                     <a
-                        href="/dashboard/docs"
+                        href="/dashboard/docs" rel="nofollow"
                         className="inline-flex items-center rounded-full border border-neutral-200 px-4 py-2 text-sm text-neutral-700"
                     >
                         View docs

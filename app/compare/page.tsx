@@ -137,7 +137,7 @@ export default function ComparePage(): JSX.Element {
                                 additional libraries, frameworks, or hosting providers.
                             </p>
                             <a
-                                href="/dashboard/docs"
+                                href="/dashboard/docs" rel="nofollow"
                                 className="inline-flex mt-4 text-sm font-medium"
                                 style={{ color: ACCENT }}
                             >

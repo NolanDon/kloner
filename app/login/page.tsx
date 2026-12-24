@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 
 export default function Page() {
     return (
-        <Suspense fallback={null}>
+        <Suspense fallback={<main><h1>Sign in</h1></main>}>
             <LoginPage />
         </Suspense>
     );

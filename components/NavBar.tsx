@@ -227,7 +227,7 @@ export default function NavBar(): JSX.Element {
               {navItems.map((i, idx) => (
                 <li key={i.label} className="flex items-center">
                   <Link
-                    href={i.href}
+                    href={i.href} rel={i.href.startsWith("/dashboard") ? "nofollow" : undefined}
                     className="relative hover:text-white transition whitespace-nowrap"
                     onMouseEnter={() => {
                       if (i.label === "Docs") setOpen(true);
@@ -448,7 +448,7 @@ export default function NavBar(): JSX.Element {
                       {navItems.map((i) => (
                         <li key={i.label}>
                           <MobileNavLink
-                            href={i.href}
+                            href={i.href} rel={i.href.startsWith("/dashboard") ? "nofollow" : undefined}
                             label={i.label}
                             icon={resolveNavIcon(i.label)}
                             onNavigate={() => setMOpen(false)}
@@ -518,8 +518,10 @@ function MobileNavLink({
   label,
   icon: Icon,
   onNavigate,
+  rel,
 }: {
   href: string;
+  rel?: string;
   label: string;
   icon: React.ComponentType<React.SVGProps<SVGSVGElement>> | null;
   onNavigate: () => void;
@@ -527,6 +529,7 @@ function MobileNavLink({
   return (
     <Link
       href={href}
+      rel={rel}
       onClick={onNavigate}
       className="group flex items-center gap-3 rounded-2xl px-3 py-3 text-neutral-900 hover:bg-neutral-50"
     >
@@ -567,16 +570,16 @@ function MegaPanel(): JSX.Element {
         <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
           <div className="space-y-3">
             <div className="text-xs font-semibold text-neutral-500 tracking-wider">GET STARTED</div>
-            <SimpleLink href="/dashboard/docs#quick-start" label="10-minute Quickstart" />
-            <SimpleLink href="/dashboard/docs#features" label="Capture and preview" />
-            <SimpleLink href="/dashboard/docs#export-options" label="Export and library" />
+            <SimpleLink rel="nofollow" href="/dashboard/docs#quick-start" label="10-minute Quickstart" />
+            <SimpleLink rel="nofollow" href="/dashboard/docs#features" label="Capture and preview" />
+            <SimpleLink rel="nofollow" href="/dashboard/docs#export-options" label="Export and library" />
           </div>
           <div className="space-y-3">
             <div className="text-xs font-semibold text-neutral-500 tracking-wider">GUIDES</div>
-            <SimpleLink href="/dashboard/docs#credits" label="Credits and plans" />
-            <SimpleLink href="/dashboard/docs#safety" label="Safety and fairness" />
-            <SimpleLink href="/dashboard/docs#routing-guides" label="Routing guides" />
-            <SimpleLink href="/dashboard/docs#deploy-checklists" label="Deploy checklists" />
+            <SimpleLink rel="nofollow" href="/dashboard/docs#credits" label="Credits and plans" />
+            <SimpleLink rel="nofollow" href="/dashboard/docs#safety" label="Safety and fairness" />
+            <SimpleLink rel="nofollow" href="/dashboard/docs#routing-guides" label="Routing guides" />
+            <SimpleLink rel="nofollow" href="/dashboard/docs#deploy-checklists" label="Deploy checklists" />
           </div>
         </div>
         <div className="flex gap-4 border-t border-neutral-200 pt-4 text-xs sm:flex-col sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0">
@@ -588,10 +591,11 @@ function MegaPanel(): JSX.Element {
   );
 }
 
-function SimpleLink({ href, label }: { href: string; label: string }) {
+function SimpleLink({ href, label, rel }: { href: string; label: string; rel?: string }) {
   return (
     <a
       href={href}
+      rel={rel}
       className="block text-neutral-700 transition hover:text-neutral-950 text-[13px]"
     >
       {label}

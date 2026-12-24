@@ -35,14 +35,15 @@ export async function generateMetadata({
     post.description,
     "Read the guide on Kloner for practical steps, examples, and launch-ready advice.",
   ]);
+  const metaTitle = post.metaTitle || post.title;
   return {
-    title: post.title,
+    title: metaTitle,
     description: metaDescription,
     alternates: { canonical: url },
     openGraph: {
       url,
       type: "article",
-      title: post.title,
+      title: metaTitle,
       description: metaDescription,
       siteName: "Kloner",
       publishedTime: post.publishedAt,
@@ -60,7 +61,7 @@ export async function generateMetadata({
     },
     twitter: {
       card: "summary_large_image",
-      title: post.title,
+      title: metaTitle,
       description: metaDescription,
       images: ["/images/opengraph.jpg"],
     },

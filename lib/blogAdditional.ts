@@ -39,6 +39,7 @@ const drafts: Draft[] = [
   {
     slug: "clone-website-to-webflow",
     title: "How to Clone a Website to Webflow: What Transfers and What Does Not",
+    metaTitle: "Clone a Website to Webflow: What Transfers",
     description: "Recreate a permitted website in Webflow, map the layout to a clean CMS structure, and avoid copied markup and assets.",
     publishedAt: "2026-09-24",
     tags: ["clone website to Webflow", "Webflow", "no-code"],
@@ -81,6 +82,7 @@ const drafts: Draft[] = [
   {
     slug: "clone-website-from-screenshot",
     title: "How to Clone a Website From a Screenshot Into a Working Prototype",
+    metaTitle: "Clone a Website From a Screenshot",
     description: "Turn a website screenshot into a responsive prototype by identifying layout rules and testing beyond a single viewport.",
     publishedAt: "2026-09-24",
     tags: ["clone website from screenshot", "screenshot to code", "prototype"],
@@ -95,6 +97,7 @@ const drafts: Draft[] = [
   {
     slug: "clone-landing-page",
     title: "Landing Page Cloning: Recreate the Structure, Then Improve Conversion",
+    metaTitle: "Landing Page Cloning for Conversion",
     description: "Study a proven landing page structure, replace its content, and test your own conversion hypothesis without copying the original brand.",
     publishedAt: "2026-09-24",
     tags: ["landing page cloner", "landing page", "conversion"],
@@ -206,6 +209,7 @@ const drafts: Draft[] = [
   {
     slug: "recreate-website-from-url",
     title: "Recreate a Website From a URL: What an AI Cloner Can Actually Do",
+    metaTitle: "Recreate a Website From a URL With AI",
     description: "A realistic explanation of URL-based website recreation, from page inspection and layout generation to responsive behavior and manual finishing.",
     publishedAt: "2026-09-24",
     tags: ["recreate website from URL", "AI website cloner", "website builder"],
@@ -220,6 +224,7 @@ const drafts: Draft[] = [
   {
     slug: "clone-website-without-coding",
     title: "How to Clone a Website Without Coding: A Realistic No-Code Workflow",
+    metaTitle: "Clone a Website Without Coding",
     description: "Recreate a permitted website without writing everything from scratch using a no-code workflow for structure, content, interactions, testing, and publishing.",
     publishedAt: "2026-09-24",
     tags: ["clone website without coding", "no-code", "AI website builder"],
@@ -248,6 +253,7 @@ const drafts: Draft[] = [
   {
     slug: "clone-competitor-website-ethically",
     title: "Can You Clone a Competitor Website? The Ethical and Practical Answer",
+    metaTitle: "Can You Clone a Competitor Website?",
     description: "Study a competitor's public website, understand what should not be copied, and build an original site from useful market insights.",
     publishedAt: "2026-09-24",
     tags: ["clone competitor website", "competitive research", "website cloning"],
@@ -276,6 +282,7 @@ const drafts: Draft[] = [
   {
     slug: "clone-website-with-tailwind",
     title: "How to Clone a Website With Tailwind CSS Without Creating Utility Soup",
+    metaTitle: "Clone a Website With Tailwind CSS",
     description: "Clone a website with Tailwind CSS: recreate the layout with responsive utilities and reusable components, without ending up with utility soup.",
     publishedAt: "2026-09-24",
     tags: ["clone website with Tailwind", "Tailwind CSS", "frontend"],
@@ -290,6 +297,7 @@ const drafts: Draft[] = [
   {
     slug: "clone-website-migration-checklist",
     title: "Website Cloning for Migration: A Checklist Before You Switch Domains",
+    metaTitle: "Website Cloning Migration Checklist",
     description: "Use a cloned staging site for migration planning, with checks for URLs, redirects, SEO, forms, analytics, and launch testing.",
     publishedAt: "2026-09-24",
     tags: ["website migration", "clone website", "staging site"],
@@ -360,6 +368,7 @@ const drafts: Draft[] = [
   {
     slug: "clone-website-assets-fonts-images",
     title: "Website Cloning and Assets: Fonts, Images, Icons, and Licenses",
+    metaTitle: "Website Cloning: Fonts, Images, Icons",
     description: "Handle fonts, images, icons, videos, and other assets when recreating a website so the finished project is accurate and publishable.",
     publishedAt: "2026-09-24",
     tags: ["website assets", "web fonts", "website cloning"],
@@ -627,6 +636,7 @@ const drafts: Draft[] = [
   {
     slug: "how-to-edit-a-cloned-website",
     title: "How to Edit a Cloned Website: Turn a Preview Into Your Own Site",
+    metaTitle: "How to Edit a Cloned Website",
     h1: "How to Edit a Cloned Website",
     metaDescription: "Edit a cloned website the right way: replace copy and assets, fix layout and responsive details, reconnect behavior, and run launch checks before you publish.",
     description: "A cloned website is a starting point, not a finished site. Here is how to edit the preview into something that is actually yours.",
@@ -729,6 +739,7 @@ const drafts: Draft[] = [
   {
     slug: "website-mirror",
     title: "What Is a Website Mirror? How to Mirror a Website (2026 Guide)",
+    metaTitle: "What Is a Website Mirror? 2026 Guide",
     h1: "What Is a Website Mirror?",
     metaDescription: "A mirror site is a complete local copy of a website you can browse offline. Learn what mirror sites are and how to make one with HTTrack or wget.",
     description: "Mirror a website into a browsable offline copy, keep the permission check honest, and know where a mirror stops and a rebuild starts.",
@@ -777,6 +788,7 @@ const drafts: Draft[] = [
   {
     slug: "what-is-a-website-downloader",
     title: "Website Downloader: What It Is and How to Download a Website for Offline Use (2026 Guide)",
+    metaTitle: "Website Downloader: Save Pages Offline",
     h1: "What Is a Website Downloader?",
     metaDescription: "A website downloader saves a site's pages, images, and files for offline use. Learn how downloaders work and which method fits your job.",
     description: "Download a permitted website for offline reading or backup, pick the method that fits the job, and know where a download stops and a rebuild starts.",
@@ -818,6 +830,7 @@ const drafts: Draft[] = [
   {
     slug: "download-website-html",
     title: "How to Download Website HTML: Save a Page's Source Code (2026 Guide)",
+    metaTitle: "How to Download Website HTML",
     h1: "How to Download Website HTML",
     metaDescription: "Learn how to download website HTML from your browser, terminal, or developer tools, and see what the file includes and leaves out.",
     description: "Save a page's HTML source, understand what comes with it and what it leaves behind, and know when a raw HTML file is enough and when you need more.",
@@ -859,6 +872,7 @@ const drafts: Draft[] = [
   {
     slug: "download-website-for-offline-use",
     title: "How to Download a Website for Offline Use: Save Pages You Can Open Without a Connection (2026 Guide)",
+    metaTitle: "Download a Website for Offline Use",
     h1: "How to Download a Website for Offline Use",
     metaDescription: "Learn how to download a website for offline use with a browser save, HTTrack, or wget. See what works offline and what breaks.",
     description: "Save a whole website to your device so you can open it with no connection, and know the limits before you start.",
