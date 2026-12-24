@@ -170,36 +170,14 @@ export default function DeckImageCarousel({
     return (
         <section className="w-full py-10 sm:py-12">
             <div className="mx-auto flex w-full max-w-6xl flex-col items-center px-4 sm:px-6 lg:px-8">
-                <div className="mb-6 flex w-full items-center gap-6 sm:gap-8">
-                    {/* Left: "Built With" + logo */}
+                <div className="mb-6 flex w-full max-w-4xl items-center px-[2%]">
                     <div className="flex items-center gap-4">
-                        <h2 className="mt-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-base text-neutral-600 sm:text-lg">
+                        <h2 className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-base text-neutral-600 sm:text-lg">
                             <span className="block font-sans text-[16px] uppercase tracking-[0.1em] text-neutral-500">
                                 Built With
                             </span>
                             <KlonerWordmark className="text-2xl sm:text-3xl" />
                         </h2>
-                    </div>
-
-                    {/* Middle: desktop dots */}
-                    <div className="hidden items-center gap-2 sm:flex">
-                        {data.map((_, idx) => {
-                            const isActive = idx === activeIndex;
-                            return (
-                                <button
-                                    key={idx}
-                                    type="button"
-                                    onClick={() => setActiveIndex(idx)}
-                                    className={[
-                                        "h-1.5 rounded-full transition-all duration-500 ease-out",
-                                        isActive
-                                            ? "w-6 bg-white"
-                                            : "w-2 bg-white/30 hover:bg-white/60",
-                                    ].join(" ")}
-                                    aria-label={`Go to slide ${idx + 1}`}
-                                />
-                            );
-                        })}
                     </div>
                 </div>
 
@@ -335,8 +313,7 @@ export default function DeckImageCarousel({
                     </div>
                 </div>
 
-                {/* mobile dots */}
-                <div className="mt-5 flex w-full items-center justify-center gap-2 sm:hidden">
+                <div className="mt-5 flex w-full items-center justify-center gap-2">
                     {data.map((_, idx) => {
                         const isActive = idx === activeIndex;
                         return (
