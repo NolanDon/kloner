@@ -29,6 +29,15 @@ export default function Hero({ eyebrow, heading, subhead, subheadInHeading }: { 
             />
             <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(18,15,14,0.14)_0%,rgba(24,20,19,0.45)_47%,rgba(18,15,14,0.2)_100%)]" />
             <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(18,15,14,0.28)_0%,rgba(18,15,14,0.04)_48%,rgba(18,15,14,0.3)_100%)]" />
+            {/* Blend hero bottom into next section background, overlay only, no layout shift */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-28 sm:h-36 md:h-44"
+              style={{
+                background:
+                  "linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--page-bg) 45%, transparent) 55%, var(--page-bg) 100%)",
+              }}
+            />
           </div>
 
           <HeroContent displayClassName="tracking-tight" eyebrow={eyebrow} heading={heading} subhead={subhead} subheadInHeading={subheadInHeading} />
