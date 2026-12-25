@@ -3,7 +3,6 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { motion, useAnimation } from "framer-motion";
-import Image from "next/image";
 import {
     Rocket,
     CheckCircle2,
@@ -40,6 +39,7 @@ type Phase =
     | "typing"
     | "cloneClick"
     | "loading"
+    | "generating"
     | "preview"
     | "editor"
     | "colorClick"
@@ -104,8 +104,8 @@ export default function PreviewDashboard({
         revealStaggerMs: 1020,
         highlightMs: 1000,
         deployingMs: 1500,
-        successMs: 3000,
-        cooldownMs: 5000,
+        successMs: 2200,
+        cooldownMs: 800,
     },
 }: {
     url?: string;
@@ -127,8 +127,8 @@ export default function PreviewDashboard({
         revealStaggerMs: timings.revealStaggerMs ?? 1020,
         highlightMs: timings.highlightMs ?? 1000,
         deployingMs: timings.deployingMs ?? 1500,
-        successMs: timings.successMs ?? 3000,
-        cooldownMs: timings.cooldownMs ?? 5000,
+        successMs: timings.successMs ?? 2200,
+        cooldownMs: timings.cooldownMs ?? 800,
     };
 
     const [phase, setPhase] = useState<Phase>("idle");
@@ -143,7 +143,7 @@ export default function PreviewDashboard({
     const ocean = EDITOR_COLOR_PRESETS.find((item) => item.id === "ocean") ?? EDITOR_COLOR_PRESETS[0];
     const selectedPalette = EDITOR_COLOR_PRESETS.find((item) => item.id === selectedPaletteId) ?? null;
     const colorApplied = ["colorApplied", "deployClick", "deploying", "success", "cooldown"].includes(phase) || Boolean(selectedPalette);
-    const editorVisible = ["preview", "editor", "colorClick", "colorApplied", "deployClick", "deploying", "success", "cooldown"].includes(phase);
+    const editorVisible = ["generating", "preview", "editor", "colorClick", "colorApplied", "deployClick", "deploying", "success", "cooldown"].includes(phase);
     const previewEnabled = typed === url;
     const CANVAS_CLASS = "relative overflow-hidden";
 
@@ -156,29 +156,28 @@ export default function PreviewDashboard({
     }, []);
 
     useEffect(() => {
-        if (reducedMotion) {
-            setTyped(url);
-            setSelectedPaletteId("ocean");
-            setPhase("success");
-            return;
-        }
+        // The phase loop always runs while the demo is on screen, including
+        // under prefers-reduced-motion (the fake cursor stays hidden then).
+        // Pinning reduced-motion users to the success frame made the demo
+        // look frozen on mobile. Visibility is polled from the element rect
+        // instead of relying only on IntersectionObserver wake-ups, which
+        // can be missed on mobile Safari and leave the loop asleep forever.
         let cancelled = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
-        let visible = false;
-        let wake: (() => void) | null = null;
-        const observer = new IntersectionObserver(([entry]) => {
-            visible = entry.isIntersecting;
-            if (visible && wake) { const fn = wake; wake = null; fn(); }
-        }, { threshold: 0.25 });
-        if (sceneRef.current) observer.observe(sceneRef.current);
+        const isVisible = () => {
+            const el = sceneRef.current;
+            if (!el || document.visibilityState !== "visible") return false;
+            const rect = el.getBoundingClientRect();
+            if (rect.height === 0) return false;
+            const visibleHeight = Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0);
+            return visibleHeight / rect.height > 0.05;
+        };
         const sleep = async (ms: number) => {
             let remaining = ms;
             while (remaining > 0 && !cancelled) {
-                if (!visible) await new Promise<void>((resolve) => { wake = resolve; });
-                if (cancelled) return;
                 const started = Date.now();
                 await new Promise<void>((resolve) => { timer = setTimeout(resolve, Math.min(remaining, 200)); });
-                if (visible) remaining -= Date.now() - started;
+                if (isVisible()) remaining -= Date.now() - started;
             }
         };
         const runLoop = async () => {
@@ -190,7 +189,8 @@ export default function PreviewDashboard({
                 await sleep(650); if (cancelled) return;
                 setPhase("cloneClick"); await sleep(350); if (cancelled) return;
                 setPhase("loading"); await sleep(T.skeletonMs); if (cancelled) return;
-                setPhase("preview"); await sleep(1100); if (cancelled) return;
+                setPhase("generating"); await sleep(1800); if (cancelled) return;
+                setPhase("preview"); await sleep(900); if (cancelled) return;
                 setPhase("editor"); await sleep(1300); if (cancelled) return;
                 setPhase("colorClick"); await sleep(350); if (cancelled) return;
                 setSelectedPaletteId("ocean"); setPhase("colorApplied"); await sleep(1600); if (cancelled) return;
@@ -201,9 +201,9 @@ export default function PreviewDashboard({
             }
         };
         void runLoop();
-        return () => { cancelled = true; observer.disconnect(); if (timer) clearTimeout(timer); if (wake) wake(); };
+        return () => { cancelled = true; if (timer) clearTimeout(timer); };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [url, reducedMotion]);
+    }, [url]);
 
     const controls = useAnimation();
     useEffect(() => { controls.start({ opacity: 1 }); }, [controls]);
@@ -257,50 +257,46 @@ export default function PreviewDashboard({
                                         <button type="button" tabIndex={editorVisible ? 0 : -1} className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-neutral-300 bg-white text-neutral-700 shadow-md hover:bg-neutral-50" aria-label="Close editor"><X className="h-4 w-4" /></button>
                                     </div>
 
-                                    <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-                                        <aside className="order-2 flex shrink-0 flex-col border-t border-neutral-200 bg-gray-50 sm:order-1 sm:w-[270px] sm:border-r sm:border-t-0 lg:w-[310px]">
-                                            <div className="flex items-center justify-center gap-2 p-2 sm:p-3">
-                                                <div className="inline-flex max-w-full gap-1 overflow-hidden rounded-[1.5rem] border border-neutral-200 bg-white/70 p-1 shadow-[0_10px_30px_rgba(15,23,42,0.04)] backdrop-blur sm:gap-2">
-                                                    <span className="inline-flex items-center gap-1 rounded-full bg-neutral-900 px-2.5 py-1.5 text-xs font-semibold text-white sm:px-3"><MessageSquare className="h-4 w-4" />Chat</span>
-                                                    <span className="hidden items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold text-neutral-600 2xl:inline-flex"><Images className="h-4 w-4" />Images</span>
-                                                    <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-neutral-600 sm:px-3"><Paintbrush className="h-4 w-4" />Custom</span>
-                                                </div>
-                                                <span className="inline-flex items-center rounded-full border border-neutral-200 bg-white p-2 text-xs font-medium text-neutral-800" title="Preview color schemes"><Palette className="h-4 w-4" /></span>
-                                            </div>
-                                            <div className="min-h-0 flex-1 overflow-hidden px-3 pb-3 sm:px-4">
-                                                <div className="rounded-2xl border border-neutral-200 bg-white p-3 shadow-sm sm:p-4">
-                                                    <h3 className="text-sm font-semibold text-neutral-900 sm:text-base">Find your color scheme</h3>
-                                                    <p className="mt-1 hidden text-sm text-neutral-500 sm:block">Try a look instantly. Save it when it feels right.</p>
-                                                    <div className="mt-3 grid grid-cols-4 gap-2 sm:grid-cols-2">
-                                                        {EDITOR_COLOR_PRESETS.filter((item) => ["paper", "midnight", "ocean", "forest"].includes(item.id)).map((palette) => (
-                                                            <button key={palette.id} ref={palette.id === "ocean" ? paletteButtonRef : undefined} type="button" tabIndex={editorVisible ? 0 : -1} aria-label={palette.name} aria-pressed={selectedPaletteId === palette.id} onClick={() => { setSelectedPaletteId(palette.id); setPhase("colorApplied"); }} className="rounded-xl border bg-white p-1.5 text-left transition hover:-translate-y-0.5 sm:p-2" style={{ borderColor: selectedPaletteId === palette.id ? "#FF8D21" : "#e5e5e5" }}>
-                                                                <span className="flex h-5 overflow-hidden rounded-md sm:h-6">{[palette.background, palette.surface, palette.primary, palette.accent].map((color, index) => <span key={index} className="flex-1" style={{ background: color }} />)}</span>
-                                                                <span className="mt-1 hidden truncate text-xs text-neutral-700 sm:block">{palette.name}</span>
-                                                            </button>
-                                                        ))}
-                                                    </div>
-                                                    <div className="mt-3 hidden gap-2 sm:flex">
-                                                        <button type="button" tabIndex={editorVisible ? 0 : -1} onClick={() => setSelectedPaletteId(null)} className="flex items-center gap-1 rounded-full border border-neutral-200 px-3 py-2 text-sm text-neutral-700"><RotateCcw className="h-3 w-3" />Reset</button>
-                                                        <span className={`ml-auto inline-flex items-center gap-1 rounded-full px-4 py-2 text-sm font-semibold text-white ${colorApplied ? "bg-[#FF8D21]" : "bg-neutral-300"}`}><Check className="h-4 w-4" />Save scheme</span>
-                                                    </div>
-                                                </div>
-                                                <p className="mt-3 hidden rounded-2xl bg-white px-3 py-2 text-xs leading-relaxed text-neutral-600 shadow-sm lg:block">Change the colors to ocean and coral.</p>
-                                            </div>
-                                        </aside>
-
-                                        <div className="relative order-1 min-h-0 flex-1 overflow-hidden transition-colors duration-500 sm:order-2" style={{ background: colorApplied ? (selectedPalette ?? ocean).background : "#f7f7f5", color: colorApplied ? (selectedPalette ?? ocean).text : "#262626" }}>
+                                    <div className="relative flex min-h-0 flex-1 flex-col">
+                                        <div className="relative min-h-0 flex-1 overflow-hidden transition-colors duration-500" style={{ background: colorApplied ? (selectedPalette ?? ocean).background : "#f7f7f5", color: colorApplied ? (selectedPalette ?? ocean).text : "#262626" }}>
                                             <div className="flex items-center justify-between px-4 py-3 text-[10px] font-semibold uppercase tracking-[0.14em] sm:px-6 sm:text-xs"><span className="font-serif text-base normal-case tracking-[0.2em]">TGC</span><span className="hidden gap-4 md:flex"><span>Home</span><span>Services</span><span>Contact</span><span>Blog</span></span><span className="rounded-sm px-2 py-1 text-[9px] text-white transition-colors duration-500 sm:text-[10px]" style={{ background: colorApplied ? (selectedPalette ?? ocean).primary : "#7d8b94" }}>Book an Appointment</span></div>
-                                            <div className="relative z-10 px-4 pt-5 text-center sm:pt-10">
+                                            <motion.div initial={false} animate={phase === "generating" ? { y: [26, -8, 4, 0], opacity: [0.35, 1, 1, 1] } : { y: 0, opacity: 1 }} transition={{ duration: reducedMotion ? 0 : 0.9, ease: "easeOut" }} className="relative z-10 px-4 pt-5 text-center sm:pt-10">
                                                 <p className="text-[9px] uppercase tracking-[0.22em] sm:text-[11px]">Welcome to</p>
                                                 <h3 className="mt-2 font-serif text-2xl leading-tight sm:text-5xl">The Grounded Collective</h3>
                                                 <p className="mt-2 text-[10px] uppercase tracking-[0.2em] sm:text-xs">Therapy Group</p>
                                                 <span className="mt-4 inline-block px-4 py-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-white transition-colors duration-500 sm:mt-6" style={{ background: colorApplied ? (selectedPalette ?? ocean).primary : "#8a9ba3" }}>Book Now →</span>
                                                 <p className="mt-3 text-[9px] uppercase tracking-[0.18em]">Alberta | Canada</p>
-                                            </div>
-                                            <Image src="/images/showcase/showcase2.jpg" alt="" width={1600} height={900} sizes="900px" className="pointer-events-none absolute inset-0 h-full w-full object-cover object-bottom opacity-90 mix-blend-multiply [clip-path:inset(64%_0_0_0)]" priority />
+                                            </motion.div>
+                                            {/* Live-UI picture (no PNG): leaves recolor with the selected scheme */}
+                                            <svg aria-hidden="true" viewBox="0 0 800 260" preserveAspectRatio="xMidYMax slice" className="pointer-events-none absolute inset-x-0 bottom-14 h-[38%] w-full sm:bottom-16">
+                                                <path d="M60 260 C40 150 90 70 190 30 C210 130 160 220 60 260Z" style={{ fill: colorApplied ? (selectedPalette ?? ocean).primary : "#33565e", transition: "fill 500ms" }} opacity="0.92" />
+                                                <path d="M150 260 C170 170 250 120 340 130 C320 210 240 255 150 260Z" style={{ fill: colorApplied ? (selectedPalette ?? ocean).accent : "#527a72", transition: "fill 500ms" }} opacity="0.85" />
+                                                <path d="M740 260 C760 150 710 70 610 30 C590 130 640 220 740 260Z" style={{ fill: colorApplied ? (selectedPalette ?? ocean).primary : "#2c4f57", transition: "fill 500ms" }} opacity="0.92" />
+                                                <path d="M650 260 C630 170 550 120 460 130 C480 210 560 255 650 260Z" style={{ fill: colorApplied ? (selectedPalette ?? ocean).accent : "#6b8f83", transition: "fill 500ms" }} opacity="0.85" />
+                                            </svg>
+                                            {phase === "generating" && (
+                                                <div className="absolute inset-x-4 bottom-24 z-20 space-y-2 sm:inset-x-10" aria-live="polite">
+                                                    {[0, 1, 2].map((i) => (
+                                                        <motion.div key={i} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: [14, -4, 0] }} transition={{ delay: reducedMotion ? 0 : i * 0.35, duration: 0.55 }} className="h-3 rounded-full bg-neutral-900/15" style={{ width: `${88 - i * 18}%` }} />
+                                                    ))}
+                                                    <p className="pt-1 text-xs font-semibold text-neutral-600">Generating your page…</p>
+                                                </div>
+                                            )}
                                             {phase === "deploying" && <div className="absolute inset-0 z-20 grid place-items-center bg-white/70 backdrop-blur-[2px]"><span className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-neutral-800 shadow-lg"><LoaderCircle className="h-4 w-4 animate-spin text-[#FF8D21]" />Deploying your site…</span></div>}
-                                            {isDeployedState && <div className="absolute bottom-4 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-lg" role="status"><CheckCircle2 className="mr-1.5 inline h-4 w-4" />Deployed successfully</div>}
+                                            {isDeployedState && <div className="absolute bottom-20 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-lg" role="status"><CheckCircle2 className="mr-1.5 inline h-4 w-4" />Deployed successfully</div>}
                                         </div>
+                                        {/* Compact color bottom sheet: one small row, never half the UI */}
+                                        <motion.div initial={false} animate={{ y: ["editor", "colorClick", "colorApplied", "deployClick", "deploying", "success", "cooldown"].includes(phase) ? 0 : 72, opacity: ["editor", "colorClick", "colorApplied", "deployClick", "deploying", "success", "cooldown"].includes(phase) ? 1 : 0 }} transition={{ duration: reducedMotion ? 0 : 0.3 }} className="absolute inset-x-2 bottom-2 z-30 flex h-14 items-center gap-2 rounded-2xl border border-neutral-200 bg-white/95 px-3 shadow-[0_10px_30px_rgba(15,23,42,0.14)] backdrop-blur sm:inset-x-4 sm:bottom-3" data-color-sheet>
+                                            <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-neutral-800"><Palette className="h-4 w-4" /><span className="hidden sm:inline">Colors</span></span>
+                                            <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
+                                                {EDITOR_COLOR_PRESETS.slice(0, 6).map((palette) => (
+                                                    <button key={palette.id} ref={palette.id === "ocean" ? paletteButtonRef : undefined} type="button" tabIndex={editorVisible ? 0 : -1} aria-label={palette.name} aria-pressed={selectedPaletteId === palette.id} title={palette.name} onClick={() => { setSelectedPaletteId(palette.id); setPhase("colorApplied"); }} className="h-9 w-11 shrink-0 overflow-hidden rounded-lg border-2 transition hover:-translate-y-0.5" style={{ borderColor: selectedPaletteId === palette.id ? "#FF8D21" : "#e5e5e5" }}>
+                                                        <span className="flex h-full">{[palette.background, palette.primary, palette.accent].map((color, index) => <span key={index} className="flex-1" style={{ background: color }} />)}</span>
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            <button type="button" tabIndex={editorVisible ? 0 : -1} onClick={() => setSelectedPaletteId(null)} aria-label="Reset colors" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-neutral-200 text-neutral-700"><RotateCcw className="h-4 w-4" /></button>
+                                        </motion.div>
                                     </div>
                                 </motion.div>
                             </div>
