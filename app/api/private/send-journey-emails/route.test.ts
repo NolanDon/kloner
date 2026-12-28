@@ -205,7 +205,7 @@ describe("GET /api/private/send-journey-emails", () => {
         }) as any;
         const res: any = await GET(req);
         expect((await res.json()).sent).toBe(1);
-        expect(resendSend.mock.calls[0][0].subject).toMatch(/checkout/i);
+        expect(resendSend.mock.calls[0][0].subject).toMatch(/ready|waiting/i);
         expect(store.get("kloner_users/checkout_1")?.offers.exitOffer40RecoveryEmailId).toBe("email_1");
         await GET(req);
         expect(resendSend).toHaveBeenCalledTimes(1);
@@ -248,7 +248,7 @@ describe("GET /api/private/send-journey-emails", () => {
         expect(res.status).toBe(200);
         expect(await res.json()).toMatchObject({ testMode: true, sent: 1, emailId: "email_1" });
         expect(resendSend).toHaveBeenCalledTimes(1);
-        expect(resendSend.mock.calls[0][0]).toMatchObject({ to: "owner@example.com", subject: expect.stringMatching(/checkout/i) });
+        expect(resendSend.mock.calls[0][0]).toMatchObject({ to: "owner@example.com", subject: expect.stringMatching(/ready|waiting/i) });
         expect(store.get("kloner_users/test_user")?.offers).toEqual({});
         expect(store.get("kloner_users/eligible_customer")?.offers).toBeUndefined();
         expect(stripeList).not.toHaveBeenCalled();

@@ -18,9 +18,13 @@ function safeName(name?: string | null): string {
 }
 
 function subjectForVariant(variant: RecoveryOfferEmailVariant, name: string, seed = ""): string {
+    // Ready-state subjects, digital only: what is actually ready for every
+    // recipient is the saved 40% offer and its checkout link. The trigger
+    // does not prove a clone or preview exists, so never claim one does.
+    const ready = name === "there" ? "Your 40% off Kloner is ready" : `${name}, your 40% off Kloner is ready`;
     const subjects = variant === "checkout"
-        ? [`Psssst, ${name} — your Kloner checkout`, `Hey ${name}, did checkout get in the way?`, `Your Kloner checkout, with a little help from me`]
-        : [`Psssst, ${name} — still curious about Kloner?`, `Hey ${name}, want to give Kloner another look?`, `A little help getting started with Kloner`];
+        ? [ready, `Your Kloner checkout is ready when you are`, `Your Kloner discount is waiting`]
+        : [ready, `Your Kloner discount is waiting`, `Your first-month discount is ready`];
     const hash = [...seed].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0);
     return subjects[hash % subjects.length]!;
 }
