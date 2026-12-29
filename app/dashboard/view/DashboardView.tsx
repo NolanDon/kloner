@@ -8055,6 +8055,8 @@ export default function PreviewPage(): JSX.Element {
                     editUsed: 0,
                     editRemaining: null,
                     editLimit: null,
+                    screenshotLimit: null,
+                    previewLimit: null,
                 });
                 setExitOfferClaimed(false);
                 setFirstGenerationTrialPromptShown(false);
