@@ -9509,7 +9509,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
             ) : null}
 
             {/* Input */}
-            <div className="app-builder-chat-composer p-2.5 sm:p-4 border-t bg-white rounded-lg flex-shrink-0">
+            <div className="app-builder-chat-composer p-2 sm:p-3 border-t bg-white rounded-lg flex-shrink-0">
                 {/* {showCreditsAccuracyNotice ? (
                     <div className="mb-2 flex items-start justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2">
                         <div className="text-sm leading-5 text-amber-800">
@@ -9533,31 +9533,8 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                     </div>
                 ) : null} */}
 
-                <div className="mb-2 hidden items-center justify-between sm:flex">
-                    <div className="inline-flex items-center gap-1.5 text-[12px] text-gray-700">
-                        {isTrialing ? (
-                            <><CoinLottieBadge className="h-8 w-8 shrink-0" /><span>{trialAiChangesRemaining ?? "—"}/{TRIAL_AI_EDIT_CHANGE_LIMIT}</span><span className="text-gray-500">tokens remaining</span></>
-                        ) : <><CoinLottieBadge className="h-8 w-8 shrink-0" />{aiCreditsRemaining == null ? "Credits remaining: —" : `Credits remaining: ${aiCreditsRemaining}`}</>}
-                    </div>
-                    {!isTrialing ? <button
-                        type="button"
-                        className="px-2 text-xs font-semibold bg-accent text-white rounded-full hover:bg-accent-dark disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
-                        onClick={() => {
-                            if (topupBusy) return;
-                            setTopupModalOpen(true);
-                        }}
-                        disabled={topupBusy}
-                    >
-                        <span className="inline-flex items-center">
-                            {!topupBusy ? <CoinLottieBadge className="h-8 w-8 shrink-0" /> : null}
-                            <span>{topupBusy ? "Opening checkout…" : "Add credits"}</span>
-                        </span>
-                        <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button> : null}
-                </div>
-
                 {shouldShowAiCreditsBanner(isTrialing, trialAiChangesRemaining, aiCreditsRemaining) ? (
-                    <div className="mb-3 rounded-2xl border border-[#FF8D21]/20 bg-[#FF8D21]/8 px-4 py-3 shadow-sm">
+                    <div className="mb-2 rounded-2xl border border-[#FF8D21]/20 bg-[#FF8D21]/8 px-4 py-3 shadow-sm">
                         <div className="text-sm font-semibold text-neutral-900">{creditsBanner.title}</div>
                         <p className="mt-1 text-xs leading-5 text-neutral-600">
                             {creditsBanner.body}
@@ -9857,120 +9834,135 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                     </div>
                 ) : null}
 
-                {requestPageOptions.length > 0 ? (
-                    <div className="mb-2 flex w-full min-w-0 max-w-full flex-wrap items-center gap-2">
-                        <details className="group relative max-w-full shrink-0">
-                            <summary className="request-page-picker-trigger flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-full border border-neutral-200 bg-white px-3 text-[12px] font-semibold text-neutral-700 shadow-sm transition hover:bg-neutral-50">
-                                <Search className="h-3.5 w-3.5 text-neutral-500" aria-hidden="true" />
-                                <span className="max-w-[10rem] truncate">{selectedRequestPageLabel}</span>
-                                <ChevronDown className="h-3.5 w-3.5 text-neutral-400 transition group-open:rotate-180" aria-hidden="true" />
-                            </summary>
+                {/* Compact control row: credits, page, reply language, mode share one wrapping row so messages keep the height. */}
+                <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                    <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-700" title="AI credits remaining">
+                            {isTrialing ? (
+                                <><CoinLottieBadge className="h-5 w-5 shrink-0" /><span>{trialAiChangesRemaining ?? "—"}/{TRIAL_AI_EDIT_CHANGE_LIMIT}</span><span className="text-gray-500">tokens</span></>
+                            ) : <><CoinLottieBadge className="h-5 w-5 shrink-0" />{aiCreditsRemaining == null ? "Credits: —" : `${aiCreditsRemaining} credits`}</>}
+                        </div>
+                        {!isTrialing ? <button
+                            type="button"
+                            className="inline-flex h-7 items-center gap-1 rounded-full bg-accent px-2 text-[11px] font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-60"
+                            onClick={() => {
+                                if (topupBusy) return;
+                                setTopupModalOpen(true);
+                            }}
+                            disabled={topupBusy}
+                        >
+                            <span className="inline-flex items-center">
+                                {!topupBusy ? <CoinLottieBadge className="h-5 w-5 shrink-0" /> : null}
+                                <span>{topupBusy ? "Opening checkout…" : "Add credits"}</span>
+                            </span>
+                            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button> : null}
+                    </div>
+                    <div className="flex max-w-full shrink-0 items-center gap-2">
+                    {requestPageOptions.length > 0 ? (
+                    <details className="group relative max-w-full shrink-0">
+                        <summary className="request-page-picker-trigger flex h-7 cursor-pointer list-none items-center gap-1 rounded-full border border-neutral-200 bg-white px-2.5 text-[11px] font-semibold text-neutral-700 shadow-sm transition hover:bg-neutral-50">
+                            <Search className="h-3.5 w-3.5 text-neutral-500" aria-hidden="true" />
+                            <span className="max-w-[7rem] truncate">{selectedRequestPageLabel}</span>
+                            <ChevronDown className="h-3.5 w-3.5 text-neutral-400 transition group-open:rotate-180" aria-hidden="true" />
+                        </summary>
 
-                            <div className="request-page-picker-menu absolute bottom-full left-0 z-20 mb-2 w-[min(22rem,calc(100vw-2rem))] rounded-2xl border border-neutral-200 bg-white p-2 shadow-[0_18px_48px_rgba(15,23,42,0.12)]">
-                                <div className="flex items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-2.5 py-2">
-                                    <Search className="h-3.5 w-3.5 shrink-0 text-neutral-400" aria-hidden="true" />
-                                    <input
-                                        value={requestPageSearch}
-                                        onChange={(e) => setRequestPageSearch(e.target.value)}
-                                        placeholder="Search pages"
-                                        className="min-w-0 flex-1 bg-transparent text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none"
-                                    />
-                                    {requestPageSearch ? (
-                                        <button
-                                            type="button"
-                                            onClick={() => setRequestPageSearch("")}
-                                            className="inline-flex h-5 w-5 items-center justify-center rounded-full text-neutral-400 transition hover:bg-neutral-200 hover:text-neutral-600"
-                                            aria-label="Clear page search"
-                                        >
-                                            <X className="h-3.5 w-3.5" aria-hidden="true" />
-                                        </button>
-                                    ) : null}
-                                </div>
-
-                                <div className="mt-2 max-h-56 overflow-auto pr-1">
+                        <div className="request-page-picker-menu absolute bottom-full left-0 z-20 mb-2 w-[min(22rem,calc(100vw-2rem))] rounded-2xl border border-neutral-200 bg-white p-2 shadow-[0_18px_48px_rgba(15,23,42,0.12)]">
+                            <div className="flex items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-2.5 py-2">
+                                <Search className="h-3.5 w-3.5 shrink-0 text-neutral-400" aria-hidden="true" />
+                                <input
+                                    value={requestPageSearch}
+                                    onChange={(e) => setRequestPageSearch(e.target.value)}
+                                    placeholder="Search pages"
+                                    className="min-w-0 flex-1 bg-transparent text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none"
+                                />
+                                {requestPageSearch ? (
                                     <button
                                         type="button"
-                                        onClick={() => {
-                                            setRequestPageOverrides([]);
-                                            setRequestPageSearch("");
-                                        }}
-                                        className={`request-page-picker-option mb-1 flex w-full items-start justify-between gap-3 rounded-xl px-3 py-2 text-left text-sm transition ${requestPageOverrides.length === 0 ? "request-page-picker-option-active bg-orange-50 text-neutral-900" : "hover:bg-neutral-50"}`}
+                                        onClick={() => setRequestPageSearch("")}
+                                        className="inline-flex h-5 w-5 items-center justify-center rounded-full text-neutral-400 transition hover:bg-neutral-200 hover:text-neutral-600"
+                                        aria-label="Clear page search"
                                     >
-                                        <div className="min-w-0">
-                                            <div className="font-semibold">Auto: current page</div>
-                                            <div className="mt-0.5 truncate text-[11px] text-neutral-500">
-                                                {selectedRequestPage?.path || currentFile || "Current visible page"}
-                                            </div>
-                                        </div>
-                                        {requestPageOverrides.length === 0 ? <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#FF8D21]" aria-hidden="true" /> : null}
+                                        <X className="h-3.5 w-3.5" aria-hidden="true" />
                                     </button>
+                                ) : null}
+                            </div>
 
-                                    {filteredRequestPageOptions.map((page) => {
-                                        const active = selectedRequestPaths.includes(page.path);
-                                        const atLimit = requestPageOverrides.length >= 3;
-                                        return (
-                                            <button
-                                                key={page.path}
-                                                type="button"
-                                                onClick={() => {
-                                                    setRequestPageOverrides((prev) => {
-                                                        const isActive = prev.includes(page.path);
-                                                        if (isActive) return prev.filter((path) => path !== page.path);
-                                                        if (prev.length >= 3) return prev;
-                                                        return [...prev, page.path];
-                                                    });
-                                                    setRequestPageSearch("");
-                                                }}
-                                                disabled={!active && atLimit}
-                                                className={`request-page-picker-option flex w-full items-start justify-between gap-3 rounded-xl px-3 py-2 text-left text-sm transition ${active ? "request-page-picker-option-active bg-orange-50 text-neutral-900" : "hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-60"}`}
-                                            >
-                                                <div className="min-w-0">
-                                                    <div className="font-semibold">{page.label}</div>
-                                                    <div className="mt-0.5 truncate text-[11px] text-neutral-500">{page.path}</div>
-                                                </div>
-                                                {active ? <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#FF8D21]" aria-hidden="true" /> : null}
-                                            </button>
-                                        );
-                                    })}
-
-                                    {!filteredRequestPageOptions.length ? (
-                                        <div className="px-3 py-3 text-sm text-neutral-500">No matching pages.</div>
-                                    ) : null}
-
-                                    <div className="request-page-picker-help px-3 pb-1 pt-2 text-[11px] text-neutral-500">
-                                        Select up to 3 pages. Auto uses the visible page.
+                            <div className="mt-2 max-h-56 overflow-auto pr-1">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setRequestPageOverrides([]);
+                                        setRequestPageSearch("");
+                                    }}
+                                    className={`request-page-picker-option mb-1 flex w-full items-start justify-between gap-3 rounded-xl px-3 py-2 text-left text-sm transition ${requestPageOverrides.length === 0 ? "request-page-picker-option-active bg-orange-50 text-neutral-900" : "hover:bg-neutral-50"}`}
+                                >
+                                    <div className="min-w-0">
+                                        <div className="font-semibold">Auto: current page</div>
+                                        <div className="mt-0.5 truncate text-[11px] text-neutral-500">
+                                            {selectedRequestPage?.path || currentFile || "Current visible page"}
+                                        </div>
                                     </div>
+                                    {requestPageOverrides.length === 0 ? <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#FF8D21]" aria-hidden="true" /> : null}
+                                </button>
+
+                                {filteredRequestPageOptions.map((page) => {
+                                    const active = selectedRequestPaths.includes(page.path);
+                                    const atLimit = requestPageOverrides.length >= 3;
+                                    return (
+                                        <button
+                                            key={page.path}
+                                            type="button"
+                                            onClick={() => {
+                                                setRequestPageOverrides((prev) => {
+                                                    const isActive = prev.includes(page.path);
+                                                    if (isActive) return prev.filter((path) => path !== page.path);
+                                                    if (prev.length >= 3) return prev;
+                                                    return [...prev, page.path];
+                                                });
+                                                setRequestPageSearch("");
+                                            }}
+                                            disabled={!active && atLimit}
+                                            className={`request-page-picker-option flex w-full items-start justify-between gap-3 rounded-xl px-3 py-2 text-left text-sm transition ${active ? "request-page-picker-option-active bg-orange-50 text-neutral-900" : "hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-60"}`}
+                                        >
+                                            <div className="min-w-0">
+                                                <div className="font-semibold">{page.label}</div>
+                                                <div className="mt-0.5 truncate text-[11px] text-neutral-500">{page.path}</div>
+                                            </div>
+                                            {active ? <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#FF8D21]" aria-hidden="true" /> : null}
+                                        </button>
+                                    );
+                                })}
+
+                                {!filteredRequestPageOptions.length ? (
+                                    <div className="px-3 py-3 text-sm text-neutral-500">No matching pages.</div>
+                                ) : null}
+
+                                <div className="request-page-picker-help px-3 pb-1 pt-2 text-[11px] text-neutral-500">
+                                    Select up to 3 pages. Auto uses the visible page.
                                 </div>
                             </div>
-                        </details>
-
-                        {/* <div className="min-w-0 text-[11px] text-neutral-500 hidden sm:inline">
-                            Overrides the page sent with each request.
-                        </div> */}
-
-                        <div className="ml-auto inline-flex max-w-full shrink-0 rounded-full border border-neutral-200 bg-neutral-100 p-0.5 text-[11px] font-medium text-neutral-600">
-                            {(["auto", "ask", "task"] as AppBuilderChatMode[]).map((mode) => {
-                                const active = chatMode === mode;
-                                const label = mode === "auto" ? "Auto" : mode === "ask" ? "Ask" : "Task";
-                                return (
-                                    <button
-                                        key={mode}
-                                        type="button"
-                                        onClick={() => setChatMode(mode)}
-                                        aria-pressed={active}
-                                        className={`rounded-full px-2.5 py-1 transition ${active ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700"}`}
-                                        title={mode === "auto" ? "Let the app decide" : mode === "ask" ? "Answer using RAG docs" : "Make an edit request"}
-                                    >
-                                        {label}
-                                    </button>
-                                );
-                            })}
                         </div>
+                    </details>
+                    ) : null}
+            <div className="flex shrink-0 items-center gap-1.5">
+                <label htmlFor="agent-language-picker" className="shrink-0 text-[11px] font-medium text-neutral-500">Reply language</label>
+                <select
+                    id="agent-language-picker"
+                    value={agentLanguage}
+                    disabled={agentLanguageSaving}
+                    onChange={(e) => { void changeAgentLanguage(normalizeAgentLanguage(e.target.value) ?? "en"); }}
+                    aria-label="Reply language"
+                    className="h-7 max-w-[8.5rem] rounded-full border border-neutral-200 bg-white px-1.5 py-0.5 text-[11px] font-medium text-neutral-600 focus:outline-none disabled:opacity-50"
+                >
+                    {(Object.keys(AGENT_LANGUAGES) as AgentLanguage[]).map((code) => (
+                        <option key={code} value={code}>{AGENT_LANGUAGE_NATIVE_LABELS[code]}</option>
+                    ))}
+                </select>
+                {agentLanguageSaving ? <span className="text-[11px] text-neutral-400">Saving…</span> : null}
+            </div>
                     </div>
-                ) : null}
-
-                {requestPageOptions.length === 0 ? (
-                    <div className="mb-3 inline-flex rounded-full border border-neutral-200 bg-neutral-100 p-0.5 text-[11px] font-medium text-neutral-600">
+                    <div className="ml-auto inline-flex max-w-full shrink-0 rounded-full border border-neutral-200 bg-neutral-100 p-0.5 text-[11px] font-medium text-neutral-600">
                         {(["auto", "ask", "task"] as AppBuilderChatMode[]).map((mode) => {
                             const active = chatMode === mode;
                             const label = mode === "auto" ? "Auto" : mode === "ask" ? "Ask" : "Task";
@@ -9980,7 +9972,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                                     type="button"
                                     onClick={() => setChatMode(mode)}
                                     aria-pressed={active}
-                                    className={`rounded-full px-2.5 py-1 transition ${active ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700"}`}
+                                    className={`rounded-full px-2 py-0.5 transition ${active ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700"}`}
                                     title={mode === "auto" ? "Let the app decide" : mode === "ask" ? "Answer using RAG docs" : "Make an edit request"}
                                 >
                                     {label}
@@ -9988,23 +9980,6 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                             );
                         })}
                     </div>
-                ) : null}
-
-                <div className="mb-3 flex items-center gap-2">
-                    <label htmlFor="agent-language-picker" className="shrink-0 text-[11px] font-medium text-neutral-500">Reply language</label>
-                    <select
-                        id="agent-language-picker"
-                        value={agentLanguage}
-                        disabled={agentLanguageSaving}
-                        onChange={(e) => { void changeAgentLanguage(normalizeAgentLanguage(e.target.value) ?? "en"); }}
-                        aria-label="Reply language"
-                        className="rounded-full border border-neutral-200 bg-white px-2 py-1 text-[11px] font-medium text-neutral-600 focus:outline-none disabled:opacity-50"
-                    >
-                        {(Object.keys(AGENT_LANGUAGES) as AgentLanguage[]).map((code) => (
-                            <option key={code} value={code}>{AGENT_LANGUAGE_NATIVE_LABELS[code]}</option>
-                        ))}
-                    </select>
-                    {agentLanguageSaving ? <span className="text-[11px] text-neutral-400">Saving…</span> : null}
                 </div>
 
                 {attachmentError ? <p role="alert" className="mb-2 text-sm text-red-600">{attachmentError}</p> : null}
@@ -10054,7 +10029,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                         }}
                         onKeyPress={handleKeyPress}
                         placeholder="Ask me to change something..."
-                        className="block w-full min-h-[76px] resize-none bg-transparent px-3 pt-2.5 pb-6 text-base text-neutral-900 placeholder:text-neutral-400 focus:outline-none sm:min-h-[104px] sm:px-4 sm:pt-3 sm:text-sm"
+                        className="block w-full min-h-[64px] resize-none bg-transparent px-3 pt-2 pb-6 text-base text-neutral-900 placeholder:text-neutral-400 focus:outline-none sm:min-h-[72px] sm:px-4 sm:pt-2.5 sm:text-sm"
                         rows={2}
                         maxLength={MAX_EDITOR_PROMPT_CHARS}
                         disabled={isLoading || chatDisabled || trialAiChangeLimitReached}
@@ -10073,7 +10048,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                         <Send className="h-6 w-6" />
                     </button>
                 </div>
-                <div className="mt-2 hidden text-xs text-neutral-500 sm:block">
+                <div className="mt-1 hidden text-[11px] text-neutral-500 sm:block">
                     <span>Press Enter to send, Shift+Enter for new line</span>
                 </div>
             </div>
