@@ -1209,18 +1209,60 @@ h6 {
     color: var(--text-primary) !important;
 }
 
-/* Compact editor composer: panel width, not viewport, decides the label. */
+/* Editor composer: exactly ONE control row above chat input at every panel
+   width. Panel width (container), not viewport, decides label shrinkage. */
 .app-builder-chat-composer {
     container-type: inline-size;
 }
 
-.app-builder-chat-composer .agent-language-label {
+.app-builder-chat-composer .agent-onerow {
+    flex-wrap: nowrap;
+}
+
+.app-builder-chat-composer .agent-language-label,
+.app-builder-chat-composer .agent-add-full {
     display: none;
 }
 
-@container (min-width: 560px) {
-    .app-builder-chat-composer .agent-language-label {
+.app-builder-chat-composer .agent-page-label {
+    max-width: 6.5rem;
+}
+
+/* Half-screen / tablet panel: drop words, keep meaning. */
+@container (max-width: 639px) {
+    .app-builder-chat-composer .agent-credits-word {
+        display: none;
+    }
+    .app-builder-chat-composer .agent-page-label {
+        max-width: 4.2rem;
+    }
+}
+
+/* Phone panel: icon/short forms only, still one row. */
+@container (max-width: 430px) {
+    .app-builder-chat-composer .agent-add-label,
+    .app-builder-chat-composer .agent-page-icon {
+        display: none;
+    }
+    .app-builder-chat-composer .agent-page-label {
+        max-width: 3.4rem;
+    }
+    .app-builder-chat-composer .agent-language-select {
+        width: 3.2rem;
+    }
+    .app-builder-chat-composer .agent-mode-btn {
+        padding-left: 0.3rem;
+        padding-right: 0.3rem;
+    }
+}
+
+/* Wide panel: full words return, still one row. */
+@container (min-width: 760px) {
+    .app-builder-chat-composer .agent-add-full {
         display: inline;
+    }
+    .app-builder-chat-composer .agent-page-label {
+        max-width: 10rem;
     }
 }
 

@@ -9834,17 +9834,17 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                     </div>
                 ) : null}
 
-                {/* Compact control row: credits, page, reply language, mode share one wrapping row so messages keep the height. */}
-                <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                    <div className="flex shrink-0 items-center gap-1.5">
-                        <div className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-700" title="AI credits remaining">
+                {/* One row only above chat input: credits, Add, page, language, mode. Never wraps; labels shrink by panel width (globals.css). */}
+                <div className="agent-onerow mb-1.5 flex flex-nowrap items-center gap-1">
+                    <div className="flex shrink-0 items-center gap-1">
+                        <div className="inline-flex items-center gap-1 text-[11px] font-medium whitespace-nowrap text-gray-700" title="AI credits remaining">
                             {isTrialing ? (
-                                <><CoinLottieBadge className="h-5 w-5 shrink-0" /><span>{trialAiChangesRemaining ?? "—"}/{TRIAL_AI_EDIT_CHANGE_LIMIT}</span><span className="text-gray-500">tokens</span></>
-                            ) : <><CoinLottieBadge className="h-5 w-5 shrink-0" />{aiCreditsRemaining == null ? "Credits: —" : `${aiCreditsRemaining} credits`}</>}
+                                <><CoinLottieBadge className="h-4 w-4 shrink-0" /><span>{trialAiChangesRemaining ?? "—"}/{TRIAL_AI_EDIT_CHANGE_LIMIT}</span><span className="agent-credits-word text-gray-500">tokens</span></>
+                            ) : <><CoinLottieBadge className="h-4 w-4 shrink-0" />{aiCreditsRemaining == null ? "—" : <>{aiCreditsRemaining}<span className="agent-credits-word">&nbsp;credits</span></>}</>}
                         </div>
                         {!isTrialing ? <button
                             type="button"
-                            className="inline-flex h-7 items-center gap-1 rounded-full bg-accent px-2 text-[11px] font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-60"
+                            className="inline-flex h-7 shrink-0 items-center gap-0.5 rounded-full bg-accent px-1.5 text-[11px] font-semibold whitespace-nowrap text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-60" aria-label="Add credits" title="Add credits"
                             onClick={() => {
                                 if (topupBusy) return;
                                 setTopupModalOpen(true);
@@ -9852,19 +9852,17 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                             disabled={topupBusy}
                         >
                             <span className="inline-flex items-center">
-                                {!topupBusy ? <CoinLottieBadge className="h-5 w-5 shrink-0" /> : null}
-                                <span>{topupBusy ? "Opening checkout…" : "Add credits"}</span>
+                                <span aria-hidden="true">+</span><span className="agent-add-label">{topupBusy ? "…" : "Add"}</span><span className="agent-add-full">{topupBusy ? "" : "credits"}</span>
                             </span>
-                            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
                         </button> : null}
                     </div>
-                    <div className="flex max-w-full shrink-0 items-center gap-2">
+                    <div className="flex min-w-0 items-center gap-1">
                     {requestPageOptions.length > 0 ? (
-                    <details className="group relative max-w-full shrink-0">
-                        <summary className="request-page-picker-trigger flex h-7 cursor-pointer list-none items-center gap-1 rounded-full border border-neutral-200 bg-white px-2.5 text-[11px] font-semibold text-neutral-700 shadow-sm transition hover:bg-neutral-50">
-                            <Search className="h-3.5 w-3.5 text-neutral-500" aria-hidden="true" />
-                            <span className="max-w-[7rem] truncate">{selectedRequestPageLabel}</span>
-                            <ChevronDown className="h-3.5 w-3.5 text-neutral-400 transition group-open:rotate-180" aria-hidden="true" />
+                    <details className="group relative min-w-0 shrink">
+                        <summary className="request-page-picker-trigger flex h-7 min-w-0 cursor-pointer list-none items-center gap-0.5 rounded-full border border-neutral-200 bg-white px-1.5 text-[11px] font-semibold whitespace-nowrap text-neutral-700 shadow-sm transition hover:bg-neutral-50" title={selectedRequestPageLabel}>
+                            <Search className="agent-page-icon h-3.5 w-3.5 shrink-0 text-neutral-500" aria-hidden="true" />
+                            <span className="agent-page-label min-w-0 truncate">{selectedRequestPageLabel}</span>
+                            <ChevronDown className="h-3 w-3 shrink-0 text-neutral-400 transition group-open:rotate-180" aria-hidden="true" />
                         </summary>
 
                         <div className="request-page-picker-menu absolute bottom-full left-0 z-20 mb-2 w-[min(22rem,calc(100vw-2rem))] rounded-2xl border border-neutral-200 bg-white p-2 shadow-[0_18px_48px_rgba(15,23,42,0.12)]">
@@ -9945,7 +9943,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                         </div>
                     </details>
                     ) : null}
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1">
                 <label htmlFor="agent-language-picker" className="agent-language-label shrink-0 text-[11px] font-medium text-neutral-500">Reply language</label>
                 <select
                     id="agent-language-picker"
@@ -9953,16 +9951,17 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                     disabled={agentLanguageSaving}
                     onChange={(e) => { void changeAgentLanguage(normalizeAgentLanguage(e.target.value) ?? "en"); }}
                     aria-label="Reply language"
-                    className="h-7 max-w-[8.5rem] rounded-full border border-neutral-200 bg-white px-1.5 py-0.5 text-[11px] font-medium text-neutral-600 focus:outline-none disabled:opacity-50"
+                    title="Reply language"
+                    className="agent-language-select h-7 w-[3.6rem] shrink-0 rounded-full border border-neutral-200 bg-white px-1 py-0.5 text-[11px] font-semibold text-neutral-600 focus:outline-none disabled:opacity-50"
                 >
                     {(Object.keys(AGENT_LANGUAGES) as AgentLanguage[]).map((code) => (
-                        <option key={code} value={code}>{AGENT_LANGUAGE_NATIVE_LABELS[code]}</option>
+                        <option key={code} value={code} title={AGENT_LANGUAGE_NATIVE_LABELS[code]}>{code.toUpperCase()}</option>
                     ))}
                 </select>
-                {agentLanguageSaving ? <span className="text-[11px] text-neutral-400">Saving…</span> : null}
+                {agentLanguageSaving ? <span className="text-[11px] text-neutral-400" aria-label="Saving language">…</span> : null}
             </div>
                     </div>
-                    <div className="ml-auto inline-flex max-w-full shrink-0 rounded-full border border-neutral-200 bg-neutral-100 p-0.5 text-[11px] font-medium text-neutral-600">
+                    <div className="agent-mode-group ml-auto inline-flex shrink-0 rounded-full border border-neutral-200 bg-neutral-100 p-0.5 text-[11px] font-medium text-neutral-600">
                         {(["auto", "ask", "task"] as AppBuilderChatMode[]).map((mode) => {
                             const active = chatMode === mode;
                             const label = mode === "auto" ? "Auto" : mode === "ask" ? "Ask" : "Task";
@@ -9972,7 +9971,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                                     type="button"
                                     onClick={() => setChatMode(mode)}
                                     aria-pressed={active}
-                                    className={`rounded-full px-2 py-0.5 transition ${active ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700"}`}
+                                    className={`agent-mode-btn rounded-full px-1.5 py-0.5 whitespace-nowrap transition ${active ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700"}`}
                                     title={mode === "auto" ? "Let the app decide" : mode === "ask" ? "Answer using RAG docs" : "Make an edit request"}
                                 >
                                     {label}
