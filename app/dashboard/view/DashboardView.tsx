@@ -131,7 +131,7 @@ import { extractArchivedPageIdsFromRender, fetchRenderForDeployment, getArchived
 import { useModal } from "@/components/ui/ModalContext";
 import AppBuilderEditor from "@/components/AppBuilderEditorRouted";
 import WebsitePrePaywall from "@/components/WebsitePrePaywall";
-import { BILLING_STARTS_TODAY_CTA, BILLING_STARTS_TODAY_NOTE, EARLY_GENERATION_PAYWALL_ENABLED, hasSubscriptionAccess, ONE_CLICK_UPGRADE_CHARGE_NOTE, STRIPE_TRIAL_DAYS, TRIAL_CTA_LABEL, viewerBillsImmediately } from "@/src/lib/billingAccess";
+import { BILLING_STARTS_TODAY_CTA, BILLING_STARTS_TODAY_NOTE, EARLY_GENERATION_PAYWALL_ENABLED, canDownloadProject, hasSubscriptionAccess, ONE_CLICK_UPGRADE_CHARGE_NOTE, STRIPE_TRIAL_DAYS, TRIAL_CTA_LABEL, viewerBillsImmediately } from "@/src/lib/billingAccess";
 import { getPublicHttpUrlRejectionReason, validateAndNormalizePublicHttpUrl } from "@/src/lib/publicHttpUrl";
 import { recordDeployAnalytics } from "@/components/analytics";
 import { CONSENT_ACCEPTED_EVENT, trackMixpanel } from "@/lib/mixpanel";
@@ -4224,6 +4224,10 @@ export default function PreviewPage(): JSX.Element {
     // until known, so the pre-paywall never flashes before the answer lands.
     const [freeFirstScanEligible, setFreeFirstScanEligible] = useState<boolean | null>(null);
     const [billingResolved, setBillingResolved] = useState<boolean>(false);
+    // Deploy entitlement is the server canDownloadProject boolean (active
+    // paid plan or unexpired paid override), never billingState: a comped
+    // Pro can carry billingState free/trialing and still deploy/download.
+    const [canDeploy, setCanDeploy] = useState<boolean>(false);
     const [dashboardCompactLayout, setDashboardCompactLayout] = useState<boolean>(false);
     const [showArchivedApps, setShowArchivedApps] = useState<boolean>(false);
     const workspaceAutonomyV3IsDefault =
@@ -4868,6 +4872,7 @@ export default function PreviewPage(): JSX.Element {
                         : null;
                 setBillingState(nextBillingState);
                 setHasSubscriptionHistory((data as any)?.hasSubscriptionHistory === true);
+                setCanDeploy((data as any)?.canDownloadProject === true);
                 setFreeFirstScanEligible((data as any)?.freeFirstScan?.eligible === true);
                 setBillingResolved(true);
                 setStripeStatus(nextStripeStatus);
@@ -5552,6 +5557,7 @@ export default function PreviewPage(): JSX.Element {
                             : null;
                     setBillingState(nextBillingState);
                     setHasSubscriptionHistory((data as any)?.hasSubscriptionHistory === true);
+                setCanDeploy((data as any)?.canDownloadProject === true);
                     setFreeFirstScanEligible((data as any)?.freeFirstScan?.eligible === true);
                     setBillingResolved(true);
                     setStripeStatus(nextStripeStatus);
@@ -7918,6 +7924,7 @@ export default function PreviewPage(): JSX.Element {
                                 : "free";
                 setBillingState(nextBillingState);
                 setBillingResolved(true);
+                setCanDeploy(canDownloadProject(creditsMap));
                 if (nextStripeStatus) setStripeStatus(nextStripeStatus);
 
                 const cancelAtPeriodEnd = devStripeBilling?.cancelAtPeriodEnd ?? creditsMap.stripeCancelAtPeriodEnd;
@@ -10959,6 +10966,7 @@ export default function PreviewPage(): JSX.Element {
                             : null;
                     setBillingState(nextBillingState);
                     setHasSubscriptionHistory((data as any)?.hasSubscriptionHistory === true);
+                setCanDeploy((data as any)?.canDownloadProject === true);
                     setFreeFirstScanEligible((data as any)?.freeFirstScan?.eligible === true);
                     setBillingResolved(true);
                     setStripeStatus(nextStripeStatus);
@@ -10971,6 +10979,7 @@ export default function PreviewPage(): JSX.Element {
                     }
                 } else {
                     setBillingState("free");
+                    setCanDeploy(false);
                     setBillingResolved(true);
                     setStripeStatus(null);
                     setStripeCancelAtPeriodEnd(false);
@@ -14864,7 +14873,7 @@ export default function PreviewPage(): JSX.Element {
                                         !!lockUntilByRender[r.id] && lockUntilByRender[r.id] > Date.now()
                                     }
                                     isDeploying={deployingRenderId === r.id}
-                                    deployLocked={billingState !== "active"}
+                                    deployLocked={!canDeploy}
                                     accessLocked={isSubscriptionAccessRevoked}
                                     urlHash={(docData?.urlHash as string | undefined) ?? null}
                                     continueRender={continueRender}
@@ -14976,7 +14985,7 @@ export default function PreviewPage(): JSX.Element {
                                     setAppBuilderInitialViewMode("ai");
                                 }}
                                 onDeploy={(app) => openAppDeployWizard(app)}
-                                deployLocked={billingState !== "active"}
+                                deployLocked={!canDeploy}
                                 accessLocked={isFreeTierNotTrialing || isSubscriptionAccessRevoked}
                                 showTour={isTourEligible || isFreeTierNotTrialing || shouldForcePreviewTourInDev}
                                 onRequestDeployCheckout={() => {

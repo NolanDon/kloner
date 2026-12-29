@@ -4,6 +4,7 @@ import { getAdminAuth, getAdminDb } from "../_lib/auth";
 import { requireSessionAndMaybeCsrf } from "../_lib/route-guard";
 import { refreshTierFromStripeForUid } from "../_lib/billing";
 import { captureAuditEvent, captureCriticalEvent } from "@/lib/observability";
+import { canDeployProject } from "@/src/lib/billingAccess";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -117,7 +118,7 @@ export async function POST(req: NextRequest) {
 
             // Server-side tier guard (never trust client)
             const userSnap = await db.doc(`kloner_users/${uid}`).get();
-            const userData = userSnap.exists ? (userSnap.data() as any) : {};
+            let userData = userSnap.exists ? (userSnap.data() as any) : {};
 
             const normalizeTier = (raw: unknown): "free" | "pro" | "agency" | "enterprise" => {
                 const t = typeof raw === "string" ? raw.trim().toLowerCase() : "";
@@ -142,12 +143,17 @@ export async function POST(req: NextRequest) {
                 try {
                     const refreshed = await refreshTierFromStripeForUid(uid);
                     userTier = refreshed === "pro" || refreshed === "agency" ? refreshed : "free";
+                    const refreshedUserSnap = await db.doc(`kloner_users/${uid}`).get();
+                    userData = refreshedUserSnap.exists ? (refreshedUserSnap.data() as any) : userData;
                 } catch {
                     // ignore
                 }
             }
 
-            if (userTier === "free") {
+            // Same effective paid entitlement as download: comped Pro passes,
+            // trialing alone and expired overrides stay locked. Raw tier
+            // alone let trial deploy and blocked comped accounts.
+            if (!canDeployProject(userData)) {
                 reportUserDeployFailure({
                     uid,
                     statusCode: 400,

@@ -113,6 +113,16 @@ export function canDownloadProject(user: Record<string, any>): boolean {
         && Boolean(user.stripeSubscriptionId);
 }
 
+/**
+ * Deploy uses the exact same effective paid entitlement as download:
+ * active paid Stripe plan or unexpired paid override (comped Pro/Agency).
+ * Trialing alone, expired overrides, and trial-cancelled overrides stay
+ * locked. Every deploy gate must call this, never raw tier/billingState.
+ */
+export function canDeployProject(user: Record<string, any>): boolean {
+    return canDownloadProject(user);
+}
+
 /** The canonical subscription entitlement used by dashboard and editor gates. */
 export function hasSubscriptionAccess(billingState: unknown): boolean {
     const state = typeof billingState === "string" ? billingState.trim().toLowerCase() : "";

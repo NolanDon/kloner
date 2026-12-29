@@ -9,7 +9,8 @@ import { upsertVercelProjectEnvVar } from "../../../_lib/vercel-env";
 import { decryptString, type EncryptedBlobV1 } from "../../../_lib/crypto";
 import { loadVercelIntegration } from "../../../_lib/vercel-integration";
 import { refreshTierFromStripeForUid } from "../../../_lib/billing";
-import { canDownloadProject, loadProjectFileBytes } from "../../../_lib/projectDownload";
+import { loadProjectFileBytes } from "../../../_lib/projectDownload";
+import { canDeployProject } from "@/src/lib/billingAccess";
 import { hydrateAppBuilderFiles } from "../../../_lib/htmlStorage";
 import { captureAuditEvent, captureCriticalEvent } from "@/lib/observability";
 
@@ -321,7 +322,9 @@ export async function POST(
             }
         }
 
-        if (userTier === "free" || !canDownloadProject(userData)) {
+        // Same effective paid entitlement as download. Raw userTier is free
+        // for a comped Pro (override) account, so it must not gate deploy.
+        if (!canDeployProject(userData)) {
             return NextResponse.json(
                 {
                     ok: false,

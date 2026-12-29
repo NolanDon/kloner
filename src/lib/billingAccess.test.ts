@@ -15,7 +15,7 @@ describe("billing access defaults", () => {
     });
 });
 
-describe("canDownloadProject exact deploy entitlement", () => {
+describe("canDownloadProject/canDeployProject exact entitlement", () => {
     it("passes only pro or agency, active status, subscription id present", async () => {
         const { canDownloadProject } = await import("./billingAccess");
         expect(canDownloadProject({ tier: "pro", stripeStatus: "active", stripeSubscriptionId: "sub" })).toBe(true);
@@ -31,7 +31,7 @@ describe("canDownloadProject exact deploy entitlement", () => {
     });
 
     it("passes an unexpired paid tier override (comped Pro) and rejects expired or trial-cancelled overrides", async () => {
-        const { canDownloadProject } = await import("./billingAccess");
+        const { canDownloadProject, canDeployProject } = await import("./billingAccess");
         const future = new Date(Date.now() + 86_400_000);
         const past = new Date(Date.now() - 86_400_000);
         expect(canDownloadProject({ tier: "free", tierOverrideTier: "pro", tierOverrideUntil: future })).toBe(true);
@@ -45,5 +45,13 @@ describe("canDownloadProject exact deploy entitlement", () => {
             tierOverrideUntil: future,
             tierOverrideReason: "trial_cancelled",
         })).toBe(false);
+        // Deploy must match download exactly: comped Pro in, trial alone
+        // and expired override locked.
+        expect(canDeployProject({ tier: "free", tierOverrideTier: "pro", tierOverrideUntil: future })).toBe(true);
+        expect(canDeployProject({ tier: "free", creditsOverrideTier: "pro", creditsOverrideUntil: future })).toBe(true);
+        expect(canDeployProject({ tier: "pro", stripeStatus: "trialing", stripeSubscriptionId: "sub" })).toBe(false);
+        expect(canDeployProject({ tier: "free", tierOverrideTier: "pro", tierOverrideUntil: past })).toBe(false);
+        expect(canDeployProject({ tier: "pro", stripeStatus: "canceled", stripeSubscriptionId: "sub" })).toBe(false);
+        expect(canDeployProject({ tier: "pro", stripeStatus: "active", stripeSubscriptionId: "sub" })).toBe(true);
     });
 });
