@@ -1209,6 +1209,21 @@ h6 {
     color: var(--text-primary) !important;
 }
 
+/* Compact editor composer: panel width, not viewport, decides the label. */
+.app-builder-chat-composer {
+    container-type: inline-size;
+}
+
+.app-builder-chat-composer .agent-language-label {
+    display: none;
+}
+
+@container (min-width: 560px) {
+    .app-builder-chat-composer .agent-language-label {
+        display: inline;
+    }
+}
+
 :root[data-theme="dark"] .app-builder-chat-theme {
     background-color: #161513 !important;
     color: var(--text-primary);

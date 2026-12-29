@@ -9946,7 +9946,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                     </details>
                     ) : null}
             <div className="flex shrink-0 items-center gap-1.5">
-                <label htmlFor="agent-language-picker" className="shrink-0 text-[11px] font-medium text-neutral-500">Reply language</label>
+                <label htmlFor="agent-language-picker" className="agent-language-label shrink-0 text-[11px] font-medium text-neutral-500">Reply language</label>
                 <select
                     id="agent-language-picker"
                     value={agentLanguage}
