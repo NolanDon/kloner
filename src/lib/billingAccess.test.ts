@@ -29,4 +29,21 @@ describe("canDownloadProject exact deploy entitlement", () => {
         expect(canDownloadProject({ tier: "free", stripeStatus: "active", stripeSubscriptionId: "sub" })).toBe(false);
         expect(canDownloadProject({})).toBe(false);
     });
+
+    it("passes an unexpired paid tier override (comped Pro) and rejects expired or trial-cancelled overrides", async () => {
+        const { canDownloadProject } = await import("./billingAccess");
+        const future = new Date(Date.now() + 86_400_000);
+        const past = new Date(Date.now() - 86_400_000);
+        expect(canDownloadProject({ tier: "free", tierOverrideTier: "pro", tierOverrideUntil: future })).toBe(true);
+        expect(canDownloadProject({ tier: "free", creditsOverrideTier: "agency", creditsOverrideUntil: future })).toBe(true);
+        expect(canDownloadProject({ tier: "free", tierOverrideTier: "pro", tierOverrideUntil: past })).toBe(false);
+        expect(canDownloadProject({
+            tier: "pro",
+            stripeStatus: "trialing",
+            stripeSubscriptionId: "sub",
+            tierOverrideTier: "free",
+            tierOverrideUntil: future,
+            tierOverrideReason: "trial_cancelled",
+        })).toBe(false);
+    });
 });

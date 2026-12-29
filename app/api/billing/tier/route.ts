@@ -6,7 +6,7 @@ import {
     type UserTier,
 } from "../../_lib/billing";
 import { isStoredTierStale } from "../../_lib/tierFreshness";
-import { monthlyLimitFor } from "@/src/lib/credits";
+import { isEffectiveTrialing, monthlyLimitFor } from "@/src/lib/credits";
 import { canDownloadProject } from "@/src/lib/billingAccess";
 import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { getAdminDb } from "../../_lib/auth";
@@ -90,7 +90,7 @@ function getBillingState(data: any, tier: UserTier): BillingState {
     const cancelAtPeriodEnd = data.stripeCancelAtPeriodEnd === true;
 
     if (reason === "trial_cancelled" && cancelAtPeriodEnd) return "trial_cancelled";
-    if (stripeStatus === "trialing") return "trialing";
+    if (isEffectiveTrialing(data)) return "trialing";
     if (tier !== "free") return "active";
     return "free";
 }

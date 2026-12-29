@@ -494,11 +494,11 @@ export async function GET(req: NextRequest) {
             // Expected stale-client state: widget saved a chatId in
             // localStorage that no longer exists. It clears it on 404.
             // Do not log as an error (matches ownership-mismatch below).
-            return NextResponse.json({ ok: false, error: "Chat not found" }, { status: 404 });
+            return NextResponse.json({ ok: false, error: "Chat not found" }, { status: 404, headers: { "x-observability-skip-status-alert": "1" } });
         }
 
         if (chatSnap.data()?.userId !== uid) {
-            return NextResponse.json({ ok: false, error: "Chat not found" }, { status: 404 });
+            return NextResponse.json({ ok: false, error: "Chat not found" }, { status: 404, headers: { "x-observability-skip-status-alert": "1" } });
         }
 
         const chatDataBefore = chatSnap.data() || {};
@@ -607,7 +607,7 @@ export async function POST(req: NextRequest) {
 
         if (existingData) {
             if (existingData.userId !== uid) {
-                return NextResponse.json({ ok: false, error: "Chat not found" }, { status: 404 });
+                return NextResponse.json({ ok: false, error: "Chat not found" }, { status: 404, headers: { "x-observability-skip-status-alert": "1" } });
             }
             const existingStatus =
                 (existingData.status as "open" | "pending" | "closed" | undefined) || "open";

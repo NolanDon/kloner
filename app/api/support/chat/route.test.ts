@@ -20,8 +20,9 @@ let mockFakeDb: any = null;
 jest.mock("next/server", () => ({
     __esModule: true,
     NextResponse: {
-        json: (body: any, init?: { status?: number }) => ({
+        json: (body: any, init?: { status?: number; headers?: Record<string, string> }) => ({
             status: init?.status ?? 200,
+            headers: new Headers(init?.headers),
             async json() {
                 return body;
             },
@@ -248,6 +249,18 @@ describe("GET /api/support/chat (batch 28)", () => {
         expect(res.status).toBe(200);
         expect(body.messages.map((m: any) => m.id)).toEqual(["m1", "m2", "m3"]);
         expect(fake.logs.queryLog).toEqual([{ afterId: null, limit: 200 }]);
+    });
+
+    it("missing chat returns 404 without a status alert (stale client state)", async () => {
+        const fake = makeFakeDb({ chatId: "chat-gone", chatData: {}, messages: [], supportDocs: SEED_DOCS });
+        mockFakeDb = fake.db;
+        const { GET } = await import("./route");
+
+        const res: any = await GET(new Request("http://localhost/api/support/chat?chatId=chat-gone") as any);
+
+        expect(res.status).toBe(404);
+        expect(await res.json()).toEqual({ ok: false, error: "Chat not found" });
+        expect(res.headers.get("x-observability-skip-status-alert")).toBe("1");
     });
 
     it("with since= returns only messages after that id", async () => {

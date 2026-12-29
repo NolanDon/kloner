@@ -9,6 +9,7 @@ import {
     deriveAiEditCreditsRemaining,
     repairAiEditCreditsRemaining,
     sumCommittedAiEditUsage,
+    isEffectiveTrialing,
 } from "./credits";
 
 describe("tierFromClaims", () => {
@@ -179,5 +180,43 @@ describe("shouldShowAiCreditsBanner", () => {
         expect(shouldShowAiCreditsBanner(true, 0, 15)).toBe(true);
         expect(shouldShowAiCreditsBanner(false, null, 0)).toBe(true);
         expect(shouldShowAiCreditsBanner(false, null, null)).toBe(false);
+    });
+});
+
+describe("isEffectiveTrialing", () => {
+    const now = new Date("2026-12-28T00:00:00Z");
+    it("is true for a plain trialing subscription", () => {
+        expect(isEffectiveTrialing({ stripeStatus: "trialing" }, now)).toBe(true);
+    });
+    it("is false when an unexpired paid override supersedes the trial", () => {
+        expect(isEffectiveTrialing({
+            stripeStatus: "trialing",
+            tierOverrideTier: "pro",
+            tierOverrideUntil: new Date("2027-01-31T00:00:00Z"),
+        }, now)).toBe(false);
+    });
+    it("is false for the trial-cancelled override and non-trialing states", () => {
+        expect(isEffectiveTrialing({
+            stripeStatus: "trialing",
+            tierOverrideTier: "free",
+            tierOverrideReason: "trial_cancelled",
+            tierOverrideUntil: new Date("2027-01-31T00:00:00Z"),
+        }, now)).toBe(false);
+        expect(isEffectiveTrialing({ stripeStatus: "active" }, now)).toBe(false);
+        expect(isEffectiveTrialing(null, now)).toBe(false);
+    });
+    it("keeps the Pro pool for a comped account over a trialing sub", () => {
+        const data = {
+            stripeStatus: "trialing",
+            tier: "free",
+            tierOverrideTier: "pro",
+            tierOverrideUntil: new Date("2027-01-31T00:00:00Z"),
+        };
+        const tier = resolveEffectiveTier(data, "free", now);
+        expect(deriveAiEditCreditsRemaining(
+            { monthlyLimit: 300, remaining: 286 },
+            tier,
+            isEffectiveTrialing(data, now),
+        )).toBe(286);
     });
 });

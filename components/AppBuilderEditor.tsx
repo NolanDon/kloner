@@ -221,8 +221,18 @@ const DOWNLOAD_UPGRADE_PAYWALL_COPY: UpgradePaywallCopy = {
 };
 
 const DEPLOY_UPGRADE_PAYWALL_COPY: UpgradePaywallCopy = {
-    ...DOWNLOAD_UPGRADE_PAYWALL_COPY,
     title: "A full account is required to deploy",
+    description: "Deployment requires an active paid subscription and is not included in the free trial. Upgrading starts your paid plan and billing immediately.",
+    benefits: [
+        "Publish your website live with one-click deployment",
+        "Includes your latest editor changes",
+        "Keep building and updating your live website",
+        "Download your project code as a ZIP",
+        "Higher monthly limits for scans and AI credits",
+        "Priority rendering and faster queues",
+    ],
+    primaryLabel: "Upgrade now — billing starts today",
+    footerNote: "Deployment unlocks with an active paid subscription.",
 };
 
 const FREE_PLAN_UPGRADE_PAYWALL_COPY: UpgradePaywallCopy = {
@@ -3881,6 +3891,25 @@ export default function AppBuilderEditor({
         codeRef.current = code;
     }, [code]);
 
+    // Dirty baseline: code starts as "" and the init effect can pin it to a
+    // storage-backed file's empty placeholder before hydration replaces
+    // app.files with the real HTML. Without re-syncing, code !== saved
+    // forever and every close prompts "Unsaved changes" with no edits.
+    // While code still equals the last synced baseline (clean), follow the
+    // saved content; once the user edits away from baseline, never touch it.
+    const lastSyncedCodeRef = useRef<string>("");
+    const savedCurrentFileContent = currentFile ? app?.files?.[currentFile]?.content : undefined;
+    useEffect(() => {
+        if (typeof savedCurrentFileContent !== "string") return;
+        if (codeRef.current !== lastSyncedCodeRef.current) return;
+        if (codeRef.current === savedCurrentFileContent) {
+            lastSyncedCodeRef.current = savedCurrentFileContent;
+            return;
+        }
+        lastSyncedCodeRef.current = savedCurrentFileContent;
+        setCode(savedCurrentFileContent);
+    }, [savedCurrentFileContent, currentFile]);
+
     const allowNextNavigationRef = useRef(false);
     const leaveGuardArmedRef = useRef(false);
     const getHasUnsavedChanges = useCallback((): boolean => {
@@ -3905,6 +3934,7 @@ export default function AppBuilderEditor({
     useEffect(() => {
         const onBeforeUnload = (e: BeforeUnloadEvent) => {
             if (allowNextNavigationRef.current) return;
+            if (!getHasUnsavedChanges()) return;
             // Required for Chrome/Safari to show a confirmation dialog.
             e.preventDefault();
             e.returnValue = "";
@@ -3937,6 +3967,7 @@ export default function AppBuilderEditor({
             leaveConfirmInFlightRef.current = true;
             try {
                 const hasUnsaved = Boolean(getHasUnsavedChangesRef.current?.());
+                if (!hasUnsaved) return true;
                 return await showConfirmRef.current(
                     getLeaveWarningTextRef.current?.() || "Leave the App Builder?",
                     hasUnsaved ? "Unsaved changes" : "Leave App Builder",
@@ -4052,11 +4083,9 @@ export default function AppBuilderEditor({
         closeRequestInFlightRef.current = true;
         try {
             const hasUnsaved = getHasUnsavedChanges();
-            const ok = await showConfirm(
-                hasUnsaved
-                    ? "You have unsaved changes that may be lost. Close the editor anyway?"
-                    : "Close the editor? Any unsaved changes will be lost.",
-                hasUnsaved ? "Unsaved changes" : "Close editor",
+            const ok = !hasUnsaved || await showConfirm(
+                "You have unsaved changes that may be lost. Close the editor anyway?",
+                "Unsaved changes",
             );
             if (!ok) return;
             onCloseRef.current?.();

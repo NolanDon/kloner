@@ -197,6 +197,35 @@ export function resolveEffectiveTier(
     return asKnownTier(fallbackTier);
 }
 
+/**
+ * True only when the trial credit cap actually applies: Stripe says
+ * trialing and no unexpired tier/credits override supersedes it. A comped
+ * Pro account over an underlying trialing subscription must keep the Pro
+ * pool; keying the cap off raw stripeStatus rebased 286 remaining Pro
+ * credits onto the 15-credit trial pool and showed 1. The
+ * trial-cancelled free override is not a trial either.
+ */
+export function isEffectiveTrialing(
+    data: Record<string, unknown> | null | undefined,
+    now: Date = new Date(),
+): boolean {
+    if (!data || typeof data !== "object") return false;
+    const stripeStatus = typeof data.stripeStatus === "string" ? data.stripeStatus.trim().toLowerCase() : "";
+    if (stripeStatus !== "trialing") return false;
+    for (const [tierField, untilField, reasonField] of [
+        ["creditsOverrideTier", "creditsOverrideUntil", "creditsOverrideReason"],
+        ["tierOverrideTier", "tierOverrideUntil", "tierOverrideReason"],
+    ] as const) {
+        const overrideTier = typeof data[tierField] === "string" ? (data[tierField] as string).trim() : "";
+        if (!overrideTier) continue;
+        const reason = typeof data[reasonField] === "string" ? (data[reasonField] as string).trim().toLowerCase() : "";
+        if (reason === "trial_cancelled") return false;
+        const untilMs = toEpochMs(data[untilField]);
+        if (untilMs !== null && now.getTime() < untilMs) return false;
+    }
+    return true;
+}
+
 export type AiEditCreditBucket = {
     monthlyLimit?: unknown;
     remaining?: unknown;

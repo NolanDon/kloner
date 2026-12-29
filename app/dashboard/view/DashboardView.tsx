@@ -97,7 +97,7 @@ import {
     shortVersionFromShotPath,
     rendersEqual,
 } from "./page.helpers";
-import { CREDIT_LIMITS, TRIAL_AI_EDIT_CHANGE_LIMIT, TRIAL_CREDIT_LIMITS, UserTier, deriveAiEditCreditsRemaining, monthlyLimitFor, resolveEffectiveTier } from "@/src/lib/credits";
+import { CREDIT_LIMITS, TRIAL_AI_EDIT_CHANGE_LIMIT, TRIAL_CREDIT_LIMITS, UserTier, deriveAiEditCreditsRemaining, monthlyLimitFor, resolveEffectiveTier, isEffectiveTrialing } from "@/src/lib/credits";
 import { bootstrapServerSession, ensureSessionAndCsrf, resetAuthClientCaches } from "@/lib/auth-client";
 import type { UrlDoc } from "@/app/dashboard/types";
 import { sendKlonerSlackEvent } from "@/src/lib/klonerSlackEvents";
@@ -4235,6 +4235,9 @@ export default function PreviewPage(): JSX.Element {
     const [showCreditsPaywall, setShowCreditsPaywall] = useState<
         null | "screenshot" | "preview" | "archive_size" | "deploy" | "early_generation" | "trial_snapshot" | "trial_ai"
     >(null);
+    // Admin paywall previews reuse the real paywall copy; flag them so the
+    // modal says preview, checkout is disabled, and no funnel event fires.
+    const [adminPaywallPreview, setAdminPaywallPreview] = useState(false);
     const signupPaywallShownRef = useRef(false);
     const earlyPaywallSlackShownRef = useRef(false);
     const [showProPaywall, setShowProPaywall] = useState(false);
@@ -4278,6 +4281,7 @@ export default function PreviewPage(): JSX.Element {
                 paywallViewedRef.current = null;
                 return;
             }
+            if (adminPaywallPreview) return;
             if (paywallViewedRef.current === showCreditsPaywall) return;
             if (showCreditsPaywall === "early_generation") {
                 paywallViewedRef.current = showCreditsPaywall;
@@ -4296,7 +4300,7 @@ export default function PreviewPage(): JSX.Element {
         fire();
         window.addEventListener(CONSENT_ACCEPTED_EVENT, fire);
         return () => window.removeEventListener(CONSENT_ACCEPTED_EVENT, fire);
-    }, [showCreditsPaywall, userTier, billingState]);
+    }, [showCreditsPaywall, userTier, billingState, adminPaywallPreview]);
 
     // Funnel: dashboard Pro paywall had no paywall_viewed at all.
     const proPaywallViewedRef = useRef(false);
@@ -4606,6 +4610,8 @@ export default function PreviewPage(): JSX.Element {
     const [urlProcessingContinueFallbackVisible, setUrlProcessingContinueFallbackVisible] = useState(false);
     const [websiteSubmissionPendingUrl, setWebsiteSubmissionPendingUrl] = useState<string | null>(null);
     const [draftAppsLoading, setDraftAppsLoading] = useState(true);
+    const [appsInitialLoadComplete, setAppsInitialLoadComplete] = useState(false);
+    const [rendersInitialLoadComplete, setRendersInitialLoadComplete] = useState(false);
     const [draftAppsInitialLoadComplete, setDraftAppsInitialLoadComplete] = useState(false);
     const [pendingDraftApps, setPendingDraftApps] = useState<Record<string, boolean>>({});
     const [suppressedPromotedDrafts, setSuppressedPromotedDrafts] = useState<Record<string, boolean>>({});
@@ -5071,6 +5077,7 @@ export default function PreviewPage(): JSX.Element {
                 }));
                 setHasAnyAppDoc(appList.length > 0);
                 setApps(appList);
+                setAppsInitialLoadComplete(true);
             },
             (err) => {
                 console.warn("[firestore] apps snapshot failed", err);
@@ -5080,6 +5087,7 @@ export default function PreviewPage(): JSX.Element {
                 }
                 setHasAnyAppDoc(false);
                 setApps([]);
+                setAppsInitialLoadComplete(true);
             },
         );
 
@@ -5101,6 +5109,8 @@ export default function PreviewPage(): JSX.Element {
 
     useEffect(() => {
         setDraftAppsInitialLoadComplete(false);
+        setAppsInitialLoadComplete(false);
+        setRendersInitialLoadComplete(false);
     }, [user?.uid]);
 
     useEffect(() => {
@@ -5403,6 +5413,7 @@ export default function PreviewPage(): JSX.Element {
             rendersAnyQuery,
             (snap) => {
                 setHasAnyRenderDoc(!snap.empty);
+                setRendersInitialLoadComplete(true);
             },
             (err) => {
                 console.warn("[firestore] hasAnyRenderDoc snapshot failed", err);
@@ -5411,6 +5422,7 @@ export default function PreviewPage(): JSX.Element {
                     void handleSessionExpired("render_probe_permission_denied");
                 }
                 setHasAnyRenderDoc(false);
+                setRendersInitialLoadComplete(true);
             },
         );
 
@@ -7771,6 +7783,8 @@ export default function PreviewPage(): JSX.Element {
         editUsed: number;
         editRemaining: number | null;
         editLimit: number | null;
+        screenshotLimit: number | null;
+        previewLimit: number | null;
     };
 
     const [credits, setCredits] = useState<UICredits>({
@@ -7781,18 +7795,16 @@ export default function PreviewPage(): JSX.Element {
         editUsed: 0,
         editRemaining: null,
         editLimit: null,
+        screenshotLimit: null,
+        previewLimit: null,
     });
 
     // derived limits for denominator (fallback only)
-    const screenshotLimitDisplay =
-        tierLimits.screenshotMonthly && tierLimits.screenshotMonthly > 0
-            ? tierLimits.screenshotMonthly
-            : null;
-
-    const previewLimitDisplay =
-        tierLimits.previewMonthly && tierLimits.previewMonthly > 0
-            ? tierLimits.previewMonthly
-            : null;
+    // Denominators come from the same Firestore snapshot that produced the
+    // remaining values. Deriving them from tier state instead let the two
+    // disagree (Preview 0/90 free denominator, then 0/450 once tier landed).
+    const screenshotLimitDisplay = credits.screenshotLimit;
+    const previewLimitDisplay = credits.previewLimit;
 
     const editLimitDisplay =
         credits.editLimit && credits.editLimit > 0
@@ -7814,6 +7826,8 @@ export default function PreviewPage(): JSX.Element {
                 editUsed: 0,
                 editRemaining: null,
                 editLimit: null,
+                screenshotLimit: null,
+                previewLimit: null,
             });
             setExitOfferClaimed(false);
             setFirstGenerationTrialPromptShown(false);
@@ -7827,28 +7841,20 @@ export default function PreviewPage(): JSX.Element {
             ref,
             (snap) => {
                 if (!snap.exists()) {
-                    // No doc yet: treat as full allowance based on tier limits
-                    const screenshotLimit =
-                        tierLimits.screenshotMonthly && tierLimits.screenshotMonthly > 0
-                            ? tierLimits.screenshotMonthly
-                            : 0;
-                    const previewLimit =
-                        tierLimits.previewMonthly && tierLimits.previewMonthly > 0
-                            ? tierLimits.previewMonthly
-                            : 0;
-                    const editLimit =
-                        tierLimits.editMonthly && tierLimits.editMonthly > 0
-                            ? tierLimits.editMonthly
-                            : 0;
-
+                    // No doc yet: balances are unknown, not a full allowance.
+                    // Synthesizing remaining from tier limits flashed the
+                    // unknown-tier safety pool (Scan 5/5, Preview 10/10,
+                    // AI 10/10) before the real doc landed.
                     setCredits({
                         screenshotUsed: 0,
                         previewUsed: 0,
-                        screenshotRemaining: screenshotLimit || null,
-                        previewRemaining: previewLimit || null,
+                        screenshotRemaining: null,
+                        previewRemaining: null,
                         editUsed: 0,
-                        editRemaining: editLimit || null,
-                        editLimit: editLimit || null,
+                        editRemaining: null,
+                        editLimit: null,
+                        screenshotLimit: null,
+                        previewLimit: null,
                     });
                     setExitOfferClaimed(false);
                     setFirstGenerationTrialPromptShown(false);
@@ -7875,10 +7881,17 @@ export default function PreviewPage(): JSX.Element {
                         ? creditsMap.tierOverrideReason.trim().toLowerCase()
                         : "";
                 const isTrialCancelledOverride = tierOverrideReason === "trial_cancelled";
-                if (isTrialCancelledOverride && !devStripeBilling) {
-                    setUserTier("free");
-                } else if (nextTier === "free" || nextTier === "pro" || nextTier === "agency" || nextTier === "enterprise") {
-                    setUserTier(nextTier as UserTier);
+                // Effective tier honours tier/credits overrides, same as the
+                // AI-credit derivation below and /api/billing/tier. Writing
+                // raw tier here made a comped Pro account render free
+                // denominators and an Upgrade prompt beside AI 286/300.
+                const effectiveTier = isTrialCancelledOverride && !devStripeBilling
+                    ? "free"
+                    : devStripeBilling
+                        ? (nextTier === "free" || nextTier === "pro" || nextTier === "agency" || nextTier === "enterprise" ? nextTier as UserTier : null)
+                        : resolveEffectiveTier(creditsMap, nextTier || null);
+                if (effectiveTier) {
+                    setUserTier(effectiveTier);
                 }
 
                 const rawStripeStatus = devStripeBilling?.status ?? creditsMap.stripeStatus;
@@ -7900,7 +7913,7 @@ export default function PreviewPage(): JSX.Element {
                               | "trial_cancelled")
                         : nextStripeStatus === "trialing" && typeof creditsMap.stripeCancelAtPeriodEnd === "boolean" && creditsMap.stripeCancelAtPeriodEnd
                             ? "trial_cancelled"
-                            : nextTier === "pro" || nextTier === "agency" || nextTier === "enterprise"
+                            : effectiveTier === "pro" || effectiveTier === "agency" || effectiveTier === "enterprise"
                                 ? "active"
                                 : "free";
                 setBillingState(nextBillingState);
@@ -7935,26 +7948,29 @@ export default function PreviewPage(): JSX.Element {
                 setExitOfferClaimed(nextExitOfferClaimed);
                 setFirstGenerationTrialPromptShown(nextTrialPromptShown);
 
-                const isActiveTrial = nextStripeStatus === "trialing" && !isTrialCancelledOverride;
+                const isActiveTrial = devStripeBilling ? nextStripeStatus === "trialing" : isEffectiveTrialing(creditsMap);
+                // Limits follow the effective tier, mirroring server
+                // peekUserCredit. A bucket minted under free kept showing
+                // its 90 preview denominator on a Pro account.
                 const previewLimit = isTrialCancelledOverride
                     ? CREDIT_LIMITS.free.previewMonthly
-                    : isActiveTrial
-                        ? TRIAL_CREDIT_LIMITS.previewMonthly
-                    : typeof previewBucket.monthlyLimit === "number" &&
-                        previewBucket.monthlyLimit >= 0
-                        ? previewBucket.monthlyLimit
-                        : tierLimits.previewMonthly || 0;
+                    : effectiveTier
+                        ? monthlyLimitFor(effectiveTier, "preview", isActiveTrial)
+                        : typeof previewBucket.monthlyLimit === "number" &&
+                            previewBucket.monthlyLimit >= 0
+                            ? previewBucket.monthlyLimit
+                            : 0;
 
                 const screenshotLimit = isTrialCancelledOverride
                     ? CREDIT_LIMITS.free.screenshotMonthly
-                    : typeof snapshotBucket.monthlyLimit === "number" &&
-                        snapshotBucket.monthlyLimit >= 0
-                        ? snapshotBucket.monthlyLimit
-                        : tierLimits.screenshotMonthly || 0;
+                    : effectiveTier
+                        ? monthlyLimitFor(effectiveTier, "screenshot", isActiveTrial)
+                        : typeof snapshotBucket.monthlyLimit === "number" &&
+                            snapshotBucket.monthlyLimit >= 0
+                            ? snapshotBucket.monthlyLimit
+                            : 0;
 
-                // Effective tier includes overrides (e.g. Pro comp), so a
-                // free-minted bucket shows the Pro pool, not 0/2.
-                const effectiveEditTier = resolveEffectiveTier(creditsMap, nextTier || null);
+                const effectiveEditTier = effectiveTier;
                 const editLimit = isTrialCancelledOverride
                     ? CREDIT_LIMITS.free.editMonthly
                     : effectiveEditTier
@@ -7974,7 +7990,7 @@ export default function PreviewPage(): JSX.Element {
                                 previewLimit,
                             )
                         : typeof previewBucket.remaining === "number"
-                            ? previewBucket.remaining
+                            ? Math.min(previewBucket.remaining, previewLimit)
                             : previewLimit;
 
                 const screenshotRemaining =
@@ -7988,7 +8004,7 @@ export default function PreviewPage(): JSX.Element {
                                 screenshotLimit,
                             )
                         : typeof snapshotBucket.remaining === "number"
-                            ? snapshotBucket.remaining
+                            ? Math.min(snapshotBucket.remaining, screenshotLimit)
                             : screenshotLimit;
 
                 const editRemaining =
@@ -8021,6 +8037,8 @@ export default function PreviewPage(): JSX.Element {
                             : Math.max(editLimit - editRemaining, 0),
                     editRemaining,
                     editLimit: editLimit || null,
+                    screenshotLimit: screenshotLimit || null,
+                    previewLimit: previewLimit || null,
                 });
             },
             (err) => {
@@ -14619,8 +14637,8 @@ export default function PreviewPage(): JSX.Element {
                         subscriptionAccessPreviewEnabled={devSubscriptionAccessPreviewEnabled}
                         onToggleSubscriptionAccessPreview={() => setDevSubscriptionAccessPreviewEnabled((enabled) => !enabled)}
                         showAdminTrialPaywallPreviews={isAdmin}
-                        onPreviewTrialSnapshotPaywall={() => setShowCreditsPaywall("trial_snapshot")}
-                        onPreviewTrialAiPaywall={() => setShowCreditsPaywall("trial_ai")}
+                        onPreviewTrialSnapshotPaywall={() => { setAdminPaywallPreview(true); setShowCreditsPaywall("trial_snapshot"); }}
+                        onPreviewTrialAiPaywall={() => { setAdminPaywallPreview(true); setShowCreditsPaywall("trial_ai"); }}
                     />
                 </section>
 
@@ -14757,7 +14775,7 @@ export default function PreviewPage(): JSX.Element {
                         </div>
                     </div>
 
-                    {draftAppsLoading && !draftAppsInitialLoadComplete ? (
+                    {(draftAppsLoading && !draftAppsInitialLoadComplete) || !appsInitialLoadComplete || !rendersInitialLoadComplete ? (
                         <KlonerLoader
                             inline
                             framed={false}
@@ -16468,8 +16486,10 @@ export default function PreviewPage(): JSX.Element {
                             }
                             abortUrlGenerationFlow();
                             setShowCreditsPaywall(null);
+                            setAdminPaywallPreview(false);
                         }}
                         onStartCheckout={() => {
+                            if (adminPaywallPreview) return;
                             setShowCreditsPaywall(null);
                             const isTrialLimitPaywall = showCreditsPaywall === "trial_snapshot" || showCreditsPaywall === "trial_ai";
                             void startProCheckout(showCreditsPaywall === "deploy", isTrialLimitPaywall);
@@ -16483,6 +16503,7 @@ export default function PreviewPage(): JSX.Element {
                                 }).catch((error) => console.warn("Failed to send trial choice Slack alert", error));
                             }}
                             onStartCheckoutWithChoice={async (useTrial) => {
+                                if (adminPaywallPreview) return;
                                 const isDeploy = showCreditsPaywall === "deploy";
                                 const isEarlyPaywall = showCreditsPaywall === "early_generation";
                                 setShowCreditsPaywall(null);
@@ -16496,7 +16517,9 @@ export default function PreviewPage(): JSX.Element {
                             }}
                             checkoutBusy={checkoutBusy}
                             title={
-                                showCreditsPaywall === "early_generation"
+                                adminPaywallPreview
+                                    ? `Admin preview: ${showCreditsPaywall === "trial_snapshot" ? "trial scan limit paywall" : "trial AI limit paywall"} (not your account state)`
+                                    : showCreditsPaywall === "early_generation"
                                     ? "Ready to build your website?"
                                     : showCreditsPaywall === "trial_snapshot"
                                     ? "You’ve used your monthly trial scans"
@@ -16545,7 +16568,7 @@ export default function PreviewPage(): JSX.Element {
                                     ? [`${CREDIT_LIMITS.pro.screenshotMonthly / 10} website scans per month on Pro`, `${CREDIT_LIMITS.pro.editMonthly} AI edit credits each month`, "Keep using the AI agent to edit your website", "Unlock deployments and live URLs", "Download your website code"]
                                     : undefined}
                             secondaryLabel={showCreditsPaywall === "early_generation" ? "Not now — cancel scan" : undefined}
-                            primaryLabel={showCreditsPaywall === "deploy" || showCreditsPaywall === "trial_snapshot" || showCreditsPaywall === "trial_ai" || viewerBillsImmediately(billingState, hasSubscriptionHistory) ? BILLING_STARTS_TODAY_CTA : TRIAL_CTA_LABEL}
+                            primaryLabel={adminPaywallPreview ? "Preview only — checkout disabled" : showCreditsPaywall === "deploy" || showCreditsPaywall === "trial_snapshot" || showCreditsPaywall === "trial_ai" || viewerBillsImmediately(billingState, hasSubscriptionHistory) ? BILLING_STARTS_TODAY_CTA : TRIAL_CTA_LABEL}
                             billingStartsToday={viewerBillsImmediately(billingState, hasSubscriptionHistory)}
                             billingPending={!billingResolved}
                             footerNote={showCreditsPaywall === "deploy" ? billingState === "trialing" ? ONE_CLICK_UPGRADE_CHARGE_NOTE : "Deployment unlocks with an active paid subscription." : showCreditsPaywall === "trial_snapshot" || showCreditsPaywall === "trial_ai" ? ONE_CLICK_UPGRADE_CHARGE_NOTE : viewerBillsImmediately(billingState, hasSubscriptionHistory) ? BILLING_STARTS_TODAY_NOTE : "Cancel anytime before renewal."}

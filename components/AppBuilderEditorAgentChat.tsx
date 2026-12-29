@@ -60,6 +60,7 @@ import {
     deriveAiEditCreditsRemaining,
     shouldShowAiCreditsBanner,
     resolveEffectiveTier,
+    isEffectiveTrialing,
     type UserTier,
 } from "@/src/lib/credits";
 import { deriveEmbeddingCurrentPath } from "@/src/lib/embeddingCurrentPath";
@@ -2812,7 +2813,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                 (snap) => {
                     const data = snap.exists() ? (snap.data() as any) : null;
                     const bucket = data?.["credits.aiEdits"] || data?.credits?.aiEdits || null;
-                    const trialing = data?.stripeStatus === "trialing" && data?.tierOverrideReason !== "trial_cancelled";
+                    const trialing = isEffectiveTrialing(data);
                     const usedChanges = typeof data?.trialAiChangesUsed === "number" && Number.isFinite(data.trialAiChangesUsed)
                         ? Math.max(0, Math.floor(data.trialAiChangesUsed))
                         : 0;

@@ -53,9 +53,61 @@ export function viewerBillsImmediately(billingState: unknown, hasSubscriptionHis
  * the stored user doc. Moved here verbatim from
  * app/api/_lib/projectDownload.ts (which re-exports it) so the billing
  * tier route and the app-builder shell can use it without importing the
- * zip and storage code. Trialing never passes, even on a pro tier.
+ * zip and storage code. Trialing never passes on Stripe state alone, even
+ * on a pro tier; an unexpired manual paid override (comp) does pass, so
+ * entitlement matches the Pro label and credit pools that honour it.
  */
+function overrideUntilMs(value: unknown): number | null {
+    if (value instanceof Date) return value.getTime();
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value === "string" && value.trim()) {
+        const parsed = Date.parse(value);
+        return Number.isFinite(parsed) ? parsed : null;
+    }
+    if (value && typeof value === "object") {
+        const candidate = value as { toDate?: unknown; seconds?: unknown; _seconds?: unknown };
+        if (typeof candidate.toDate === "function") {
+            try {
+                const date = (candidate.toDate as () => unknown).call(value);
+                return date instanceof Date ? date.getTime() : null;
+            } catch {
+                return null;
+            }
+        }
+        const seconds = typeof candidate.seconds === "number"
+            ? candidate.seconds
+            : typeof candidate._seconds === "number"
+                ? candidate._seconds
+                : null;
+        if (seconds !== null && Number.isFinite(seconds)) return seconds * 1000;
+    }
+    return null;
+}
+
+/**
+ * Unexpired manual paid-tier override (comp/admin grant). The plan label,
+ * credit pools, and billing state already honour it, so download/deploy
+ * must too; otherwise a comped Pro account is labelled Pro and then
+ * paywalled as free. The trial-cancelled free override never counts.
+ */
+export function hasActivePaidTierOverride(user: Record<string, any>, now: Date = new Date()): boolean {
+    if (!user || typeof user !== "object") return false;
+    for (const [tierField, untilField, reasonField] of [
+        ["tierOverrideTier", "tierOverrideUntil", "tierOverrideReason"],
+        ["creditsOverrideTier", "creditsOverrideUntil", "creditsOverrideReason"],
+    ] as const) {
+        const reason = typeof user[reasonField] === "string" ? user[reasonField].trim().toLowerCase() : "";
+        if (reason === "trial_cancelled") continue;
+        const tier = typeof user[tierField] === "string" ? user[tierField].trim().toLowerCase() : "";
+        if (tier !== "pro" && tier !== "agency") continue;
+        const untilMs = overrideUntilMs(user[untilField]);
+        if (untilMs !== null && now.getTime() < untilMs) return true;
+    }
+    return false;
+}
+
 export function canDownloadProject(user: Record<string, any>): boolean {
+    if (hasActivePaidTierOverride(user)) return true;
     return ["pro", "agency"].includes(String(user.tier || "").toLowerCase())
         && String(user.stripeStatus || "").toLowerCase() === "active"
         && Boolean(user.stripeSubscriptionId);

@@ -123,7 +123,7 @@ export async function POST(req: NextRequest) {
           // Expected stale-client state, same as support chat GET.
           return NextResponse.json(
             { ok: false, error: "Chat not found" },
-            { status: 404 },
+            { status: 404, headers: { "x-observability-skip-status-alert": "1" } },
           );
         }
 

@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
 
         const chatSnap = await chatRef.get();
         if (!chatSnap.exists || chatSnap.data()?.userId !== uid) {
-            return NextResponse.json({ ok: false, error: "Chat not found" }, { status: 404 });
+            return NextResponse.json({ ok: false, error: "Chat not found" }, { status: 404, headers: { "x-observability-skip-status-alert": "1" } });
         }
 
         await chatRef.set(
