@@ -396,7 +396,7 @@ export async function POST(req: NextRequest) {
         trackFunnelEventServer("scan_failed", uid, { analytics_consent: hasAnalyticsConsent(req), surface: "extension", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "preview_credits_exhausted", route: "/api/extension/scans" });
         return NextResponse.json(
           {
-            error: "Monthly preview limit reached for your plan.",
+            error: "Monthly scan limit reached for your plan.",
             code: "PREVIEW_CREDITS_EXHAUSTED",
             reason: "preview_credits_exhausted",
             remaining: peek.remaining,
@@ -408,7 +408,7 @@ export async function POST(req: NextRequest) {
     } catch {
       trackFunnelEventServer("scan_failed", uid, { analytics_consent: hasAnalyticsConsent(req), surface: "extension", plan: tier, tier, country: earlyPaywall.country, is_free_first_scan: isFreeFirstScan, stage: "credit_check_failed", route: "/api/extension/scans" });
       return NextResponse.json(
-        { error: "Unable to check preview credits. Try again shortly." },
+        { error: "Unable to check scan credits. Try again shortly." },
         { status: 503 },
       );
     }

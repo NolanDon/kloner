@@ -32,9 +32,9 @@ function creditsText(state: PopupState): string {
   const account = state.account;
   if (!account) return "";
   const { cost, remaining, monthlyLimit } = account.preview;
-  if (remaining === null) return `This scan uses ${cost} credits. Your plan includes unlimited scans.`;
+  if (remaining === null) return `This scan uses ${cost} scan credits. Your plan includes unlimited scans.`;
   return (
-    `This scan uses ${cost} credits. You have ${remaining} left` +
+    `This scan uses ${cost} scan credits. You have ${remaining} left` +
     (monthlyLimit !== null ? ` of ${monthlyLimit} this month.` : ".")
   );
 }
@@ -86,7 +86,7 @@ function render(state: PopupState): void {
   if (account && account.preview.remaining !== null && account.preview.remaining < account.preview.cost) {
     cloneBtn.disabled = true;
     $("credits-line").textContent =
-      `You have ${account.preview.remaining} credits left. This scan uses ${account.preview.cost}. Top up in the app, then try again.`;
+      `You have ${account.preview.remaining} scan credits left. This scan uses ${account.preview.cost}. Top up in the app, then try again.`;
   }
 
   const progressEl = $("progress-line");

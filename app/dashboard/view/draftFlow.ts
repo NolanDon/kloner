@@ -687,7 +687,7 @@ export async function submitDashboardUrlDraft({
         onScanFailed?.("screenshot_credits_exhausted");
         setErr("");
         setInfo("");
-        push("You have used all available screenshot credits for this month.", "warn");
+        push("You have used all available scan credits for this month.", "warn");
         setShowCreditsPaywall("screenshot");
         return false;
     }

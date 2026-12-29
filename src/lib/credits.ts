@@ -105,6 +105,125 @@ export function monthlyLimitFor(
 }
 
 /**
+ * Combined monthly scan pool: snapshot ("screenshot") + preview limits.
+ * Both operations draw from this one pool. 0 => unlimited, which happens
+ * when either bucket limit is 0 (enterprise).
+ */
+export function scanMonthlyLimitFor(tier: UserTier, trialing = false): number {
+    const snapshotLimit = monthlyLimitFor(tier, "screenshot", trialing);
+    const previewLimit = monthlyLimitFor(tier, "preview", trialing);
+    if (snapshotLimit === 0 || previewLimit === 0) return 0;
+    return snapshotLimit + previewLimit;
+}
+
+export type ScanCreditBucket = {
+    remaining?: unknown;
+    periodEnd?: unknown;
+} | null | undefined;
+
+/**
+ * Effective remaining for one scan bucket, capped at its own limit.
+ * A missing/expired period or an invalid remaining value means the bucket
+ * has logically reset to its full limit.
+ */
+export function effectiveScanBucketRemaining(
+    bucket: ScanCreditBucket,
+    limit: number,
+    now: Date = new Date(),
+): number {
+    const periodEndMs = toEpochMs(bucket?.periodEnd);
+    const remaining = bucket?.remaining;
+    if (
+        periodEndMs === null ||
+        now.getTime() >= periodEndMs ||
+        typeof remaining !== "number" ||
+        !Number.isFinite(remaining) ||
+        remaining < 0
+    ) {
+        return limit;
+    }
+    return Math.min(remaining, limit);
+}
+
+export type CombinedScanPool = {
+    unlimited: boolean;
+    /** Per-bucket effective remaining, each capped at its own limit. */
+    snapshotRemaining: number;
+    previewRemaining: number;
+    /** Combined remaining; null when unlimited. */
+    remaining: number | null;
+    /** Combined monthly limit (sum of bucket limits); null when unlimited. */
+    monthlyLimit: number | null;
+};
+
+/**
+ * Combined snapshot+preview pool from the two stored buckets. Unlimited
+ * when either bucket limit is 0.
+ */
+export function combinedScanPool(args: {
+    snapshotBucket: ScanCreditBucket;
+    previewBucket: ScanCreditBucket;
+    snapshotLimit: number;
+    previewLimit: number;
+    now?: Date;
+}): CombinedScanPool {
+    const { snapshotLimit, previewLimit } = args;
+    if (snapshotLimit === 0 || previewLimit === 0) {
+        return {
+            unlimited: true,
+            snapshotRemaining: 0,
+            previewRemaining: 0,
+            remaining: null,
+            monthlyLimit: null,
+        };
+    }
+    const now = args.now ?? new Date();
+    const snapshotRemaining = effectiveScanBucketRemaining(args.snapshotBucket, snapshotLimit, now);
+    const previewRemaining = effectiveScanBucketRemaining(args.previewBucket, previewLimit, now);
+    return {
+        unlimited: false,
+        snapshotRemaining,
+        previewRemaining,
+        remaining: snapshotRemaining + previewRemaining,
+        monthlyLimit: snapshotLimit + previewLimit,
+    };
+}
+
+export type CombinedScanDeduction = {
+    ok: boolean;
+    snapshotRemaining: number;
+    previewRemaining: number;
+    remaining: number;
+};
+
+/**
+ * Deduct a scan cost from the combined pool, snapshot bucket first, then
+ * preview. On insufficient combined balance nothing is deducted and the
+ * bucket balances are returned unchanged (normalized).
+ */
+export function deductFromCombinedScanPool(
+    snapshotRemaining: number,
+    previewRemaining: number,
+    cost: number,
+): CombinedScanDeduction {
+    const snapshot = Math.max(0, snapshotRemaining);
+    const preview = Math.max(0, previewRemaining);
+    const remaining = snapshot + preview;
+    if (remaining < cost) {
+        return { ok: false, snapshotRemaining: snapshot, previewRemaining: preview, remaining };
+    }
+    const fromSnapshot = Math.min(snapshot, cost);
+    const nextSnapshot = snapshot - fromSnapshot;
+    const nextPreview = preview - (cost - fromSnapshot);
+    return {
+        ok: true,
+        snapshotRemaining: nextSnapshot,
+        previewRemaining: nextPreview,
+        remaining: nextSnapshot + nextPreview,
+    };
+}
+
+/**
  * Monthly credit check using the shared table.
  *
  * `usedThisMonth` must be the count of *credits* used for the current

@@ -152,7 +152,7 @@ export default function KlonerVercelEulaPage() {
                         number="6"
                         title="Credits, Billing, and Usage Limits"
                         body={[
-                            "Your use of the Kloner + Vercel integration may consume Kloner preview credits and may also incur charges from Vercel according to your Vercel plan and usage.",
+                            "Your use of the Kloner + Vercel integration may consume Kloner scan credits and may also incur charges from Vercel according to your Vercel plan and usage.",
                             "Kloner is not responsible for any charges, overages, or billing disputes with Vercel. Any billing issues related to Vercel must be resolved directly with Vercel.",
                             "Kloner may enforce its own usage limits, credit-based restrictions, or feature gating on the integration (for example, limiting deployment frequency or project count by tier).",
                         ]}

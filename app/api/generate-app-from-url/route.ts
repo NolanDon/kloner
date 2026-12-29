@@ -284,11 +284,11 @@ export async function POST(req: NextRequest) {
           name,
           reason: "preview_credits_exhausted",
           statusCode: 429,
-          backendMessage: `Remaining preview credits: ${peek.remaining ?? "unknown"}`,
+          backendMessage: `Remaining scan credits: ${peek.remaining ?? "unknown"}`,
         }).catch(() => null);
         return NextResponse.json(
           {
-            error: "Monthly preview limit reached for your plan.",
+            error: "Monthly scan limit reached for your plan.",
             code: "PREVIEW_CREDITS_EXHAUSTED",
             reason: "preview_credits_exhausted",
             remaining: peek.remaining,
@@ -309,7 +309,7 @@ export async function POST(req: NextRequest) {
         statusCode: 503,
       }).catch(() => null);
       return NextResponse.json(
-        { error: "Unable to check preview credits. Try again shortly." },
+        { error: "Unable to check scan credits. Try again shortly." },
         { status: 503 }
       );
     }

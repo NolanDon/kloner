@@ -553,7 +553,9 @@ function isScreenshotCreditLimitResponse(status: number, payload: any): boolean 
 
     return (
         errorText.includes("monthly snapshot limit reached") ||
+        errorText.includes("monthly scan limit reached") ||
         errorText.includes("screenshot credits") ||
+        errorText.includes("scan credits") ||
         reasonText === "snapshot_credits_exhausted" ||
         reasonText === "monthly_snapshot_limit" ||
         reasonText === "snapshot_credit_limit" ||
@@ -1428,10 +1430,8 @@ type MiniDashboardEntryProps = {
     stripeCancelAtPeriodEnd?: boolean;
     billingState?: "free" | "active" | "trialing" | "trial_cancelled";
     userTier?: UserTier | "unknown";
-    screenshotRemaining?: number | null;
-    screenshotLimitDisplay?: string | number | null;
-    previewRemaining?: number | null;
-    previewLimitDisplay?: string | number | null;
+    scanRemaining?: number | null;
+    scanLimitDisplay?: string | number | null;
     editRemaining?: number | null;
     editLimitDisplay?: string | number | null;
     onManagePlan?: () => void;
@@ -1460,10 +1460,8 @@ function MiniDashboardEntry({
     stripeCancelAtPeriodEnd = false,
     billingState = "free",
     userTier = "unknown",
-    screenshotRemaining = null,
-    screenshotLimitDisplay = null,
-    previewRemaining = null,
-    previewLimitDisplay = null,
+    scanRemaining = null,
+    scanLimitDisplay = null,
     editRemaining = null,
     editLimitDisplay = null,
     onManagePlan,
@@ -1585,18 +1583,9 @@ function MiniDashboardEntry({
                         <span className="inline-flex items-center rounded-full bg-neutral-100 px-3.5 py-2 text-sm text-neutral-700">
                             Scan credits:&nbsp;
                             <span className="font-semibold text-neutral-900">
-                                {screenshotRemaining === null || !screenshotLimitDisplay
+                                {scanRemaining === null || !scanLimitDisplay
                                     ? "-"
-                                    : `${screenshotRemaining}/${screenshotLimitDisplay}`}
-                            </span>
-                        </span>
-
-                        <span className="inline-flex items-center rounded-full bg-neutral-100 px-3.5 py-2 text-sm text-neutral-700">
-                            Preview credits:&nbsp;
-                            <span className="font-semibold text-neutral-900">
-                                {previewRemaining === null || !previewLimitDisplay
-                                    ? "-"
-                                    : `${previewRemaining}/${previewLimitDisplay}`}
+                                    : `${scanRemaining}/${scanLimitDisplay}`}
                             </span>
                         </span>
 
@@ -4033,7 +4022,7 @@ const GhostGeneratePreviewCard = memo(function GhostGeneratePreviewCard({
                                                                 Website
                                                             </div>
                                                             <span className="inline-flex max-w-full items-center rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-800 whitespace-nowrap">
-                                                                15 preview credits
+                                                                15 scan credits
                                                             </span>
                                                         </div>
 
@@ -4095,7 +4084,7 @@ const GhostGeneratePreviewCard = memo(function GhostGeneratePreviewCard({
                                                                 Website
                                                             </div>
                                                             <span className="inline-flex max-w-full items-center rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-800 whitespace-nowrap">
-                                                                15 preview credits
+                                                                15 scan credits
                                                             </span>
                                                         </div>
 
@@ -6238,8 +6227,11 @@ export default function PreviewPage(): JSX.Element {
         const normalized = (message || "").toLowerCase();
         return (
             normalized.includes("monthly preview limit reached") ||
+            normalized.includes("monthly scan limit reached") ||
             normalized.includes("preview credits") && normalized.includes("limit") ||
-            normalized.includes("used all available preview credits")
+            normalized.includes("scan credits") && normalized.includes("limit") ||
+            normalized.includes("used all available preview credits") ||
+            normalized.includes("used all available scan credits")
         );
     }
 
@@ -6413,9 +6405,9 @@ export default function PreviewPage(): JSX.Element {
         };
 
         const buildValidationMessage = () => {
+            if (isPreviewCreditsExhausted || (errorMessage && isPreviewCreditsLimitErrorMessage(errorMessage))) return "Monthly scan limit reached for your plan.";
             if (errorMessage) return errorMessage;
             if (code === "BLOCKED_URL") return "This URL is blocked for site cloning. Please use a different URL.";
-            if (isPreviewCreditsExhausted) return "Monthly preview limit reached for your plan.";
             return "Please check the URL and try again.";
         };
 
@@ -7809,8 +7801,12 @@ export default function PreviewPage(): JSX.Element {
     // Denominators come from the same Firestore snapshot that produced the
     // remaining values. Deriving them from tier state instead let the two
     // disagree (Preview 0/90 free denominator, then 0/450 once tier landed).
-    const screenshotLimitDisplay = credits.screenshotLimit;
-    const previewLimitDisplay = credits.previewLimit;
+    // One combined scan pool: screenshot + preview buckets share a single
+    // Scan credits balance (Pro 550, Agency 1900, Free 190, trial 75).
+    const scanLimitDisplay =
+        credits.screenshotLimit !== null && credits.previewLimit !== null
+            ? credits.screenshotLimit + credits.previewLimit
+            : null;
 
     const editLimitDisplay =
         credits.editLimit && credits.editLimit > 0
@@ -8084,18 +8080,26 @@ export default function PreviewPage(): JSX.Element {
     // Simple accessors for UI
     const screenshotRemaining = credits.screenshotRemaining;
     const previewRemaining = credits.previewRemaining;
+    const scanRemaining =
+        screenshotRemaining !== null && previewRemaining !== null
+            ? screenshotRemaining + previewRemaining
+            : null;
     const editRemaining = credits.editRemaining;
 
-    function canUseScreenshotCredit(): boolean {
+    // Screenshot and preview spend from the same combined scan pool, so
+    // both client gates check the combined balance, not one bucket.
+    function canUseScanCredit(): boolean {
         if (freeFirstScanEligible === true) return true; // Option A free first scan
-        if (screenshotRemaining === null) return true; // unlimited
-        return screenshotRemaining > 0;
+        if (scanRemaining === null) return true; // unlimited
+        return scanRemaining > 0;
+    }
+
+    function canUseScreenshotCredit(): boolean {
+        return canUseScanCredit();
     }
 
     function canUsePreviewCredit(): boolean {
-        if (freeFirstScanEligible === true) return true; // Option A free first scan
-        if (previewRemaining === null) return true; // unlimited
-        return previewRemaining > 0;
+        return canUseScanCredit();
     }
 
     // Client credit gates block before any API call, so the server
@@ -8910,7 +8914,7 @@ export default function PreviewPage(): JSX.Element {
             trackScanCreditGateFailed("preview_credits_exhausted");
             setErr("");
             setInfo("");
-            push("You have used all available preview credits for this month.", "warn");
+            push("You have used all available scan credits for this month.", "warn");
             setShowCreditsPaywall("preview");
             return;
         }
@@ -9649,7 +9653,7 @@ export default function PreviewPage(): JSX.Element {
                             /redirect(ed)? to a different domain|cross.?domain redirect/i.test(serverError);
                         const uiError =
                             creditLimitResponse
-                                ? "Monthly snapshot limit reached for your plan."
+                                ? "Monthly scan limit reached for your plan."
                                 : res.status === 502
                                     ? "This URL failed to process. Please try again."
                                     : "Sorry, we were not able to process this URL. Please ensure it is accessible before trying again.";
@@ -9679,7 +9683,7 @@ export default function PreviewPage(): JSX.Element {
 
                         const nextUiError =
                             creditLimitResponse
-                                ? (serverError || uiError)
+                                ? uiError
                                 : looksCrossDomainRedirect
                                     ? "This URL redirected to a different domain and was stopped for safety. Please use the final destination URL directly."
                                     : looksBlocked
@@ -11784,7 +11788,7 @@ export default function PreviewPage(): JSX.Element {
             if (!canUseScreenshotCredit()) {
                 setErr("");
                 setInfo("");
-                push("You have used all available screenshot credits for this month.", "warn");
+                push("You have used all available scan credits for this month.", "warn");
                 setShowCreditsPaywall(stripeStatus === "trialing" ? "trial_snapshot" : "screenshot");
                 return;
             }
@@ -11906,7 +11910,7 @@ export default function PreviewPage(): JSX.Element {
             if (!canUsePreviewCredit()) {
                 trackScanCreditGateFailed("preview_credits_exhausted");
                 push(
-                    "You have used all available preview credits for this month.",
+                    "You have used all available scan credits for this month.",
                     "warn",
                 );
                 setShowCreditsPaywall("preview");
@@ -12073,7 +12077,7 @@ export default function PreviewPage(): JSX.Element {
         if (!canUsePreviewCredit()) {
             trackScanCreditGateFailed("preview_credits_exhausted");
             push(
-                "You have used all available preview credits for this month on this plan.",
+                "You have used all available scan credits for this month on this plan.",
                 "warn",
             );
             setShowCreditsPaywall("preview");
@@ -12124,18 +12128,21 @@ export default function PreviewPage(): JSX.Element {
             }
 
             if (r.status === 429 || j?.code === "PREVIEW_CREDITS_EXHAUSTED" || j?.reason === "preview_credits_exhausted") {
-                const previewLimitMessage =
-                    String(j?.userMessage || j?.message || j?.error || "Monthly preview limit reached for your plan.").trim() ||
-                    "Monthly preview limit reached for your plan.";
-                setErr(previewLimitMessage);
+                const rawLimitMessage =
+                    String(j?.userMessage || j?.message || j?.error || "").trim();
+                const scanLimitMessage =
+                    !rawLimitMessage || isPreviewCreditsLimitErrorMessage(rawLimitMessage)
+                        ? "Monthly scan limit reached for your plan."
+                        : rawLimitMessage;
+                setErr(scanLimitMessage);
                 setUrlProcessingFailure({
-                    message: previewLimitMessage,
+                    message: scanLimitMessage,
                     url: targetUrl || null,
                     at: Date.now(),
                 });
                 setUrlProcessingHandoff((current) => current ? {
                     ...current,
-                    errorMessage: previewLimitMessage,
+                    errorMessage: scanLimitMessage,
                     phase: "error",
                     phaseStartedAt: current.phaseStartedAt || Date.now(),
                 } : current);
@@ -14613,10 +14620,8 @@ export default function PreviewPage(): JSX.Element {
                         stripeCancelAtPeriodEnd={stripeCancelAtPeriodEnd}
                         billingState={billingState}
                         userTier={userTier}
-                        screenshotRemaining={screenshotRemaining}
-                        screenshotLimitDisplay={screenshotLimitDisplay}
-                        previewRemaining={previewRemaining}
-                        previewLimitDisplay={previewLimitDisplay}
+                        scanRemaining={scanRemaining}
+                        scanLimitDisplay={scanLimitDisplay}
                         editRemaining={editRemaining}
                         editLimitDisplay={editLimitDisplay}
                         onManagePlan={() => {
@@ -16548,13 +16553,13 @@ export default function PreviewPage(): JSX.Element {
                                 showCreditsPaywall === "early_generation"
                                     ? "This generation is paused until your account is upgraded."
                                     : showCreditsPaywall === "trial_snapshot"
-                                    ? `Your trial includes ${TRIAL_CREDIT_LIMITS.screenshotMonthly / 10} website scans each month. Upgrade to continue scanning.`
+                                    ? `Your trial includes ${TRIAL_CREDIT_LIMITS.screenshotMonthly + TRIAL_CREDIT_LIMITS.previewMonthly} scan credits each month. Upgrade to continue scanning.`
                                     : showCreditsPaywall === "trial_ai"
                                     ? `Your trial includes ${TRIAL_AI_EDIT_CHANGE_LIMIT} AI changes. Upgrade to keep using the AI agent.`
                                     : showCreditsPaywall === "screenshot"
                                     ? (
                                         <>
-                                            You have used all monthly screenshot credits.{" "}
+                                            You have used all monthly scan credits.{" "}
                                             <button
                                                 type="button"
                                                 onClick={() => setShowCreditsPaywall("screenshot")}
@@ -16568,15 +16573,15 @@ export default function PreviewPage(): JSX.Element {
                                     : showCreditsPaywall === "archive_size"
                                         ? "This website is too large for the Free plan. Upgrade to capture sites of this size."
                                         : showCreditsPaywall === "preview"
-                                        ? "You have used all monthly generation credits. Upgrade your plan to create more websites and unlock one-click deployment."
+                                        ? "You have used all monthly scan credits. Upgrade your plan to create more websites and unlock one-click deployment."
                                         : showCreditsPaywall === "deploy"
                                             ? "Deployment requires an active paid subscription and is not included in the free trial. Upgrading starts your paid plan and billing immediately."
                                             : "Publish your website live from the editor. Upgrade to unlock one-click deploy and higher monthly credits."
                             }
                             benefits={showCreditsPaywall === "trial_snapshot"
-                                ? [`${CREDIT_LIMITS.pro.screenshotMonthly / 10} website scans per month on Pro`, `${CREDIT_LIMITS.pro.editMonthly} AI edit credits each month`, "Unlock deployments and live URLs", "Download your website code", "Priority rendering and faster queues"]
+                                ? [`${CREDIT_LIMITS.pro.screenshotMonthly + CREDIT_LIMITS.pro.previewMonthly} scan credits per month on Pro`, `${CREDIT_LIMITS.pro.editMonthly} AI edit credits each month`, "Unlock deployments and live URLs", "Download your website code", "Priority rendering and faster queues"]
                                 : showCreditsPaywall === "trial_ai"
-                                    ? [`${CREDIT_LIMITS.pro.screenshotMonthly / 10} website scans per month on Pro`, `${CREDIT_LIMITS.pro.editMonthly} AI edit credits each month`, "Keep using the AI agent to edit your website", "Unlock deployments and live URLs", "Download your website code"]
+                                    ? [`${CREDIT_LIMITS.pro.screenshotMonthly + CREDIT_LIMITS.pro.previewMonthly} scan credits per month on Pro`, `${CREDIT_LIMITS.pro.editMonthly} AI edit credits each month`, "Keep using the AI agent to edit your website", "Unlock deployments and live URLs", "Download your website code"]
                                     : undefined}
                             secondaryLabel={showCreditsPaywall === "early_generation" ? "Not now — cancel scan" : undefined}
                             primaryLabel={adminPaywallPreview ? "Preview only — checkout disabled" : showCreditsPaywall === "deploy" || showCreditsPaywall === "trial_snapshot" || showCreditsPaywall === "trial_ai" || viewerBillsImmediately(billingState, hasSubscriptionHistory) ? BILLING_STARTS_TODAY_CTA : TRIAL_CTA_LABEL}
@@ -16626,7 +16631,7 @@ export default function PreviewPage(): JSX.Element {
                                         </h3>
                                     </div>
                                     <p className="text-sm text-neutral-600 mb-3">
-                                        Pro unlocks app generation, website publishing, and higher monthly generation credits.
+                                        Pro unlocks app generation, website publishing, and higher monthly scan credits.
                                     </p>
                                     <ul className="mb-4 list-disc list-inside text-sm text-neutral-700 space-y-1">
                                         <li>Create and deploy high performant apps and websites</li>

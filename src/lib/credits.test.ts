@@ -10,6 +10,10 @@ import {
     repairAiEditCreditsRemaining,
     sumCommittedAiEditUsage,
     isEffectiveTrialing,
+    monthlyLimitFor,
+    scanMonthlyLimitFor,
+    combinedScanPool,
+    deductFromCombinedScanPool,
 } from "./credits";
 
 describe("tierFromClaims", () => {
@@ -218,5 +222,138 @@ describe("isEffectiveTrialing", () => {
             tier,
             isEffectiveTrialing(data, now),
         )).toBe(286);
+    });
+});
+
+describe("scanMonthlyLimitFor (combined snapshot+preview pool)", () => {
+    it("sums the snapshot and preview limits", () => {
+        expect(scanMonthlyLimitFor("pro")).toBe(
+            monthlyLimitFor("pro", "screenshot") + monthlyLimitFor("pro", "preview"),
+        );
+        expect(scanMonthlyLimitFor("pro")).toBe(550);
+        expect(scanMonthlyLimitFor("agency")).toBe(1900);
+    });
+
+    it("sums the trial limits when trialing", () => {
+        expect(scanMonthlyLimitFor("pro", true)).toBe(75);
+    });
+
+    it("is 0 (unlimited) when either bucket limit is 0", () => {
+        expect(scanMonthlyLimitFor("enterprise")).toBe(0);
+    });
+});
+
+describe("combinedScanPool", () => {
+    const now = new Date("2026-12-15T00:00:00Z");
+    const future = new Date("2026-12-31T00:00:00Z");
+    const past = new Date("2026-11-30T00:00:00Z");
+
+    it("sums effective remaining, each bucket capped at its own limit", () => {
+        const pool = combinedScanPool({
+            snapshotBucket: { remaining: 999, periodEnd: future },
+            previewBucket: { remaining: 40, periodEnd: future },
+            snapshotLimit: 100,
+            previewLimit: 450,
+            now,
+        });
+        expect(pool).toEqual({
+            unlimited: false,
+            snapshotRemaining: 100,
+            previewRemaining: 40,
+            remaining: 140,
+            monthlyLimit: 550,
+        });
+    });
+
+    it("counts an expired bucket as full and a live bucket as stored", () => {
+        const pool = combinedScanPool({
+            snapshotBucket: { remaining: 0, periodEnd: past },
+            previewBucket: { remaining: 5, periodEnd: future },
+            snapshotLimit: 100,
+            previewLimit: 450,
+            now,
+        });
+        expect(pool.snapshotRemaining).toBe(100);
+        expect(pool.previewRemaining).toBe(5);
+        expect(pool.remaining).toBe(105);
+    });
+
+    it("counts missing/invalid buckets as full", () => {
+        const pool = combinedScanPool({
+            snapshotBucket: null,
+            previewBucket: { remaining: -3, periodEnd: future },
+            snapshotLimit: 100,
+            previewLimit: 450,
+            now,
+        });
+        expect(pool.remaining).toBe(550);
+    });
+
+    it("accepts Firestore timestamp-like periodEnd", () => {
+        const pool = combinedScanPool({
+            snapshotBucket: { remaining: 10, periodEnd: { toDate: () => future } },
+            previewBucket: { remaining: 20, periodEnd: { seconds: Math.floor(future.getTime() / 1000) } },
+            snapshotLimit: 100,
+            previewLimit: 450,
+            now,
+        });
+        expect(pool.remaining).toBe(30);
+    });
+
+    it("is unlimited when either limit is 0", () => {
+        for (const [snapshotLimit, previewLimit] of [[0, 450], [100, 0], [0, 0]] as const) {
+            const pool = combinedScanPool({
+                snapshotBucket: { remaining: 0, periodEnd: future },
+                previewBucket: { remaining: 0, periodEnd: future },
+                snapshotLimit,
+                previewLimit,
+                now,
+            });
+            expect(pool.unlimited).toBe(true);
+            expect(pool.remaining).toBeNull();
+            expect(pool.monthlyLimit).toBeNull();
+        }
+    });
+});
+
+describe("deductFromCombinedScanPool", () => {
+    it("deducts a snapshot cost (10) from the snapshot bucket first", () => {
+        expect(deductFromCombinedScanPool(100, 450, 10)).toEqual({
+            ok: true, snapshotRemaining: 90, previewRemaining: 450, remaining: 540,
+        });
+    });
+
+    it("deducts a preview cost (15) from the snapshot bucket first", () => {
+        expect(deductFromCombinedScanPool(100, 450, 15)).toEqual({
+            ok: true, snapshotRemaining: 85, previewRemaining: 450, remaining: 535,
+        });
+    });
+
+    it("spills into the preview bucket when snapshot runs out mid-cost", () => {
+        expect(deductFromCombinedScanPool(5, 450, 15)).toEqual({
+            ok: true, snapshotRemaining: 0, previewRemaining: 440, remaining: 440,
+        });
+    });
+
+    it("lets preview spend snapshot credits and snapshot spend preview credits", () => {
+        // Preview empty, snapshot covers a 15-credit preview op.
+        expect(deductFromCombinedScanPool(20, 0, 15).ok).toBe(true);
+        // Snapshot empty, preview covers a 10-credit snapshot op.
+        expect(deductFromCombinedScanPool(0, 20, 10)).toEqual({
+            ok: true, snapshotRemaining: 0, previewRemaining: 10, remaining: 10,
+        });
+    });
+
+    it("deducts nothing when the combined balance is below the cost", () => {
+        expect(deductFromCombinedScanPool(5, 9, 15)).toEqual({
+            ok: false, snapshotRemaining: 5, previewRemaining: 9, remaining: 14,
+        });
+        expect(deductFromCombinedScanPool(0, 0, 10).ok).toBe(false);
+    });
+
+    it("allows spending the exact combined balance", () => {
+        expect(deductFromCombinedScanPool(5, 10, 15)).toEqual({
+            ok: true, snapshotRemaining: 0, previewRemaining: 0, remaining: 0,
+        });
     });
 });

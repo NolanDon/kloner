@@ -52,13 +52,13 @@ const TIERS = [
         name: "Pro",
         price: "$29",
         period: "/month",
-        blurb: "For shipping real client work fast. 100 screenshot credits, 450 preview credits, and 300 AI credits a month, up to 10 pages per build, and priority support.",
+        blurb: "For shipping real client work fast. 550 scan credits and 300 AI credits a month, up to 10 pages per build, and priority support.",
     },
     {
         name: "Agency",
         price: "$99",
         period: "/year",
-        blurb: "For higher volume teams managing multiple projects. 400 screenshot credits, 1500 preview credits, and 1200 AI credits a month, up to 15 pages per build, and priority support.",
+        blurb: "For higher volume teams managing multiple projects. 1900 scan credits and 1200 AI credits a month, up to 15 pages per build, and priority support.",
     },
 ];
 

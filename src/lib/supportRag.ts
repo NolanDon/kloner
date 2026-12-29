@@ -36,11 +36,11 @@ export const SUPPORT_KNOWLEDGE_DOCS: SupportDoc[] = [
     },
     {
         id: "pricing-and-trial",
-        text: "Pricing (kloner.app/price): Free $0 forever with limited preview credits. Pro $29.00/month with a 7-day free trial for eligible new accounts, then $29.00/month, cancel anytime, secure checkout via Stripe. Agency $99/year, billed yearly, cancel anytime. Pro includes 100 screenshot credits (10 site captures/month), 400 preview credits (25 site generations/month), and 300 monthly AI credits. Agency includes 400 screenshot credits, 1500 preview credits, and 1200 monthly AI credits. Always cite kloner.app/price for current pricing.",
+        text: "Pricing (kloner.app/price): Free $0 forever with 190 scan credits a month. Pro $29.00/month with a 7-day free trial for eligible new accounts, then $29.00/month, cancel anytime, secure checkout via Stripe. Agency $99/year, billed yearly, cancel anytime. The trial includes 75 scan credits. Pro includes 550 scan credits a month and 300 monthly AI credits. Agency includes 1900 scan credits a month and 1200 monthly AI credits. Always cite kloner.app/price for current pricing.",
     },
     {
         id: "credits-and-topup",
-        text: "Credits: there are screenshot/scan credits (a scan capture costs 10), preview credits for site generations, and AI credits for editor AI edits and Ask. Balances and limits show on the dashboard and in Settings under usage. AI credit top-up: 400 credits for $40.00 one-time ($0.10 per credit, never expires) from Add credits in the editor or kloner.app/topup. A paid plan is needed before top-up. If credits look wrong, ask for a screenshot of Settings usage and the exact action that charged them.",
+        text: "Credits: scan credits cover site captures (10 per scan) and site generations (15 per generation) from one combined balance, and AI credits cover editor AI edits and Ask. Balances and limits show on the dashboard and in Settings under usage. AI credit top-up: 400 credits for $40.00 one-time ($0.10 per credit, never expires) from Add credits in the editor or kloner.app/topup. A paid plan is needed before top-up. If credits look wrong, ask for a screenshot of Settings usage and the exact action that charged them.",
     },
     {
         id: "editor-edits-and-ask",

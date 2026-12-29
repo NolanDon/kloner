@@ -80,7 +80,7 @@ export default function DocsPage() {
               <SectionHeader
                 eyebrow="Monthly usage"
                 title="Credits"
-                description="Preview credits and AI credits reset on the 1st of every month."
+                description="Scan credits and AI credits reset on the 1st of every month."
               />
 
               <div className="mt-6 grid gap-5 md:grid-cols-[1.15fr,0.85fr]">
@@ -91,12 +91,12 @@ export default function DocsPage() {
                   <div className="space-y-3 text-[12px] text-neutral-700">
                     <div className="rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5">
                       <span className="font-semibold text-neutral-900">
-                        When you scan a URL: 10 screenshot credits
+                        When you scan a URL: 10 scan credits
                       </span>
                     </div>
                     <div className="rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5">
                       <span className="font-semibold text-neutral-900">
-                        When you generate a website: 15 preview credits
+                        When you generate a website: 15 scan credits
                       </span>
                     </div>
                     <div className="rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5">
@@ -119,7 +119,7 @@ export default function DocsPage() {
                     <span className="inline-flex min-h-9 items-center rounded-full bg-neutral-100 px-3 text-neutral-700">
                       Scan credits:&nbsp;
                       <span className="font-semibold text-neutral-900">
-                        9/10
+                        540/550
                       </span>
                     </span>
 
@@ -155,7 +155,7 @@ export default function DocsPage() {
                   highlight={false}
                   description="Try the flow without commitment."
                   bullets={[
-                    "Lower monthly usage",
+                    "190 scan credits a month",
                     "Full core editor access",
                     "Resets on the 1st",
                   ]}
@@ -167,7 +167,7 @@ export default function DocsPage() {
                   highlight
                   description="For solo founders and small teams."
                   bullets={[
-                    "Higher monthly usage",
+                    "550 scan credits a month",
                     "Faster iteration cadence",
                     "Advanced editor features",
                   ]}
@@ -179,7 +179,7 @@ export default function DocsPage() {
                   highlight={false}
                   description="For multi-project and client work."
                   bullets={[
-                    "Highest monthly usage",
+                    "1900 scan credits a month",
                     "Client pipeline friendly",
                     "Flexible agreements",
                   ]}

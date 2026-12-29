@@ -111,7 +111,7 @@ async function cloneCurrentTab(
   }
   if (account.preview.remaining !== null && account.preview.remaining < account.preview.cost) {
     throw new Error(
-      `This scan uses ${account.preview.cost} credits and you have ${account.preview.remaining} left. Top up in the app, then try again.`,
+      `This scan uses ${account.preview.cost} scan credits and you have ${account.preview.remaining} left. Top up in the app, then try again.`,
     );
   }
 

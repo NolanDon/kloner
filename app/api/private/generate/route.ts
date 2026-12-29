@@ -339,7 +339,7 @@ export async function POST(req: NextRequest) {
                     await releaseFreeScan();
                     return jsonNoStatusAlert(
                         {
-                            error: "Monthly snapshot limit reached for your plan.",
+                            error: "Monthly scan limit reached for your plan.",
                             code: "SNAPSHOT_CREDITS_EXHAUSTED",
                             remaining: peek.remaining,
                         },

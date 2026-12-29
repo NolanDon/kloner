@@ -33,7 +33,9 @@ export function getUserFacingUrlErrorMessage(input: UserFacingUrlErrorInput): st
         code === "monthly_snapshot_limit" ||
         code === "snapshot_credit_limit" ||
         text.includes("monthly snapshot limit") ||
-        text.includes("screenshot credits")
+        text.includes("monthly scan limit") ||
+        text.includes("screenshot credits") ||
+        text.includes("scan credits")
     ) {
         return "You’ve reached your monthly scan limit. Upgrade your plan or try again when your credits reset.";
     }

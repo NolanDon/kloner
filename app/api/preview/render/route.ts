@@ -185,7 +185,7 @@ export async function POST(req: NextRequest) {
                 if (!peek.ok || (peek.remaining !== null && peek.remaining < 1)) {
                     return jsonNoStatusAlert(
                         {
-                            error: "Monthly preview limit reached for your plan.",
+                            error: "Monthly scan limit reached for your plan.",
                             code: "PREVIEW_CREDITS_EXHAUSTED",
                             reason: "preview_credits_exhausted",
                             remaining: peek.remaining,
@@ -199,7 +199,7 @@ export async function POST(req: NextRequest) {
                     {
                         error:
                             e?.message ||
-                            "Unable to check preview credits. Try again shortly.",
+                            "Unable to check scan credits. Try again shortly.",
                     },
                     { status: 503 }
                 );

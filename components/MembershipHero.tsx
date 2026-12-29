@@ -9,7 +9,7 @@ import { useUrlOverlay } from "./UrlOverlayProvider";
 import { BASIC_MONTHLY_PRICE_USD } from "@/src/lib/billingAccess";
 
 const BULLETS = [
-    "Includes 400 preview credits per month",
+    "Includes 550 scan credits per month",
     "Free tier with lighter daily credit limits",
     "Clean export with code, assets, and routes",
     "Performance-Focused Architecture",
@@ -85,7 +85,7 @@ function RotatingCards() {
                     transition={{ delay: 0.1 }}
                 >
                     <span className="text-[11px] text-neutral-700">
-                        1 credit used (preview)
+                        1 credit used (scan)
                     </span>
                 </motion.div>
                 <div className="max-w-[72%] rounded-2xl px-3 py-2 text-sm shadow-sm bg-white text-neutral-800 border border-neutral-200">
@@ -126,7 +126,7 @@ function RotatingCards() {
         return (
             <CardShell>
                 <div className="absolute inset-0 flex flex-col justify-center gap-3 p-5">
-                    <Row text="400 preview credits / month on Pro" delay={0.05} />
+                    <Row text="550 scan credits / month on Pro" delay={0.05} />
                     <Row text="Credits reset every month" delay={0.25} />
                     <Row text="Failed runs do not use credits" delay={0.45} />
                     <Row text="You keep full control of exports" delay={0.65} />
@@ -260,7 +260,7 @@ export default function MembershipHero() {
                                 /month · cancel anytime
                             </div>
                             {/* <span className="ml-0 md:ml-2 inline-flex items-center rounded-full border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-neutral-800">
-                                400 preview credits / month (Pro)
+                                550 scan credits / month (Pro)
                             </span> */}
                             {/* <span className="inline-flex items-center rounded-full border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700">
                                 Free tier available with lighter limits

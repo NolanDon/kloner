@@ -49,9 +49,9 @@ const tiers: Tier[] = [
         price: "$0",
         period: "",
         highlight: false,
-        blurb: "Free preview credits every month and community templates to get started. Building pages needs a paid plan.",
+        blurb: "Free scan credits every month and community templates to get started. Building pages needs a paid plan.",
         topFeatures: [
-            "30 screenshot credits (3 site captures /mo)",
+            "190 scan credits /mo",
             "No website generations",
             "15 AI credits",
         ],
@@ -71,8 +71,7 @@ const tiers: Tier[] = [
         highlight: true,
         blurb: "For shipping real client work fast without rebuilding from scratch.",
         topFeatures: [
-            "100 screenshot credits (10 site captures /mo)",
-            "400 preview credits (25 site generations /mo)",
+            "550 scan credits /mo",
             "AI editing support",
         ],
         allFeatures: [
@@ -97,8 +96,7 @@ const tiers: Tier[] = [
         highlight: false,
         blurb: "For higher volume teams managing multiple projects and iterations.",
         topFeatures: [
-            "400 screenshot credits (40 site captures /mo)",
-            "1500 preview credits (100 site generations /mo)",
+            "1900 scan credits /mo",
             "30 pages per generation + team seats",
         ],
         allFeatures: [
@@ -423,23 +421,20 @@ export default function PriceClient(): JSX.Element {
                                 (isAgency && loadingPlan === "agency");
                             const rows = isPro
                                 ? [
-                                      { label: "Screenshot credits", value: "100 / month" },
-                                      { label: "Preview credits", value: "450 / month" },
+                                      { label: "Scan credits", value: "550 / month" },
                                       { label: "AI credits", value: "300 / month" },
                                       { label: "Pages per build", value: "10" },
                                       { label: "Support", value: "Priority" },
                                   ]
                                 : isAgency
                                     ? [
-                                          { label: "Screenshot credits", value: "400 / month" },
-                                          { label: "Preview credits", value: "1500 / month" },
+                                          { label: "Scan credits", value: "1900 / month" },
                                           { label: "AI credits", value: "1200 / month" },
                                           { label: "Pages per build", value: "15" },
                                           { label: "Support", value: "Priority" },
                                       ]
                                     : [
-                                          { label: "Screenshot credits", value: "30 / month" },
-                                          { label: "Preview credits", value: "90 / month" },
+                                          { label: "Scan credits", value: "190 / month" },
                                           { label: "AI credits", value: "2 / month" },
                                           { label: "Pages per build", value: "0" },
                                           { label: "Support", value: "Community" },

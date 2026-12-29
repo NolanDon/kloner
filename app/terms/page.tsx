@@ -295,7 +295,7 @@ export default function TermsPage(): JSX.Element {
                             </h2>
                             <p className="mt-2">
                                 Kloner may offer free and paid plans with different limits on
-                                usage, such as the number of previews, screenshots, or projects
+                                usage, such as scan credits, AI credits, or the number of projects
                                 you can create. Any such limits are described in your account
                                 or on the pricing page and may change from time to time.
                             </p>

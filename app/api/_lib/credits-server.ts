@@ -1,9 +1,11 @@
 // src/app/_lib/credits-server.ts
 import admin from "firebase-admin";
 import {
+    combinedScanPool,
+    deductFromCombinedScanPool,
     monthlyLimitFor,
+    scanMonthlyLimitFor,
     type UserTier,
-    type CreditKind as CoreCreditKind,
 } from "@/src/lib/credits";
 
 type ServerCreditKind = "preview" | "snapshot";
@@ -48,15 +50,6 @@ function getActiveCreditsOverride(data: any, now: Date): { tier: UserTier; until
             : "free";
 
     return { tier, until };
-}
-
-/**
- * Map server terminology to core credit kinds:
- *  - "preview"  => "preview"
- *  - "snapshot" => "screenshot"
- */
-function toCoreKind(kind: ServerCreditKind): CoreCreditKind {
-    return kind === "preview" ? "preview" : "screenshot";
 }
 
 /**
@@ -111,15 +104,23 @@ function getCreditsBucket(
 }
 
 /**
- * Dumb-simple helper to get the field name we write back to.
+ * Combined scan pool limits for the effective tier. Snapshot and preview
+ * are one pool: the monthly limit is the sum of both bucket limits, and
+ * the pool is unlimited (0) when either bucket limit is 0.
  */
-function getCreditsFieldName(kind: ServerCreditKind): string {
-    return kind === "preview" ? "credits.preview" : "credits.snapshot";
+function scanPoolLimits(effectiveTier: UserTier, trialing: boolean) {
+    return {
+        snapshotLimit: monthlyLimitFor(effectiveTier, "screenshot", trialing),
+        previewLimit: monthlyLimitFor(effectiveTier, "preview", trialing),
+        combinedLimit: scanMonthlyLimitFor(effectiveTier, trialing),
+    };
 }
 
 /**
- * Read-only check of a user's monthly credits.
- * Source of truth is ALWAYS the nested map:
+ * Read-only check of a user's combined scan credits (snapshot + preview
+ * buckets summed, each capped at its own limit, expired buckets counting
+ * as full). `kind` only sets the cost the balance must cover:
+ * snapshot 10, preview 15. Source of truth is the nested map:
  *
  *   credits.preview
  *   credits.snapshot
@@ -137,89 +138,45 @@ export async function peekUserCredit(
     const data = snap.exists ? ((snap.data() as any) || {}) : {};
     const override = getActiveCreditsOverride(data, now);
     const effectiveTier = override?.tier || tier;
-
-    const coreKind = toCoreKind(kind);
     const trialing = !override && data.stripeStatus === "trialing";
-    const defaultLimit = monthlyLimitFor(effectiveTier, coreKind, trialing);
+    const { snapshotLimit, previewLimit, combinedLimit } = scanPoolLimits(effectiveTier, trialing);
     const cost = creditCost(kind);
 
-    // Unlimited tier
-    if (defaultLimit === 0) {
-        return {
-            ok: true,
-            remaining: null,
-            monthlyLimit: null,
-        };
+    // Unlimited when either bucket limit is 0.
+    if (combinedLimit === 0) {
+        return { ok: true, remaining: null, monthlyLimit: null };
     }
 
-    // No doc => full allowance
-    if (!snap.exists) {
-        return {
-            ok: defaultLimit >= cost,
-            remaining: defaultLimit,
-            monthlyLimit: defaultLimit,
-        };
-    }
-
-    const bucket = getCreditsBucket(snap, kind);
-
-    console.log("[credits] peekUserCredit bucket", {
-        uid,
-        kind,
-        bucket,
+    const pool = combinedScanPool({
+        snapshotBucket: getCreditsBucket(snap, "snapshot"),
+        previewBucket: getCreditsBucket(snap, "preview"),
+        snapshotLimit,
+        previewLimit,
+        now,
     });
 
-    const periodEndTs = bucket.periodEnd;
-    const periodEndDate: Date | null =
-        periodEndTs && typeof periodEndTs.toDate === "function"
-            ? (periodEndTs.toDate() as Date)
-            : null;
-
-    let remaining: number;
-
-    // If expired, missing, or invalid -> full reset (logically)
-    if (
-        !periodEndDate ||
-        now >= periodEndDate ||
-        typeof bucket.remaining !== "number" ||
-        bucket.remaining < 0
-    ) {
-        remaining = defaultLimit;
-        console.log("[credits] peekUserCredit reset logical bucket", {
-            uid,
-            kind,
-            periodEndDate,
-            bucketRemaining: bucket.remaining,
-            remaining,
-        });
-    } else {
-        // Cap existing remaining to the effective tier limit (important when downgrading mid-period).
-        remaining = Math.min(bucket.remaining, defaultLimit);
-        console.log("[credits] peekUserCredit use existing", {
-            uid,
-            kind,
-            periodEndDate,
-            remaining,
-        });
-    }
+    console.log("[credits] peekUserCredit combined pool", {
+        uid,
+        kind,
+        snapshotRemaining: pool.snapshotRemaining,
+        previewRemaining: pool.previewRemaining,
+        remaining: pool.remaining,
+        monthlyLimit: pool.monthlyLimit,
+    });
 
     return {
-        ok: remaining >= cost,
-        remaining,
-        monthlyLimit: defaultLimit,
+        ok: (pool.remaining ?? 0) >= cost,
+        remaining: pool.remaining,
+        monthlyLimit: pool.monthlyLimit,
     };
 }
 
 /**
- * Atomic decrement of credits for one operation, with period reset.
- * Only touches:
- *
- *   credits.preview
- *   credits.snapshot
- *
- * It will only consume credits if the user has at least the full cost:
- *   - preview:  15
- *   - snapshot: 10
+ * Atomic decrement from the combined scan pool, with per-bucket period
+ * reset. Both snapshot (cost 10) and preview (cost 15) deduct from the
+ * combined balance, snapshot bucket first, then preview, and both buckets
+ * are written back with their own monthly limits. Only consumes when the
+ * combined balance covers the full cost.
  */
 export async function consumeUserCredit(
     uid: string,
@@ -228,16 +185,11 @@ export async function consumeUserCredit(
 ): Promise<PeekResult> {
     const db = admin.firestore();
     const userRef = db.collection("kloner_users").doc(uid);
-
-    const coreKind = toCoreKind(kind);
     const cost = creditCost(kind);
-
     const now = new Date();
     const periodEnd = currentPeriodEnd();
 
-    const fieldName = getCreditsFieldName(kind);
-
-    let finalRemaining = 0;
+    let finalRemaining: number | null = 0;
     let success = false;
     let finalMonthlyLimit: number | null = null;
 
@@ -247,112 +199,65 @@ export async function consumeUserCredit(
         const override = getActiveCreditsOverride(data, now);
         const effectiveTier = override?.tier || tier;
         const trialing = !override && data.stripeStatus === "trialing";
-        const limitForTier = monthlyLimitFor(effectiveTier, coreKind, trialing);
+        const { snapshotLimit, previewLimit, combinedLimit } = scanPoolLimits(effectiveTier, trialing);
 
-        // Capture for return payload (0 => unlimited, represented as null)
-        finalMonthlyLimit = limitForTier === 0 ? null : limitForTier;
-
-        // Unlimited tier: no writes, always ok
-        if (limitForTier === 0) {
-            finalRemaining = 0;
+        // Unlimited when either bucket limit is 0: no writes, always ok.
+        if (combinedLimit === 0) {
+            finalRemaining = null;
+            finalMonthlyLimit = null;
             success = true;
             return;
         }
+        finalMonthlyLimit = combinedLimit;
 
         const effectivePeriodEndDate = override?.until && override.until < periodEnd ? override.until : periodEnd;
         const periodEndTs = toFirestoreTsOrDate(effectivePeriodEndDate);
-        const bucket = getCreditsBucket(snap, kind);
 
-        console.log("[credits] consumeUserCredit txn bucket", {
-            uid,
-            kind,
-            bucket,
+        const pool = combinedScanPool({
+            snapshotBucket: getCreditsBucket(snap, "snapshot"),
+            previewBucket: getCreditsBucket(snap, "preview"),
+            snapshotLimit,
+            previewLimit,
+            now,
         });
+        const deduction = deductFromCombinedScanPool(
+            pool.snapshotRemaining,
+            pool.previewRemaining,
+            cost,
+        );
 
-        const bucketPeriodEndTs = bucket.periodEnd;
-        const bucketPeriodEndDate: Date | null =
-            bucketPeriodEndTs && typeof bucketPeriodEndTs.toDate === "function"
-                ? (bucketPeriodEndTs.toDate() as Date)
-                : null;
-
-        let remaining: number;
-
-        // If no period, expired, or invalid remaining -> reset to full limit
-        if (
-            !bucketPeriodEndDate ||
-            now >= bucketPeriodEndDate ||
-            typeof bucket.remaining !== "number" ||
-            bucket.remaining < 0
-        ) {
-            remaining = limitForTier;
-            console.log("[credits] consumeUserCredit reset in txn", {
-                uid,
-                kind,
-                bucketPeriodEndDate,
-                bucketRemaining: bucket.remaining,
-                resetTo: remaining,
-            });
-        } else {
-            // Cap existing remaining to the effective tier limit (important when downgrading mid-period).
-            remaining = Math.min(bucket.remaining, limitForTier);
-            console.log("[credits] consumeUserCredit existing in txn", {
-                uid,
-                kind,
-                bucketPeriodEndDate,
-                remaining,
-            });
-        }
-
-        // Not enough to cover full cost -> do NOT consume
-        if (remaining < cost) {
-            finalRemaining = remaining;
-            success = false;
-
-            console.log("[credits] consumeUserCredit insufficient", {
-                uid,
-                kind,
-                remaining,
-                cost,
-            });
-
-            // Just persist a sane bucket; do NOT touch monthlyLimit other than keeping it at tier limit
-            tx.set(
-                userRef,
-                {
-                    [fieldName]: {
-                        remaining,
-                        monthlyLimit: limitForTier,
-                        periodEnd: periodEndTs,
-                    },
-                },
-                { merge: true }
-            );
-            return;
-        }
-
-        // Enough balance: consume full cost
-        remaining -= cost;
-        finalRemaining = remaining;
-        success = true;
-
-        console.log("[credits] consumeUserCredit debiting", {
+        console.log("[credits] consumeUserCredit combined pool", {
             uid,
             kind,
             cost,
-            remaining,
+            ok: deduction.ok,
+            snapshotRemaining: deduction.snapshotRemaining,
+            previewRemaining: deduction.previewRemaining,
+            remaining: deduction.remaining,
         });
 
+        // Persist both buckets either way: on success with the deduction
+        // applied, on insufficient balance with the normalized balances
+        // (expired buckets reset, over-limit balances capped).
         tx.set(
             userRef,
             {
-                [fieldName]: {
-                    remaining,
-                    monthlyLimit: limitForTier,
+                "credits.snapshot": {
+                    remaining: deduction.snapshotRemaining,
+                    monthlyLimit: snapshotLimit,
+                    periodEnd: periodEndTs,
+                },
+                "credits.preview": {
+                    remaining: deduction.previewRemaining,
+                    monthlyLimit: previewLimit,
                     periodEnd: periodEndTs,
                 },
             },
             { merge: true }
         );
+
+        finalRemaining = deduction.remaining;
+        success = deduction.ok;
     });
 
     return {
