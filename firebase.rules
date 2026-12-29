@@ -32,6 +32,35 @@ service cloud.firestore {
         );
     }
 
+
+    // Client-writable profile/activity fields on the user root doc.
+    // Billing, tier, Stripe, override and credit fields are server-only
+    // (Admin SDK bypasses rules); owners must never write them directly.
+    function klonerUserClientFields() {
+      return [
+        'createdAt', 'updatedAt',
+        'lastAppActivityAt', 'lastAppActivitySource',
+        'lastAppActivityReason', 'lastAppActivityClientAt',
+        'displayName', 'profileName', 'profileNameUpdatedAt',
+        'notificationPrefs', 'notificationPrefsUpdatedAt',
+        'notificationUnsubbedAt',
+        'affiliateRef', 'affiliateCapturedAt', 'affiliateSource',
+        'affiliateCode', 'affiliateCodeCapturedAt', 'affiliateCodeSource',
+        'affiliateLastSeenAt',
+        'acquisition', 'acquisitionAttachedAt',
+        'offers'
+      ];
+    }
+
+    function onlyClientFieldsOnCreate() {
+      return request.resource.data.keys().hasOnly(klonerUserClientFields());
+    }
+
+    function onlyClientFieldsOnUpdate() {
+      return request.resource.data.diff(resource.data)
+        .affectedKeys().hasOnly(klonerUserClientFields());
+    }
+
     /* ---------- AFFILIATES ---------- */
     match /affiliates/{affiliateRef} {
       allow read, write: if isAdmin();
@@ -49,8 +78,9 @@ service cloud.firestore {
     }
 
     match /affiliate_applications/{uid} {
-      allow create, read, update: if isSignedIn() && request.auth.uid == uid;
-      allow read, update, delete: if isAdmin();
+      // Written by the server apply route only; owners cannot self-approve.
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow create, update, delete: if isAdmin();
     }
 
     /* ---------- CONTENT ---------- */
@@ -73,7 +103,19 @@ service cloud.firestore {
 
     /* ---------- USERS ---------- */
     match /users/{userId} {
-      allow read, write: if isSignedIn() && request.auth.uid == userId;
+      // Legacy profile doc. Server reads tier/Stripe fields from here as a
+      // fallback, so owners may only write profile fields, never billing.
+      allow read: if isOwnerOrAdmin(userId);
+      allow create: if isOwner(userId)
+                    && request.resource.data.keys().hasOnly(
+                      ['createdAt', 'updatedAt', 'nickname', 'displayName',
+                       'profileName', 'photoURL']);
+      allow update: if isOwner(userId)
+                    && request.resource.data.diff(resource.data)
+                         .affectedKeys().hasOnly(
+                           ['createdAt', 'updatedAt', 'nickname', 'displayName',
+                            'profileName', 'photoURL']);
+      allow create, update, delete: if isAdmin();
     }
 
     match /subscribers/{subscriberId}/{document=**} {
@@ -106,7 +148,10 @@ service cloud.firestore {
     /* ---------- KLONER USERS ---------- */
     match /kloner_users/{userId} {
 
-      allow read, write: if isOwnerOrAdmin(userId);
+      allow read: if isOwnerOrAdmin(userId);
+      allow create: if isOwner(userId) && onlyClientFieldsOnCreate();
+      allow update: if isOwner(userId) && onlyClientFieldsOnUpdate();
+      allow create, update, delete: if isAdmin();
 
       // Keep owner/admin read access consistent for any nested user-private doc.
       // Writes remain controlled by explicit subcollection rules below.
