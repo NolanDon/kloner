@@ -240,10 +240,17 @@ export async function POST(req: NextRequest) {
             // Stored bucket may be minted under a different tier (e.g. free
             // bucket, Pro override): derive remaining from effective limit
             // minus inferred usage so override users are not blocked at 0.
-            const startRemaining =
+            const derivedStartRemaining =
                 active && existingRemaining !== null
                     ? repairAiEditCreditsRemaining(bucket, effectiveTier, committedUsage, finalIsTrialing) ?? existingRemaining
                     : limit + inferredBonus;
+            // trialAiChangesUsed is authoritative during trial (counter,
+            // modal, trial gate). A bucket minted under another tier can
+            // read 0 while 5/5 changes remain; floor at the promised
+            // changes so the banner state can never block a send.
+            const startRemaining = finalIsTrialing
+                ? Math.max(derivedStartRemaining, Math.max(0, TRIAL_AI_EDIT_CHANGE_LIMIT - trialChangesUsed) * cost + inferredBonus)
+                : derivedStartRemaining;
 
             if (startRemaining < cost) {
                 finalRemaining = Math.max(startRemaining, 0);
