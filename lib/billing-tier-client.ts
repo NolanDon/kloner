@@ -60,7 +60,7 @@ export async function fetchBillingTier(
         } catch {
             return null;
         } finally {
-            if (inflight === request) inflight = null;
+            if (myGeneration === generation) inflight = null;
         }
     })();
     inflight = request;
