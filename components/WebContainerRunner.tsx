@@ -33,6 +33,7 @@ import { getPreviewInspectionOrigin, readPreviewInspectionResult, readPreviewRun
 import { type PreviewRuntimeEvidence } from '../src/lib/previewRuntimeEvidence';
 import { inspectPreviewBundleAssets } from './previewBundleDiagnostics';
 import { buildPreviewIssueEvidence, compactPreviewIssueRuntime, summarizePreviewIssues } from './previewIssueSummary';
+import { trackMixpanel } from "@/lib/mixpanel";
 import { buildMissingFilesRequestBody, MISSING_FILES_BLANK_MESSAGE, MISSING_FILES_BLANK_TITLE, MISSING_FILES_NOTE, MISSING_FILES_REFETCH_LABEL, MISSING_FILES_REFETCHING_LABEL, missingFilesFromEvidence, type MissingFilesState } from './missingFilesNote';
 
 const getStoredContainerCode = async (appId: string, user: any): Promise<string | null> => {
@@ -3954,7 +3955,7 @@ export default function NavBar() {
               `Preview payload too large (HTTP 413). The generated app payload is about ${formatMb(estimatedRequestBytes)} and exceeds the API/request limit. Remove large assets or split content before retrying.`
             );
           } else {
-            throw new Error(errorMsg);
+            throw Object.assign(new Error(errorMsg), { status: response.status });
           }
         }
 
@@ -3966,7 +3967,7 @@ export default function NavBar() {
               `Preview payload too large (HTTP 413). The generated app payload is about ${formatMb(estimatedRequestBytes)} and exceeds the API/request limit. Remove large assets or split content before retrying.`
             );
           }
-          throw new Error(errorMsg);
+          throw Object.assign(new Error(errorMsg), { status: response.status });
         }
 
         const data = await response.json();
@@ -5165,7 +5166,9 @@ export default function NavBar() {
       } catch (err) {
         console.error('Error starting app:', err);
         const errorMessage = err instanceof Error ? err.message : 'Unknown error';
-        setError(errorMessage);
+        const errorStatus = typeof (err as any)?.status === 'number' ? (err as any).status : null;
+        // No setError yet: a retryable failure must not show the terminal
+        // card/banner while its retry is still pending (certainty rule).
         setCompileErrorState(null);
         setCurrentStatusData(null);
         lastBackendStatusRef.current = null;
@@ -5173,18 +5176,21 @@ export default function NavBar() {
         pollingRetryCountRef.current = 0; // Reset polling retry count
 
         // Classify error types for better retry logic
-        const isNetworkError = errorMessage.includes('Failed to fetch') ||
-          errorMessage.includes('NetworkError') ||
+        const lowerError = errorMessage.toLowerCase();
+        const isNetworkError = lowerError.includes('failed to fetch') ||
+          lowerError.includes('load failed') ||
+          lowerError.includes('networkerror') ||
           errorMessage.includes('ERR_') ||
           errorMessage.includes('net::');
 
-        const isServerError = errorMessage.includes('Failed to start app') ||
-          errorMessage.includes('500') ||
+        const isServerError = (errorStatus !== null && errorStatus >= 500) ||
+          /\b50[0-9]\b/.test(errorMessage) ||
+          errorMessage.includes('Failed to start app') ||
           errorMessage.includes('Internal Server Error') ||
           errorMessage.includes('We couldn\'t start the preview') ||
           errorMessage.includes('Please try again');
 
-        const isTimeout = errorMessage.includes('timeout') ||
+        const isTimeout = lowerError.includes('timeout') || errorStatus === 408 ||
           errorMessage.includes('did not become ready');
 
         const isProxyError = errorMessage.includes('Proxy endpoint') ||
@@ -5217,12 +5223,14 @@ export default function NavBar() {
         const maxTotalAttempts = 10; // Absolute maximum attempts across all retries
 
         // Retry logic for transient failures
-        if (startAttempt < maxRetries && isRetryable && !retryScheduledRef.current && totalAttemptsRef.current <= maxTotalAttempts) {
+        if (isRetryable && !retryScheduledRef.current && totalAttemptsRef.current <= maxRetries) {
           // Allow more retries for build errors (up to 3 instead of 2)
           const effectiveMaxRetries = isBuildError ? 3 : maxRetries;
 
-          if (startAttempt >= effectiveMaxRetries) {
+          if (totalAttemptsRef.current > effectiveMaxRetries) {
             console.log(`Max retries reached for ${isBuildError ? 'build' : 'other'} error, not retrying`);
+            setError(errorMessage); setCanRetry(true); setLoadingStatus('');
+            trackMixpanel('preview_error', { surface: 'editor', trigger: 'preview_start', app_id: appId, status: errorStatus ?? 'unknown', retryable: true });
           } else {
             // More graceful retry with longer delays: 5s, 15s (instead of 3s, 8s) to be less aggressive
             // Even longer delays for build errors: 10s, 30s
@@ -5233,7 +5241,12 @@ export default function NavBar() {
             console.log(`Retrying in ${retryDelay}ms... (attempt ${startAttempt + 1}/${effectiveMaxRetries})`);
             console.log(`Error type: ${isNetworkError ? 'Network' : isServerError ? 'Server' : isTimeout ? 'Timeout' : isProxyError ? 'Proxy' : isBuildError ? 'Build' : 'Unknown'}`);
 
-            setStartAttempt(prev => prev + 1);
+            // Do NOT setStartAttempt here: it is an effect dep, its cleanup
+            // cleared the retry timeout below and leaked retryScheduledRef,
+            // so the second failure was terminal with no retry (akim).
+            setError(null);
+            setIsLoading(true);
+            setLoadingStatus('Reconnecting preview…');
             setCanRetry(false); // Disable retry button during automatic retry
             retryScheduledRef.current = true;
 
@@ -5254,7 +5267,7 @@ export default function NavBar() {
               retry();
             }, retryDelay);
           }
-        } else if (startAttempt >= maxRetries || totalAttemptsRef.current > maxTotalAttempts) {
+        } else if (totalAttemptsRef.current > maxRetries || totalAttemptsRef.current > maxTotalAttempts) {
           let finalErrorMessage = `Failed after ${totalAttemptsRef.current} total attempts: ${errorMessage}`;
 
           if (totalAttemptsRef.current > maxTotalAttempts) {
@@ -5275,6 +5288,7 @@ export default function NavBar() {
 
           setError(finalErrorMessage);
           setCanRetry(true);
+          trackMixpanel('preview_error', { surface: 'editor', trigger: 'preview_start', app_id: appId, status: errorStatus ?? 'unknown', retryable: isRetryable });
           setLoadingStatus(''); // Clear loading status on final failure
         } else {
           // Non-retryable error
@@ -5292,11 +5306,12 @@ export default function NavBar() {
           }
 
           setError(finalErrorMessage);
-          setCanRetry(false);
+          setCanRetry(true);
+          trackMixpanel('preview_error', { surface: 'editor', trigger: 'preview_start', app_id: appId, status: errorStatus ?? 'unknown', retryable: false });
           setLoadingStatus(''); // Clear loading status on non-retryable error
         }
       } finally {
-        setIsLoading(false);
+        if (!retryScheduledRef.current) setIsLoading(false);
       }
     };
 
@@ -5315,6 +5330,7 @@ export default function NavBar() {
         clearTimeout(retryTimeoutRef.current);
         retryTimeoutRef.current = null;
       }
+      retryScheduledRef.current = false;
 
       // Clear any pending status polling
       if (statusPollTimeoutRef.current) {
@@ -5763,7 +5779,7 @@ export default function NavBar() {
   }, [appId, activePreviewUrl, previewDocumentLoad, showPreviewSurface, externalPreviewMode, isLoading, isPolling, connectingToExisting, isApplyRefreshing]);
   const showApplyRefreshingOverlay = showPreviewSurface && isApplyRefreshing;
   const terminalPreviewStatusData = terminalPreviewStatus ? (currentStatusData || lastBackendStatusRef.current || null) : null;
-  const showTerminalPreviewErrorCard = Boolean(error) || terminalPreviewStatus;
+  const showTerminalPreviewErrorCard = (Boolean(error) && !isLoading && !retryScheduledRef.current) || terminalPreviewStatus;
   const showManualRefreshOverlay = Boolean(isManualRefreshPending && !showPreviewSurface && !compileErrorState);
   useEffect(() => {
     if (!isManualRefreshPending) return;

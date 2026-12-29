@@ -15,6 +15,14 @@ export const TRIAL_CREDIT_LIMITS = {
 } as const;
 export const TRIAL_AI_EDIT_CHANGE_LIMIT = 5;
 
+/** Single source for the out-of-credits banner. Trial users are gated only
+ * by trial changes remaining, never by the aiEdits bucket, which can be
+ * minted under another tier and read 0 while trial changes remain. */
+export function shouldShowAiCreditsBanner(isTrialing: boolean, trialChangesRemaining: number | null, aiCreditsRemaining: number | null): boolean {
+    if (isTrialing) return trialChangesRemaining === 0;
+    return typeof aiCreditsRemaining === "number" && aiCreditsRemaining <= 0;
+}
+
 /**
  * Monthly credit limits per tier, tuned for cost-efficiency:
  *

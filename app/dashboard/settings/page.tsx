@@ -24,6 +24,7 @@ import { bootstrapServerSession, ensureSessionAndCsrf } from "@/lib/auth-client"
 import { fetchBillingTier, invalidateBillingTierCache } from "@/lib/billing-tier-client";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { useModal } from "@/components/ui/ModalContext";
+import { trackMixpanel } from "@/lib/mixpanel";
 
 const ACCENT = "#FF8D21";
 const VERCEL_INTEGRATION_SLUG =
@@ -1092,6 +1093,9 @@ export default function SettingsPage(): JSX.Element {
       setCancelFeedback("");
       // Refresh first: loadTier clears the banner states, so the result
       // message has to be set after it or it is wiped before it is seen.
+      if (!options?.acceptRetentionOffer) {
+        trackMixpanel("cancellation_completed", { surface: "settings", trigger: "cancel_subscription", reason: reason || "unspecified", feedback_provided: Boolean(feedback), on_trial: Boolean(onTrial) });
+      }
       await loadTier(undefined, true);
       setCancelSuccess(successMessage);
       setShowRetentionOffer(false);

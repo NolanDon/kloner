@@ -58,6 +58,7 @@ import { BASIC_MONTHLY_PRICE_USD } from "@/src/lib/billingAccess";
 import {
     TRIAL_AI_EDIT_CHANGE_LIMIT,
     deriveAiEditCreditsRemaining,
+    shouldShowAiCreditsBanner,
     resolveEffectiveTier,
     type UserTier,
 } from "@/src/lib/credits";
@@ -9554,7 +9555,7 @@ export default function AppBuilderEditorAgentChat({ appId, files, currentFile, o
                     </button> : null}
                 </div>
 
-                {typeof aiCreditsRemaining === "number" && aiCreditsRemaining <= 0 ? (
+                {shouldShowAiCreditsBanner(isTrialing, trialAiChangesRemaining, aiCreditsRemaining) ? (
                     <div className="mb-3 rounded-2xl border border-[#FF8D21]/20 bg-[#FF8D21]/8 px-4 py-3 shadow-sm">
                         <div className="text-sm font-semibold text-neutral-900">{creditsBanner.title}</div>
                         <p className="mt-1 text-xs leading-5 text-neutral-600">

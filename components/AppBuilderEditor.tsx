@@ -2155,8 +2155,24 @@ export default function AppBuilderEditor({
             }
             if (!hasLiveUser) {
                 await firebaseSignOut(auth).catch(() => null);
+            } else if (typeof window !== "undefined") {
+                // Live Firebase user + dead server cookie is not session
+                // expiry. Re-bootstrap and reload in place once; bouncing
+                // a signed-in trial user to /login churned akim.
+                const key = "kloner:session-rebootstrap";
+                if (!window.sessionStorage.getItem(key)) {
+                    window.sessionStorage.setItem(key, String(Date.now()));
+                    await bootstrapServerSession({ forceRefresh: true, minIntervalMs: 0, timeoutMs: 12_000, reason: "session_expired_recovery" }).catch(() => false);
+                    window.location.reload();
+                    return;
+                }
             }
         } finally {
+            if (auth?.currentUser && typeof window !== "undefined" && Date.now() - Number(window.sessionStorage.getItem("kloner:session-rebootstrap") || 0) < 5 * 60 * 1000) {
+                // Already reloaded once with a live user; do not loop to login.
+                sessionExpiredRedirectingRef.current = false;
+                return;
+            }
             const nextPath =
                 typeof window !== "undefined"
                     ? `${window.location.pathname}${window.location.search}`

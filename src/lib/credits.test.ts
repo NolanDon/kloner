@@ -171,3 +171,13 @@ describe("sumCommittedAiEditUsage", () => {
         expect(repairAiEditCreditsRemaining({ monthlyLimit: 300, remaining: 0 }, "pro", usage)).toBe(0);
     });
 });
+
+describe("shouldShowAiCreditsBanner", () => {
+    it("never shows trial banner while trial changes remain, even if bucket is 0", async () => {
+        const { shouldShowAiCreditsBanner } = await import("./credits");
+        expect(shouldShowAiCreditsBanner(true, 5, 0)).toBe(false);
+        expect(shouldShowAiCreditsBanner(true, 0, 15)).toBe(true);
+        expect(shouldShowAiCreditsBanner(false, null, 0)).toBe(true);
+        expect(shouldShowAiCreditsBanner(false, null, null)).toBe(false);
+    });
+});
