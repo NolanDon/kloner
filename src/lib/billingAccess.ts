@@ -57,15 +57,28 @@ export function viewerBillsImmediately(billingState: unknown, hasSubscriptionHis
  * on a pro tier; an unexpired manual paid override (comp) does pass, so
  * entitlement matches the Pro label and credit pools that honour it.
  */
-function overrideUntilMs(value: unknown): number | null {
+export function overrideUntilMs(value: unknown): number | null {
     if (value instanceof Date) return value.getTime();
-    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value === "number" && Number.isFinite(value)) {
+        // Admin grants have been written both as epoch ms and epoch
+        // seconds. A seconds value read as ms lands in 1970 and silently
+        // expires a live comp, so normalize by magnitude.
+        return value > 0 && value < 100_000_000_000 ? value * 1000 : value;
+    }
     if (typeof value === "string" && value.trim()) {
         const parsed = Date.parse(value);
         return Number.isFinite(parsed) ? parsed : null;
     }
     if (value && typeof value === "object") {
-        const candidate = value as { toDate?: unknown; seconds?: unknown; _seconds?: unknown };
+        const candidate = value as { toDate?: unknown; toMillis?: unknown; seconds?: unknown; _seconds?: unknown };
+        if (typeof candidate.toMillis === "function") {
+            try {
+                const ms = (candidate.toMillis as () => unknown).call(value);
+                return typeof ms === "number" && Number.isFinite(ms) ? ms : null;
+            } catch {
+                return null;
+            }
+        }
         if (typeof candidate.toDate === "function") {
             try {
                 const date = (candidate.toDate as () => unknown).call(value);

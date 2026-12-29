@@ -7,7 +7,7 @@ import {
 } from "../../_lib/billing";
 import { isStoredTierStale } from "../../_lib/tierFreshness";
 import { isEffectiveTrialing, monthlyLimitFor } from "@/src/lib/credits";
-import { canDeployProject, canDownloadProject } from "@/src/lib/billingAccess";
+import { canDeployProject, canDownloadProject, overrideUntilMs } from "@/src/lib/billingAccess";
 import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { getAdminDb } from "../../_lib/auth";
 import { getRequestCountry } from "../../_lib/earlyGenerationGate";
@@ -112,26 +112,37 @@ function hasSubscriptionHistory(data: any): boolean {
 
 function getActiveTierOverride(data: any, now: Date): UserTier | null {
     if (!data || typeof data !== "object") return null;
-    const rawTier = typeof data.tierOverrideTier === "string" ? data.tierOverrideTier : "";
-    const rawReason = typeof data.tierOverrideReason === "string" ? data.tierOverrideReason : "";
-    const reason = rawReason.trim().toLowerCase();
-    const until = toDateFromFirestoreTimestampLike(data.tierOverrideUntil);
     const stripeStatus = typeof data.stripeStatus === "string" ? data.stripeStatus.trim().toLowerCase() : "";
-    if (!rawTier) return null;
 
-    if (reason === "trial_cancelled") {
-        if (stripeStatus === "active") return null;
-        const t = rawTier.toLowerCase();
-        if (t === "free" || t === "pro" || t === "agency") return "free";
+    // Both override pairs count, credits first (same precedence as
+    // resolveEffectiveTier), and the expiry may be a Firestore
+    // Timestamp, its serialized {_seconds} form, epoch ms, epoch
+    // seconds, or an ISO string depending on which admin path wrote
+    // the grant. Reading only tierOverrideTier with a toDate() expiry
+    // made a credits-override comp fall through to the Stripe mirror,
+    // which reported trialing and locked deploy while download passed.
+    for (const [tierField, untilField, reasonField] of [
+        ["creditsOverrideTier", "creditsOverrideUntil", "creditsOverrideReason"],
+        ["tierOverrideTier", "tierOverrideUntil", "tierOverrideReason"],
+    ] as const) {
+        const rawTier = typeof data[tierField] === "string" ? data[tierField] : "";
+        if (!rawTier) continue;
+        const rawReason = typeof data[reasonField] === "string" ? data[reasonField] : "";
+        const reason = rawReason.trim().toLowerCase();
+
+        if (reason === "trial_cancelled") {
+            if (stripeStatus === "active") continue;
+            return "free";
+        }
+
+        const untilMs = overrideUntilMs(data[untilField]);
+        if (untilMs === null || !(now.getTime() < untilMs)) continue;
+
+        const t = rawTier.trim().toLowerCase();
+        if (t === "free" || t === "pro" || t === "agency") return t as UserTier;
         return "free";
     }
-
-    if (!until) return null;
-    if (!(now < until)) return null;
-
-    const t = rawTier.toLowerCase();
-    if (t === "free" || t === "pro" || t === "agency") return t as UserTier;
-    return "free";
+    return null;
 }
 
 export async function GET(req: NextRequest) {

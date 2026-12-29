@@ -54,4 +54,34 @@ describe("canDownloadProject/canDeployProject exact entitlement", () => {
         expect(canDeployProject({ tier: "pro", stripeStatus: "canceled", stripeSubscriptionId: "sub" })).toBe(false);
         expect(canDeployProject({ tier: "pro", stripeStatus: "active", stripeSubscriptionId: "sub" })).toBe(true);
     });
+
+    it("passes the comped test-account shape: pro label, raw trialing, override expiry in every stored form", async () => {
+        const { canDownloadProject, canDeployProject } = await import("./billingAccess");
+        const futureMs = Date.now() + 86_400_000;
+        // Exact live shape class: stored tier pro, underlying Stripe
+        // trialing with a subscription, Pro credit pools, and a manual
+        // paid override whose expiry may be a Firestore Timestamp, its
+        // serialized {_seconds} form, epoch ms, epoch seconds, or an ISO
+        // string depending on which admin path wrote it. Download passed
+        // server-side while deploy stayed paywalled, so both gates must
+        // accept every one of these.
+        const base = { tier: "pro", stripeStatus: "trialing", stripeSubscriptionId: "sub" };
+        for (const until of [
+            new Date(futureMs),
+            { seconds: Math.floor(futureMs / 1000), nanoseconds: 0 },
+            { _seconds: Math.floor(futureMs / 1000), _nanoseconds: 0 },
+            { toDate: () => new Date(futureMs) },
+            { toMillis: () => futureMs },
+            futureMs,
+            Math.floor(futureMs / 1000),
+            new Date(futureMs).toISOString(),
+        ]) {
+            expect(canDeployProject({ ...base, tierOverrideTier: "pro", tierOverrideUntil: until })).toBe(true);
+            expect(canDownloadProject({ ...base, tierOverrideTier: "pro", tierOverrideUntil: until })).toBe(true);
+            expect(canDeployProject({ ...base, creditsOverrideTier: "pro", creditsOverrideUntil: until })).toBe(true);
+        }
+        // Same shape with an expired override in seconds form stays locked.
+        const pastSec = Math.floor((Date.now() - 86_400_000) / 1000);
+        expect(canDeployProject({ ...base, tierOverrideTier: "pro", tierOverrideUntil: pastSec })).toBe(false);
+    });
 });

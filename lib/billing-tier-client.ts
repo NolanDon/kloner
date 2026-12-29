@@ -17,9 +17,18 @@ export type BillingTierResponse = Record<string, any>;
 const TTL_MS = 5 * 60_000;
 let cached: { data: BillingTierResponse; atMs: number } | null = null;
 let inflight: Promise<BillingTierResponse | null> | null = null;
+// Bumped on invalidation and on every forced fetch, so a request started
+// before an account switch (or before a forced recheck) can neither
+// repopulate the cache nor be handed to a forced caller. The old force
+// path returned whatever non-forced request happened to be inflight,
+// which is how a comped Pro deploy click kept reading a stale locked
+// response after reload while the server download gate passed.
+let generation = 0;
 
 export function invalidateBillingTierCache(): void {
     cached = null;
+    inflight = null;
+    generation += 1;
 }
 
 export async function fetchBillingTier(
@@ -28,10 +37,15 @@ export async function fetchBillingTier(
     if (!opts.force && cached && Date.now() - cached.atMs < TTL_MS) {
         return cached.data;
     }
-    if (inflight) return inflight;
-    inflight = (async () => {
+    if (!opts.force && inflight) return inflight;
+    const myGeneration = opts.force ? ++generation : generation;
+    const request = (async () => {
         try {
-            const res = await fetch("/api/billing/tier", {
+            // Forced reads are entitlement rechecks (deploy click,
+            // post-checkout): ask the route to refresh from Stripe
+            // instead of serving the 15-minute mirror, matching the
+            // download/deploy server gates that always refresh first.
+            const res = await fetch(opts.force ? "/api/billing/tier?refresh=1" : "/api/billing/tier", {
                 method: "GET",
                 credentials: "include",
                 cache: "no-store",
@@ -39,13 +53,16 @@ export async function fetchBillingTier(
             if (!res.ok) return null;
             const data = await res.json().catch(() => null);
             if (!data) return null;
-            cached = { data, atMs: Date.now() };
+            if (myGeneration === generation) {
+                cached = { data, atMs: Date.now() };
+            }
             return data;
         } catch {
             return null;
         } finally {
-            inflight = null;
+            if (inflight === request) inflight = null;
         }
     })();
-    return inflight;
+    inflight = request;
+    return request;
 }

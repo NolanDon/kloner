@@ -7146,8 +7146,29 @@ export default function AppBuilderEditor({
         // only a fresh canDeployProject !== true stays locked.
         let effectiveDeployLocked = deployLocked;
         if (effectiveDeployLocked) {
+            // Session first: the tier fetch has no CSRF/session bootstrap
+            // of its own, so a stale session cookie read as locked while
+            // download (which ensures session) passed.
+            await ensureSessionAndCsrf().catch(() => null);
             const freshBilling = await fetchBillingTier({ force: true }).catch(() => null);
             if (freshBilling?.canDeployProject === true || freshBilling?.canDownloadProject === true) {
+                effectiveDeployLocked = false;
+            }
+        }
+        if (effectiveDeployLocked) {
+            // Authoritative check, same sequence as code download:
+            // server refreshes from Stripe, re-reads the user doc, and
+            // answers canDeployProject. Only its 402 shows the paywall;
+            // a cached/mirrored tier response never locks deploy alone.
+            const csrf = await ensureSessionAndCsrf().catch(() => null);
+            const check = await fetch(`/api/app-builder/${encodeURIComponent(appId)}/deploy-paywall`, {
+                method: "POST",
+                credentials: "include",
+                headers: { "content-type": "application/json", ...(csrf ? { "x-csrf": csrf } : {}) },
+                cache: "no-store",
+                body: JSON.stringify({}),
+            }).catch(() => null);
+            if (check?.ok) {
                 effectiveDeployLocked = false;
             }
         }
