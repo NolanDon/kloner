@@ -23,6 +23,7 @@ import { WorkspaceAgentLoader } from "./WorkspaceAgentActivity";
 import { bootstrapServerSession, ensureSessionAndCsrf, resetAuthClientCaches } from "@/lib/auth-client";
 import { CONSENT_ACCEPTED_EVENT, createApiDebugHeaders, getMixpanelDebugContext, trackMixpanel } from "@/lib/mixpanel";
 import { shouldBypassEditorNavigationGuard } from "@/lib/editorNavigation";
+import { fetchBillingTier } from "@/lib/billing-tier-client";
 import { useVercelIntegration } from "@/src/hooks/useVercelIntegration";
 import { auth, db, storage } from "@/lib/firebase";
 import { BASIC_MONTHLY_PRICE_USD, BILLING_STARTS_TODAY_CTA, BILLING_STARTS_TODAY_NOTE, hasSubscriptionAccess, ONE_CLICK_UPGRADE_CHARGE_NOTE, TRIAL_CTA_LABEL, viewerBillsImmediately } from "@/src/lib/billingAccess";
@@ -7138,7 +7139,19 @@ export default function AppBuilderEditor({
         if (!app || isDeploying || deployInFlightRef.current) return;
         trackMixpanel("deploy_clicked", { surface: "editor", trigger: "deploy", app_id: appId, deploy_locked: deployLocked });
         deployInFlightRef.current = true;
-        if (deployLocked) {
+        // deployLocked starts true and comes from a 5-minute cached
+        // billing/tier response, so a comped Pro account can still read
+        // locked here while the download route (server-checked) passes.
+        // Recheck authoritatively on click before showing the paywall;
+        // only a fresh canDeployProject !== true stays locked.
+        let effectiveDeployLocked = deployLocked;
+        if (effectiveDeployLocked) {
+            const freshBilling = await fetchBillingTier({ force: true }).catch(() => null);
+            if (freshBilling?.canDeployProject === true || freshBilling?.canDownloadProject === true) {
+                effectiveDeployLocked = false;
+            }
+        }
+        if (effectiveDeployLocked) {
             if (deployPaywallEventAppIdRef.current !== appId) {
                 deployPaywallEventAppIdRef.current = appId;
                 void (async () => {

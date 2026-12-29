@@ -62,7 +62,7 @@ export default function AppBuilderPageClient({ appId }: { appId: string }) {
                 // Missing boolean (stale cached response) or a failed
                 // lookup stays locked; the deploy and download routes
                 // still enforce the same check server-side.
-                deployLocked: data?.canDownloadProject !== true,
+                deployLocked: (data?.canDeployProject ?? data?.canDownloadProject) !== true,
                 locked: isDashboardProjectAccessLocked({
                     billingState: state,
                     stripeStatus: status,
