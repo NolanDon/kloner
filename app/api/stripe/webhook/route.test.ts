@@ -323,6 +323,70 @@ describe("POST /api/stripe/webhook", () => {
     );
   });
 
+  it("invoice.paid syncs tier from the live subscription without subscription.updated", async () => {
+    const constructEvent = jest.fn(() => ({
+      id: "evt_paid",
+      type: "invoice.paid",
+      livemode: false,
+      data: {
+        object: {
+          id: "in_1",
+          status: "paid",
+          customer: "cus_1",
+          amount_paid: 2900,
+          currency: "usd",
+          payment_intent: "pi_1",
+          charge: "ch_1",
+          parent: { subscription_details: { subscription: "sub_1", metadata: {} } },
+          lines: { data: [{ price: { id: "price_live_pro" } }] },
+        },
+      },
+    }));
+    jest.doMock("stripe", () => ({
+      __esModule: true,
+      default: function StripeCtor() {
+        return {
+          subscriptions: {
+            list: async () => ({ data: [] }),
+            retrieve: async () => ({
+              id: "sub_1",
+              status: "active",
+              customer: "cus_1",
+              created: 100,
+              trial_end: 456,
+              cancel_at_period_end: false,
+              items: { data: [{ price: { id: "price_live_pro" }, current_period_end: 999 }] },
+            }),
+          },
+          webhooks: { constructEvent },
+          invoices: { retrieve: async () => ({}) },
+          charges: { retrieve: async () => ({ id: "ch_1", payment_intent: "pi_1", metadata: {} }) },
+          paymentIntents: { retrieve: async () => ({ id: "pi_1", metadata: {} }) },
+          customers: { retrieve: async () => ({ id: "cus_1", metadata: {} }) },
+        };
+      },
+    }));
+    getUidForStripeCustomer.mockResolvedValueOnce("uid_1");
+    const { POST } = await import("./route");
+    const req = {
+      headers: { get: (k: string) => (k === "stripe-signature" ? "sig" : null) },
+      text: async () => "{}",
+    } as any;
+    const res: any = await POST(req);
+    expect(res.status).toBe(200);
+    expect(setUserTierFromStripe).toHaveBeenCalledWith(
+      "uid_1",
+      "pro",
+      expect.objectContaining({
+        customerId: "cus_1",
+        subscriptionId: "sub_1",
+        priceId: "price_live_pro",
+        status: "active",
+        currentPeriodEnd: 999,
+      }),
+    );
+  });
+
   it.each(["checkout.session.expired", "checkout.session.async_payment_failed"])("%s sends a one-time recovery email for abandoned pro checkout", async (eventType) => {
     firestoreStore.set("kloner_users/uid_abc", {
       stripeCustomerId: "cus_abc",

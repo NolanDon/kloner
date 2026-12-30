@@ -1494,6 +1494,48 @@ export async function POST(req: NextRequest) {
             const paidTier = mapPriceToTier(
               typeof paidPriceId === "string" ? paidPriceId : null,
             );
+            // A paid invoice must upgrade the mirror on its own. Tier was
+            // previously synced only by customer.subscription.updated, so
+            // one missed or failed delivery left a paying customer showing
+            // Free/past_due (2026-12-30). Sync from the live subscription
+            // here too; both events firing is idempotent.
+            const paidSubscriptionId = getInvoiceSubscriptionId(invFull || inv);
+            if (paidSubscriptionId) {
+              const paidSub = await stripe.subscriptions.retrieve(paidSubscriptionId);
+              const paidSubPriceId =
+                typeof paidSub.items?.data?.[0]?.price?.id === "string"
+                  ? paidSub.items.data[0].price.id
+                  : paidPriceId;
+              const paidMappedTier = mapPriceToTier(
+                typeof paidSubPriceId === "string" ? paidSubPriceId : null,
+              );
+              const paidEffectiveTier = effectiveTierFromStripeSubscription({
+                mappedTier: paidMappedTier,
+                status: paidSub.status,
+                currentPeriodEnd:
+                  (paidSub as any).current_period_end ??
+                  paidSub.items?.data?.[0]?.current_period_end ??
+                  null,
+                trialEnd: (paidSub as any).trial_end ?? null,
+                cancelAtPeriodEnd: (paidSub as any).cancel_at_period_end ?? null,
+                created:
+                  typeof (paidSub as any).created === "number"
+                    ? (paidSub as any).created
+                    : null,
+              });
+              await setUserTierFromStripe(paidUid, paidEffectiveTier, {
+                customerId: paidCustomerId,
+                subscriptionId: paidSub.id,
+                priceId: typeof paidSubPriceId === "string" ? paidSubPriceId : null,
+                status: paidSub.status,
+                currentPeriodEnd:
+                  (paidSub as any).current_period_end ??
+                  paidSub.items?.data?.[0]?.current_period_end ??
+                  undefined,
+                trialEnd: (paidSub as any).trial_end ?? undefined,
+                cancelAtPeriodEnd: (paidSub as any).cancel_at_period_end ?? undefined,
+              });
+            }
             trackFunnelEventServer("subscription_paid", paidUid, {
               analytics_consent: hasStoredAnalyticsConsent(paidUserData),
               surface: cleanStr(paidMeta.analyticsSurface, 32) || "webhook",
