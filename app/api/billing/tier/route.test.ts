@@ -514,4 +514,47 @@ describe("GET /api/billing/tier", () => {
         expect(suspendUserLiveSites).toHaveBeenCalledWith("uid_1", "payment_failed");
         expect(sendSiteAccessSuspendedEmail).toHaveBeenCalledTimes(1);
     });
+    it("paid cancellation keeps tier and does not suspend sites before period end", async () => {
+        const suspendUserLiveSites = jest.fn(async () => ({ suspended: 1, failed: 0 }));
+        const sendSiteAccessSuspendedEmail = jest.fn(async () => {});
+        jest.doMock("@/app/api/_lib/subscriptionSiteAccess", () => ({
+            __esModule: true,
+            sendSiteAccessSuspendedEmail,
+            shouldEnforceLiveSiteAccess: () => true,
+            suspendUserLiveSites,
+        }));
+        const periodEnd = Math.floor(Date.now() / 1000) + 10 * 24 * 3600;
+        const only = snap({
+            tierSource: "stripe",
+            tier: "pro",
+            stripeStatus: "active",
+            stripeSubscriptionId: "sub_paid_cancel",
+            stripeCancelAtPeriodEnd: true,
+            stripeCurrentPeriodEnd: periodEnd,
+            tierRefreshedAt: new Date(),
+            credits: { aiEdits: { monthlyLimit: 300, remaining: 41 } },
+        });
+        const adminMock: any = {
+            apps: [{}],
+            firestore: () => ({
+                collection: () => ({
+                    doc: () => ({
+                        get: async () => only,
+                        set: async () => {},
+                    }),
+                }),
+            }),
+        };
+        jest.doMock("firebase-admin", () => ({ __esModule: true, default: adminMock }));
+        const { GET } = await import("./route");
+        const res: any = await GET({ url: "https://example.com/api/billing/tier?refresh=1" } as any);
+        const body = await res.json();
+        expect(body.tier).toBe("pro");
+        expect(body.billingState).toBe("active");
+        expect(body.currentPeriodEnd).toBe(periodEnd);
+        expect(body.cancelAtPeriodEnd).toBe(true);
+        expect(suspendUserLiveSites).not.toHaveBeenCalled();
+        expect(sendSiteAccessSuspendedEmail).not.toHaveBeenCalled();
+    });
+
 });

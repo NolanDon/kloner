@@ -240,15 +240,31 @@ export async function setUserTierFromStripe(
             ? stripeData.currentPeriodEnd
             : undefined;
 
+    // Restoring a paid user who cancelled inside the same paid period
+    // (for example a mirror downgraded by the old immediate-revoke rule)
+    // must not refill credits. Their remaining allocated balance is
+    // preserved and only the limits are healed back to the paid tier.
+    const restoringSamePaidPeriod =
+        existingSnap.exists &&
+        previousTier === "free" &&
+        tier !== "free" &&
+        previousStripeStatus === "active" &&
+        nextStripeStatus === "active" &&
+        stripeData?.cancelAtPeriodEnd === true &&
+        typeof newStripePeriodEnd === "number" &&
+        newStripePeriodEnd === previousStripePeriodEnd &&
+        newStripePeriodEnd * 1000 > Date.now();
+
     // Only reset credits when:
     //  - first time (no doc), OR
     //  - tier changed, OR
     //  - Stripe period boundary changed (new billing cycle)
     const shouldResetCredits =
-        !existingSnap.exists ||
-        previousTier !== tier ||
-        trialStatusChanged ||
-        (newStripePeriodEnd && newStripePeriodEnd !== previousStripePeriodEnd);
+        !restoringSamePaidPeriod &&
+        (!existingSnap.exists ||
+            previousTier !== tier ||
+            trialStatusChanged ||
+            (newStripePeriodEnd && newStripePeriodEnd !== previousStripePeriodEnd));
 
     const update: Record<string, unknown> = {
         tier,
@@ -349,6 +365,10 @@ export async function setUserTierFromStripe(
                 const periodEndDate = computeCreditPeriodEnd(stripeData);
                 const periodEndTs = admin.firestore.Timestamp.fromDate(periodEndDate);
                 const existingBonus = inferBonusRemaining(rawBucket);
+                const existingRemaining =
+                    rawBucket && typeof rawBucket.remaining === "number" && rawBucket.remaining >= 0
+                        ? rawBucket.remaining
+                        : null;
                 update["credits.aiEdits"] =
                     editLimit === 0
                         ? {
@@ -359,7 +379,13 @@ export async function setUserTierFromStripe(
                           }
                         : {
                               monthlyLimit: editLimit,
-                              remaining: editLimit + existingBonus,
+                              // Same-period restoration keeps the balance
+                              // that was left, capped at the paid limit
+                              // plus bonus. Other self-heals keep the
+                              // existing refill behavior.
+                              remaining: restoringSamePaidPeriod && existingRemaining !== null
+                                  ? Math.max(0, Math.min(existingRemaining, editLimit + existingBonus))
+                                  : editLimit + existingBonus,
                               periodEnd: periodEndTs,
                               ...(existingBonus > 0 ? { bonusRemaining: existingBonus } : {}),
                           };
@@ -377,6 +403,21 @@ export async function setUserTierFromStripe(
                 remaining: screenshotLimit === 0 ? null : Math.max(0, Math.min(currentRemaining, screenshotLimit)),
                 periodEnd: periodEndTs,
             };
+        }
+
+        if (restoringSamePaidPeriod) {
+            const previewLimit = monthlyLimitFor(tier, "preview" as CoreCreditKind, isTrialing);
+            const previewBucket = existingData?.["credits.preview"] || existingData?.credits?.preview || {};
+            const currentPreviewLimit = typeof previewBucket.monthlyLimit === "number" ? previewBucket.monthlyLimit : null;
+            if (currentPreviewLimit !== previewLimit) {
+                const periodEndTs = admin.firestore.Timestamp.fromDate(computeCreditPeriodEnd(stripeData));
+                const currentRemaining = typeof previewBucket.remaining === "number" ? previewBucket.remaining : previewLimit;
+                update["credits.preview"] = {
+                    monthlyLimit: previewLimit,
+                    remaining: previewLimit === 0 ? null : Math.max(0, Math.min(currentRemaining, previewLimit)),
+                    periodEnd: periodEndTs,
+                };
+            }
         }
     }
 
@@ -470,11 +511,25 @@ export function effectiveTierFromStripeSubscription(params: {
     } = params;
 
     const normalized = typeof status === "string" ? status.trim().toLowerCase() : "";
-    // A cancellation requested from Kloner revokes product/site access immediately.
-    // Stripe keeps the subscription `active` until the paid period ends, so status
-    // alone must not be treated as an entitlement when cancel_at_period_end is set.
-    if (cancelAtPeriodEnd === true) return "free";
-    if (normalized === "active" || normalized === "trialing") return mappedTier;
+    const nowSecForCancel = Math.floor(nowMs / 1000);
+    // Trial cancellation pauses immediately. Paid cancellation is
+    // different: Stripe keeps status `active` with
+    // cancel_at_period_end=true until current_period_end, and the user
+    // has already paid for those remaining days, so the mapped tier
+    // stays until that date and drops to free after it.
+    if (cancelAtPeriodEnd === true && normalized === "trialing") return "free";
+    if (normalized === "active") {
+        if (
+            cancelAtPeriodEnd === true &&
+            typeof currentPeriodEnd === "number" &&
+            Number.isFinite(currentPeriodEnd) &&
+            currentPeriodEnd <= nowSecForCancel
+        ) {
+            return "free";
+        }
+        return mappedTier;
+    }
+    if (normalized === "trialing") return mappedTier;
 
     // Payment failed after the customer already paid once: keep paid access
     // for a short grace window so a retrying card does not cut them off at
@@ -578,7 +633,7 @@ export async function refreshTierFromStripeForUid(uid: string, options?: Refresh
             ? effectiveTierFromStripeSubscription({
                   mappedTier,
                   status,
-                  currentPeriodEnd: typeof testSub.current_period_end === "number" ? testSub.current_period_end : null,
+                  currentPeriodEnd: typeof testSub.current_period_end === "number" ? testSub.current_period_end : typeof testSub.items?.data?.[0]?.current_period_end === "number" ? testSub.items.data[0].current_period_end : null,
                   trialEnd: typeof testSub.trial_end === "number" ? testSub.trial_end : null,
                   cancelAtPeriodEnd: typeof testSub.cancel_at_period_end === "boolean" ? testSub.cancel_at_period_end : null,
                   created: typeof testSub.created === "number" ? testSub.created : null,
@@ -589,7 +644,7 @@ export async function refreshTierFromStripeForUid(uid: string, options?: Refresh
                 tier,
                 status,
                 subscriptionId: typeof testSub?.id === "string" ? testSub.id : null,
-                currentPeriodEnd: typeof testSub?.current_period_end === "number" ? testSub.current_period_end : null,
+                currentPeriodEnd: typeof testSub?.current_period_end === "number" ? testSub.current_period_end : typeof testSub?.items?.data?.[0]?.current_period_end === "number" ? testSub.items.data[0].current_period_end : null,
                 cancelAtPeriodEnd: typeof testSub?.cancel_at_period_end === "boolean" ? testSub.cancel_at_period_end : false,
             },
         }, { merge: true });
@@ -755,7 +810,11 @@ export async function refreshTierFromStripeForUid(uid: string, options?: Refresh
     const tier = mapPriceToTier(priceId);
 
     const currentPeriodEnd =
-        typeof subAny.current_period_end === "number" ? (subAny.current_period_end as number) : null;
+        typeof subAny.current_period_end === "number"
+            ? (subAny.current_period_end as number)
+            : typeof firstItem?.current_period_end === "number"
+              ? (firstItem.current_period_end as number)
+              : null;
 
     const trialEnd = typeof subAny.trial_end === "number" ? (subAny.trial_end as number) : null;
 

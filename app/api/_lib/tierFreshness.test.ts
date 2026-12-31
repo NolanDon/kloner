@@ -52,8 +52,26 @@ describe("isStoredTierStale", () => {
         expect(isStoredTierStale(doc, now)).toBe(true);
     });
 
-    it("a paid mirror with a cancellation flag is stale", () => {
-        expect(isStoredTierStale(freshDoc({ stripeCancelAtPeriodEnd: true }), now)).toBe(true);
+    it("a paid cancellation inside the paid period is not stale", () => {
+        expect(isStoredTierStale(freshDoc({
+            stripeCancelAtPeriodEnd: true,
+            stripeCurrentPeriodEnd: Math.floor(now / 1000) + 10 * 24 * 3600,
+        }), now)).toBe(false);
+    });
+
+    it("a paid cancellation after the paid period is stale", () => {
+        expect(isStoredTierStale(freshDoc({
+            stripeCancelAtPeriodEnd: true,
+            stripeCurrentPeriodEnd: Math.floor(now / 1000) - 60,
+        }), now)).toBe(true);
+    });
+
+    it("a trial cancellation mirror is stale", () => {
+        expect(isStoredTierStale(freshDoc({
+            stripeStatus: "trialing",
+            stripeCancelAtPeriodEnd: true,
+            stripeCurrentPeriodEnd: Math.floor(now / 1000) + 86400,
+        }), now)).toBe(true);
     });
 
     it.each(["canceled", "incomplete_expired", "paused", "past_due", "unpaid", "incomplete"])(

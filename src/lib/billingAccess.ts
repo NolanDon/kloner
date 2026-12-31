@@ -119,11 +119,41 @@ export function hasActivePaidTierOverride(user: Record<string, any>, now: Date =
     return false;
 }
 
+/**
+ * Paid cancellation grace: Stripe status stays "active" with
+ * cancel_at_period_end=true until the paid period ends. That user has
+ * already paid for the remaining days, so tier, credits, projects, and
+ * live sites stay available until stripeCurrentPeriodEnd. Trialing
+ * cancellations never qualify; they pause immediately.
+ */
+export function hasPaidCancellationPeriodAccess(
+    user: Record<string, any>,
+    now: Date = new Date(),
+): boolean {
+    if (!user || typeof user !== "object") return false;
+    if (user.stripeCancelAtPeriodEnd !== true) return false;
+    if (String(user.stripeStatus || "").trim().toLowerCase() !== "active") return false;
+    if (!["pro", "agency"].includes(String(user.tier || "").trim().toLowerCase())) return false;
+    if (!user.stripeSubscriptionId) return false;
+    const periodEndSec = typeof user.stripeCurrentPeriodEnd === "number"
+        ? user.stripeCurrentPeriodEnd
+        : null;
+    return periodEndSec !== null && periodEndSec * 1000 > now.getTime();
+}
+
 export function canDownloadProject(user: Record<string, any>): boolean {
     if (hasActivePaidTierOverride(user)) return true;
-    return ["pro", "agency"].includes(String(user.tier || "").toLowerCase())
+    const activePaid = ["pro", "agency"].includes(String(user.tier || "").toLowerCase())
         && String(user.stripeStatus || "").toLowerCase() === "active"
         && Boolean(user.stripeSubscriptionId);
+    if (!activePaid) return false;
+    // A scheduled cancellation keeps download/deploy only through the
+    // paid period. Once that date passes, a stale active mirror must not
+    // keep granting paid access before the webhook or refresh lands.
+    if (user.stripeCancelAtPeriodEnd === true) {
+        return hasPaidCancellationPeriodAccess(user);
+    }
+    return true;
 }
 
 /**

@@ -403,7 +403,7 @@ async function handler(req: NextRequest, uid: string) {
     const payload = {
         stripeSubscriptionId: String(updatedRaw.id || subId),
         stripeCancelAtPeriodEnd: cancelAtPeriodEnd,
-        stripeCurrentPeriodEnd: typeof updatedRaw.current_period_end === "number" ? updatedRaw.current_period_end : null,
+        stripeCurrentPeriodEnd: typeof updatedRaw.current_period_end === "number" ? updatedRaw.current_period_end : typeof updatedRaw.items?.data?.[0]?.current_period_end === "number" ? updatedRaw.items.data[0].current_period_end : null,
         stripeTrialEnd,
         stripeStatus,
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),

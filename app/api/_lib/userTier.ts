@@ -1,6 +1,7 @@
 // src/app/api/_lib/userTier.ts
 import { getAdminDb } from "./auth";
 import { refreshTierFromStripeForUid, type UserTier } from "./billing";
+import { hasPaidCancellationPeriodAccess } from "@/src/lib/billingAccess";
 
 function toDateFromFirestoreTimestampLike(v: any): Date | null {
     if (!v) return null;
@@ -66,7 +67,7 @@ export async function getAuthoritativeUserTier(uid: string): Promise<UserTier> {
 
     const needsDowngradeReconcile =
         storedTier !== "free" &&
-        (stripeCancelAtPeriodEnd ||
+        ((stripeCancelAtPeriodEnd && !hasPaidCancellationPeriodAccess(userData)) ||
             !stripeSubId ||
             stripeStatus === "canceled" ||
             stripeStatus === "incomplete_expired" ||

@@ -10,7 +10,7 @@ import { decryptString, type EncryptedBlobV1 } from "../../../_lib/crypto";
 import { loadVercelIntegration } from "../../../_lib/vercel-integration";
 import { refreshTierFromStripeForUid } from "../../../_lib/billing";
 import { loadProjectFileBytes } from "../../../_lib/projectDownload";
-import { canDeployProject } from "@/src/lib/billingAccess";
+import { canDeployProject, hasPaidCancellationPeriodAccess } from "@/src/lib/billingAccess";
 import { hydrateAppBuilderFiles } from "../../../_lib/htmlStorage";
 import { captureAuditEvent, captureCriticalEvent } from "@/lib/observability";
 
@@ -302,7 +302,7 @@ export async function POST(
 
         const needsDowngradeReconcile =
             userTier !== "free" &&
-            (stripeCancelAtPeriodEnd ||
+            ((stripeCancelAtPeriodEnd && !hasPaidCancellationPeriodAccess(userData)) ||
                 !stripeSubId ||
                 stripeStatus === "canceled" ||
                 stripeStatus === "incomplete_expired" ||

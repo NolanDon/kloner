@@ -84,4 +84,17 @@ describe("canDownloadProject/canDeployProject exact entitlement", () => {
         const pastSec = Math.floor((Date.now() - 86_400_000) / 1000);
         expect(canDeployProject({ ...base, tierOverrideTier: "pro", tierOverrideUntil: pastSec })).toBe(false);
     });
+    it("paid cancellation downloads/deploys until period end only", async () => {
+        const { canDownloadProject, canDeployProject, hasPaidCancellationPeriodAccess } = await import("./billingAccess");
+        const future = Math.floor(Date.now() / 1000) + 10 * 24 * 3600;
+        const past = Math.floor(Date.now() / 1000) - 60;
+        const paidCancel = { tier: "pro", stripeStatus: "active", stripeSubscriptionId: "sub", stripeCancelAtPeriodEnd: true, stripeCurrentPeriodEnd: future };
+        expect(hasPaidCancellationPeriodAccess(paidCancel)).toBe(true);
+        expect(canDownloadProject(paidCancel)).toBe(true);
+        expect(canDeployProject(paidCancel)).toBe(true);
+        expect(canDownloadProject({ ...paidCancel, stripeCurrentPeriodEnd: past })).toBe(false);
+        expect(canDownloadProject({ ...paidCancel, stripeStatus: "trialing" })).toBe(false);
+        expect(canDownloadProject({ ...paidCancel, stripeStatus: "past_due" })).toBe(false);
+    });
+
 });

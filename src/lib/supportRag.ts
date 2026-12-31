@@ -52,7 +52,7 @@ export const SUPPORT_KNOWLEDGE_DOCS: SupportDoc[] = [
     },
     {
         id: "cancellation",
-        text: "Cancellation: cancel anytime from Settings, Billing & subscription. Cancelling revokes paid access immediately and the account reverts to the free plan right away. Paid features stop at cancellation; never say paid access continues after cancelling, because that is wrong for Kloner. There is no need to email to cancel. If no cancel control shows, the account may be on a free plan or the subscription may still be syncing; check the plan and Stripe status lines in Settings and share a screenshot. Trial: cancelling during the 7-day trial avoids the first charge. Cite kloner.app/price wording: cancel anytime.",
+        text: "Cancellation: cancel anytime from Settings, Billing & subscription. If the user has already paid, paid access, credits, and projects continue until the Stripe period end shown in Settings, then the account reverts to free and projects pause. Cancelling during the 7-day trial pauses paid access immediately and avoids the first charge. There is no need to email to cancel. If no cancel control shows, the account may be on a free plan or the subscription may still be syncing; check the plan and Stripe status lines in Settings and share a screenshot. Cite kloner.app/price wording: cancel anytime.",
     },
     {
         id: "renewal-and-billing",

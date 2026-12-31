@@ -7,7 +7,7 @@ import {
 } from "../../_lib/billing";
 import { isStoredTierStale } from "../../_lib/tierFreshness";
 import { isEffectiveTrialing, monthlyLimitFor } from "@/src/lib/credits";
-import { canDeployProject, canDownloadProject, overrideUntilMs } from "@/src/lib/billingAccess";
+import { canDeployProject, canDownloadProject, hasPaidCancellationPeriodAccess, overrideUntilMs } from "@/src/lib/billingAccess";
 import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { getAdminDb } from "../../_lib/auth";
 import { getRequestCountry } from "../../_lib/earlyGenerationGate";
@@ -336,9 +336,14 @@ export async function GET(req: NextRequest) {
                 // enforce immediately.
                 const normalizedStripeStatus =
                     typeof userData?.stripeStatus === "string" ? userData.stripeStatus.trim().toLowerCase() : "";
+                // Paid cancellation keeps live sites until the paid
+                // period ends. Trial cancellation and ended periods
+                // suspend as before.
+                const paidCancelAccess = hasPaidCancellationPeriodAccess(userData);
                 const shouldSuspendSites =
-                    userData?.stripeCancelAtPeriodEnd === true ||
-                    ["canceled", "unpaid", "past_due", "incomplete", "incomplete_expired", "paused"].includes(normalizedStripeStatus);
+                    !paidCancelAccess &&
+                    (userData?.stripeCancelAtPeriodEnd === true ||
+                        ["canceled", "unpaid", "past_due", "incomplete", "incomplete_expired", "paused"].includes(normalizedStripeStatus));
                 if ((refreshRan || tierChanged) && shouldSuspendSites && shouldEnforceLiveSiteAccess()) {
                     try {
                         const result = await suspendUserLiveSites(

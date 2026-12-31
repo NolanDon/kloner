@@ -78,6 +78,7 @@ function installFirebaseAdminMock(db: any) {
 describe("billing tier logic", () => {
     beforeEach(() => {
         jest.resetModules();
+        jest.doMock("server-only", () => ({}), { virtual: true });
         delete process.env.STRIPE_PRICE_PRO_TEST;
         delete process.env.STRIPE_PRICE_PRO_PROD;
         delete process.env.STRIPE_PRICE_PRO_PRO;
@@ -493,4 +494,97 @@ describe("billing tier logic", () => {
         expect(bucket.bonusRemaining).toBe(200);
         expect(bucket.remaining).toBe(500);
     });
+    it("effectiveTierFromStripeSubscription: paid cancel keeps tier until period end, trial cancel pauses now", async () => {
+        const { db } = createFirestoreMock({});
+        installFirebaseAdminMock(db);
+        jest.doMock("@/lib/stripe", () => ({
+            __esModule: true,
+            getStripe: () => ({ subscriptions: { list: async () => ({ data: [] }) } }),
+        }));
+        const mod = await import("./billing");
+        const nowSec = Math.floor(Date.now() / 1000);
+        const future = nowSec + 10 * 24 * 3600;
+        const past = nowSec - 60;
+        expect(mod.effectiveTierFromStripeSubscription({ mappedTier: "pro", status: "active", currentPeriodEnd: future, trialEnd: null, cancelAtPeriodEnd: true })).toBe("pro");
+        expect(mod.effectiveTierFromStripeSubscription({ mappedTier: "pro", status: "active", currentPeriodEnd: past, trialEnd: null, cancelAtPeriodEnd: true })).toBe("free");
+        expect(mod.effectiveTierFromStripeSubscription({ mappedTier: "pro", status: "trialing", currentPeriodEnd: future, trialEnd: future, cancelAtPeriodEnd: true })).toBe("free");
+        expect(mod.effectiveTierFromStripeSubscription({ mappedTier: "pro", status: "active", currentPeriodEnd: future, trialEnd: null, cancelAtPeriodEnd: false })).toBe("pro");
+        expect(mod.effectiveTierFromStripeSubscription({ mappedTier: "pro", status: "canceled", currentPeriodEnd: future, trialEnd: null, cancelAtPeriodEnd: true })).toBe("free");
+    });
+
+    it("effectiveTierFromStripeSubscription: past_due cancel stays inside existing grace only", async () => {
+        const { db } = createFirestoreMock({});
+        installFirebaseAdminMock(db);
+        jest.doMock("@/lib/stripe", () => ({
+            __esModule: true,
+            getStripe: () => ({ subscriptions: { list: async () => ({ data: [] }) } }),
+        }));
+        process.env.STRIPE_SUBSCRIPTION_PAYMENT_GRACE_DAYS = "3";
+        const mod = await import("./billing");
+        const nowSec = Math.floor(Date.now() / 1000);
+        expect(mod.effectiveTierFromStripeSubscription({ mappedTier: "pro", status: "past_due", currentPeriodEnd: nowSec - 60, trialEnd: null, cancelAtPeriodEnd: true })).toBe("pro");
+        expect(mod.effectiveTierFromStripeSubscription({ mappedTier: "pro", status: "past_due", currentPeriodEnd: nowSec - 10 * 24 * 3600, trialEnd: null, cancelAtPeriodEnd: true })).toBe("free");
+        expect(mod.effectiveTierFromStripeSubscription({ mappedTier: "pro", status: "unpaid", currentPeriodEnd: nowSec - 10 * 24 * 3600, trialEnd: null, cancelAtPeriodEnd: true })).toBe("free");
+    });
+
+    it("refreshTierFromStripeForUid: paid cancel retains tier and remaining credits, no refill", async () => {
+        const periodEnd = Math.floor(Date.now() / 1000) + 10 * 24 * 3600;
+        const { db, docs } = createFirestoreMock({
+            "kloner_users/uid_paid_cancel": {
+                stripeCustomerId: "cus_paid_cancel",
+                tier: "pro",
+                tierSource: "stripe",
+                stripeStatus: "active",
+                stripeCurrentPeriodEnd: periodEnd,
+                "credits.aiEdits": { monthlyLimit: 300, remaining: 41 },
+                "credits.snapshot": { monthlyLimit: 100, remaining: 20 },
+                "credits.preview": { monthlyLimit: 450, remaining: 90 },
+            },
+        });
+        installFirebaseAdminMock(db);
+        process.env.STRIPE_PRICE_PRO_PROD = "price_live_pro";
+        jest.doMock("@/lib/stripe", () => ({
+            __esModule: true,
+            getStripe: () => ({ subscriptions: { list: async () => ({ data: [{
+                id: "sub_paid_cancel", status: "active", created: periodEnd - 30 * 24 * 3600,
+                items: { data: [{ price: { id: "price_live_pro" }, current_period_end: periodEnd }] },
+                current_period_end: periodEnd, trial_end: null, cancel_at_period_end: true,
+            }] }) } }),
+        }));
+        const mod = await import("./billing");
+        expect(await mod.refreshTierFromStripeForUid("uid_paid_cancel")).toBe("pro");
+        const stored = docs.get("kloner_users/uid_paid_cancel") || {};
+        expect(stored.tier).toBe("pro");
+        expect(stored.stripeCancelAtPeriodEnd).toBe(true);
+        expect(stored["credits.aiEdits"].remaining).toBe(41);
+        expect(stored["credits.snapshot"].remaining).toBe(20);
+        expect(stored["credits.preview"].remaining).toBe(90);
+    });
+
+    it("setUserTierFromStripe: restoring same paid period preserves capped remaining credits", async () => {
+        const periodEnd = Math.floor(Date.now() / 1000) + 10 * 24 * 3600;
+        const { db, docs } = createFirestoreMock({
+            "kloner_users/uid_restore": {
+                tier: "free", stripeStatus: "active", stripeCurrentPeriodEnd: periodEnd,
+                "credits.aiEdits": { monthlyLimit: 2, remaining: 1 },
+                "credits.snapshot": { monthlyLimit: 100, remaining: 37 },
+                "credits.preview": { monthlyLimit: 90, remaining: 55 },
+            },
+        });
+        installFirebaseAdminMock(db);
+        jest.doMock("@/lib/stripe", () => ({
+            __esModule: true,
+            getStripe: () => ({ subscriptions: { list: async () => ({ data: [] }) } }),
+        }));
+        const mod = await import("./billing");
+        await mod.setUserTierFromStripe("uid_restore", "pro", {
+            customerId: "cus_restore", subscriptionId: "sub_restore", status: "active",
+            currentPeriodEnd: periodEnd, trialEnd: null, cancelAtPeriodEnd: true,
+        });
+        const stored = docs.get("kloner_users/uid_restore") || {};
+        expect(stored["credits.aiEdits"]).toMatchObject({ monthlyLimit: 300, remaining: 1 });
+        expect(stored["credits.snapshot"].remaining).toBe(37);
+        expect(stored["credits.preview"].remaining).toBe(55);
+    });
+
 });

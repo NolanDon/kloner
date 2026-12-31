@@ -1346,7 +1346,7 @@ export async function POST(req: NextRequest) {
         const effectiveTier = effectiveTierFromStripeSubscription({
           mappedTier: tier,
           status,
-          currentPeriodEnd: (sub as any).current_period_end ?? null,
+          currentPeriodEnd: (sub as any).current_period_end ?? (sub as any).items?.data?.[0]?.current_period_end ?? null,
           trialEnd: (sub as any).trial_end ?? null,
           cancelAtPeriodEnd: (sub as any).cancel_at_period_end ?? null,
           created:
@@ -1360,7 +1360,7 @@ export async function POST(req: NextRequest) {
           subscriptionId: sub.id,
           priceId,
           status,
-          currentPeriodEnd: (sub as any).current_period_end ?? undefined,
+          currentPeriodEnd: (sub as any).current_period_end ?? (sub as any).items?.data?.[0]?.current_period_end ?? undefined,
           trialEnd: (sub as any).trial_end ?? undefined,
           cancelAtPeriodEnd: (sub as any).cancel_at_period_end ?? undefined,
         });

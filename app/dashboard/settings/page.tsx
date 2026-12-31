@@ -1990,6 +1990,8 @@ export default function SettingsPage(): JSX.Element {
                     )}
                     {billingState === "trial_cancelled" ? (
                       <> · trial canceled, access is paused until you renew.</>
+                    ) : cancelAtPeriodEnd && stripeStatus === "active" ? (
+                      <> · paid access continues until the date below.</>
                     ) : downgradeNotice ? (
                       <>
                         {" "}· access is paused now and will resume only if
@@ -2020,8 +2022,10 @@ export default function SettingsPage(): JSX.Element {
                     endOfAccessDays !== null &&
                     endOfAccessSec && (
                       <p className="text-xs leading-5 text-amber-700">
-                        Cancellation scheduled · access is paused now; Stripe
-                        ends billing in{" "}
+                        Cancellation scheduled ·{" "}
+                        {stripeStatus === "active"
+                          ? "paid access continues for"
+                          : "access is paused now; Stripe ends billing in"}{" "}
                         <span className="font-semibold">
                           {endOfAccessDays} day
                           {endOfAccessDays === 1 ? "" : "s"}

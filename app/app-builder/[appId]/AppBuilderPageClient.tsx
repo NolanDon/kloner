@@ -67,6 +67,7 @@ export default function AppBuilderPageClient({ appId }: { appId: string }) {
                     billingState: state,
                     stripeStatus: status,
                     cancelAtPeriodEnd: data?.cancelAtPeriodEnd === true,
+                    currentPeriodEnd: typeof data?.currentPeriodEnd === "number" ? data.currentPeriodEnd : null,
                 }),
             });
         }).catch(() => {

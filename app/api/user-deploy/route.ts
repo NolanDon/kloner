@@ -4,7 +4,7 @@ import { getAdminAuth, getAdminDb } from "../_lib/auth";
 import { requireSessionAndMaybeCsrf } from "../_lib/route-guard";
 import { refreshTierFromStripeForUid } from "../_lib/billing";
 import { captureAuditEvent, captureCriticalEvent } from "@/lib/observability";
-import { canDeployProject } from "@/src/lib/billingAccess";
+import { canDeployProject, hasPaidCancellationPeriodAccess } from "@/src/lib/billingAccess";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -139,7 +139,7 @@ export async function POST(req: NextRequest) {
                 !!stripeSubId &&
                 (stripeStatus === "active" || stripeStatus === "trialing");
 
-            if (stripeCancelAtPeriodEnd || (userTier === "free" && (looksPaidButTierFree || (tierSource && tierSource !== "stripe")))) {
+            if ((stripeCancelAtPeriodEnd && !hasPaidCancellationPeriodAccess(userData)) || (userTier === "free" && (looksPaidButTierFree || (tierSource && tierSource !== "stripe")))) {
                 try {
                     const refreshed = await refreshTierFromStripeForUid(uid);
                     userTier = refreshed === "pro" || refreshed === "agency" ? refreshed : "free";

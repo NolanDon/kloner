@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { hasPaidCancellationPeriodAccess } from "@/src/lib/billingAccess";
 import { getAdminDb } from "../../../_lib/auth";
 import { requireSessionAndMaybeCsrf } from "../../../_lib/route-guard";
 import { assertAppBuilderScope } from "../../../_lib/appBuilderScope";
@@ -112,7 +113,7 @@ export async function POST(req: NextRequest, { params }: any) {
 
             const needsDowngradeReconcile =
                 userTier !== "free" &&
-                (stripeCancelAtPeriodEnd ||
+                ((stripeCancelAtPeriodEnd && !hasPaidCancellationPeriodAccess(userData)) ||
                     !stripeSubId ||
                     stripeStatus === "canceled" ||
                     stripeStatus === "incomplete_expired" ||

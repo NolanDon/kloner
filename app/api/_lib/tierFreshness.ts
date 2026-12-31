@@ -13,14 +13,17 @@
 // The last condition is the safety guard: a writer that is not a Stripe
 // refresh can leave the doc self-contradictory (for example
 // cancel-subscription writes stripeCancelAtPeriodEnd=true without touching
-// `tier`, so a stored "pro" tier with a cancel flag must never be served
-// from the mirror). Any contradiction forces a Stripe refresh, exactly as
+// `tier`. A paid cancellation inside its paid period agrees with a
+// stored paid tier; a trial cancellation or an ended paid period does
+// not). Any contradiction forces a Stripe refresh, exactly as
 // the old always-refresh behavior did. The remaining accepted window is a
 // Stripe-side change inside the last ~15 minutes whose webhook has not
 // landed yet; the download/deploy/preview gates still force-refresh, so no
 // paid grant (code export, deploy, preview) can ride a stale tier.
 //
 // Pure module: no Firebase/Stripe imports, safe to unit-test standalone.
+
+import { hasPaidCancellationPeriodAccess } from "@/src/lib/billingAccess";
 
 export const TIER_REFRESH_STALENESS_MS = 15 * 60 * 1000;
 
@@ -89,9 +92,13 @@ export function isStoredTierStale(data: any, nowMs: number = Date.now()): boolea
     // Downgrade contradiction: the stored tier says paid but the stored
     // Stripe fields say it should be lower. Same conditions as the
     // needsDowngradeReconcile guards in userTier.ts / preview / deploy.
+    // Paid cancellation inside the paid period is consistent with a
+    // stored paid tier. Trial cancellation, or a paid period that has
+    // already ended, still contradicts it and forces a refresh.
+    const paidCancelAccess = hasPaidCancellationPeriodAccess(data, new Date(nowMs));
     if (
         storedTier !== "free" &&
-        (cancelAtPeriodEnd || !subId || DOWNGRADE_STATUSES.has(status))
+        ((cancelAtPeriodEnd && !paidCancelAccess) || !subId || DOWNGRADE_STATUSES.has(status))
     ) {
         return true;
     }
