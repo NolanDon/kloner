@@ -6,8 +6,6 @@ import crypto from "node:crypto";
 
 export const SUPPORT_EMAIL = "support@kloner.app";
 export const SUPPORT_FROM = "Kloner Support <support@kloner.app>";
-export const FORWARD_FROM = "Kloner Forward <hello@kloner.app>";
-export const FORWARD_TO_EMAIL = "nolan.donb@gmail.com";
 
 /** Shape of a received email as returned by GET /emails/receiving/{id}. */
 export type ReceivedEmail = {

@@ -110,7 +110,7 @@ describe("support webhook route", () => {
         expect(storeInboundEmail).not.toHaveBeenCalled();
     });
 
-    it("forwards mail that is not addressed to support", async () => {
+    it("stores mail that is not addressed to support without forwarding it", async () => {
         fetchMock.mockResolvedValue({
             ok: true,
             json: async () => ({ ...receivedEmail, to: ["hello@kloner.app"] }),
@@ -118,11 +118,12 @@ describe("support webhook route", () => {
         const body = eventBody();
         const res: any = await POST(makeReq(body, sign(body)));
         expect(res.status).toBe(200);
-        await expect(res.json()).resolves.toMatchObject({ ok: true, forwarded: true });
-        expect(storeInboundEmail).not.toHaveBeenCalled();
-        expect(resendSend).toHaveBeenCalledWith(
-            expect.objectContaining({ to: ["nolan.donb@gmail.com"], replyTo: "jane@example.com" })
+        await expect(res.json()).resolves.toMatchObject({ ok: true, stored: true, threadId: "thread_1" });
+        expect(storeInboundEmail).toHaveBeenCalledWith(
+            fakeDb,
+            expect.objectContaining({ to: ["hello@kloner.app"] })
         );
+        expect(resendSend).not.toHaveBeenCalled();
     });
 
     it("ignores events that are not email.received", async () => {

@@ -1,20 +1,10 @@
 // app/api/support/webhook/route.ts
 // Resend inbound webhook. Resend posts metadata only for email.received;
-// the full message is fetched from the Receiving API. Mail addressed to
-// support@kloner.app is stored as an inbox thread; anything else on the
-// domain is forwarded to the owner's mailbox, matching what Cloudflare
-// Email Routing did before the move.
+// the full message is fetched from the Receiving API. All mail on the domain is stored as an inbox thread. Nothing is
+// forwarded to a personal mailbox.
 import { NextRequest, NextResponse } from "next/server";
-import { Resend } from "resend";
 import { getAdminDb } from "../../_lib/auth";
-import {
-    FORWARD_FROM,
-    FORWARD_TO_EMAIL,
-    parseEmailAddress,
-    recipientsIncludeSupport,
-    verifySvixSignature,
-    type ReceivedEmail,
-} from "../../_lib/supportInbox";
+import { verifySvixSignature, type ReceivedEmail } from "../../_lib/supportInbox";
 import { storeInboundEmail } from "../../_lib/supportInboxStore";
 
 export const runtime = "nodejs";
@@ -33,23 +23,6 @@ async function fetchReceivedEmail(emailId: string, apiKey: string): Promise<Rece
     });
     if (!res.ok) throw new Error(`Resend receiving fetch failed (${res.status})`);
     return (await res.json()) as ReceivedEmail;
-}
-
-async function forwardEmail(email: ReceivedEmail, apiKey: string): Promise<void> {
-    const resend = new Resend(apiKey);
-    const sender = parseEmailAddress(email.from);
-    const header = `Forwarded from ${(email.to || []).join(", ") || "kloner.app"}\nOriginal sender: ${email.from}\n\n`;
-    const result = await resend.emails.send({
-        from: FORWARD_FROM,
-        to: [FORWARD_TO_EMAIL],
-        replyTo: sender.email || undefined,
-        subject: email.subject || "(no subject)",
-        text: header + (email.text || ""),
-        html: email.html || undefined,
-    });
-    if (result?.error || !result?.data?.id) {
-        throw new Error(result?.error?.message || "Forward send failed");
-    }
 }
 
 export async function POST(req: NextRequest) {
@@ -92,21 +65,17 @@ export async function POST(req: NextRequest) {
 
     try {
         const email = await fetchReceivedEmail(emailId, apiKey);
-        if (recipientsIncludeSupport(email.to)) {
-            const db = getAdminDb();
-            const result = await storeInboundEmail(db, email);
-            return NextResponse.json({
-                ok: true,
-                stored: true,
-                threadId: result.threadId,
-                duplicate: result.duplicate,
-            });
-        }
-        await forwardEmail(email, apiKey);
-        return NextResponse.json({ ok: true, forwarded: true });
+        const db = getAdminDb();
+        const result = await storeInboundEmail(db, email);
+        return NextResponse.json({
+            ok: true,
+            stored: true,
+            threadId: result.threadId,
+            duplicate: result.duplicate,
+        });
     } catch (err) {
         // A 500 makes Resend retry the delivery, so transient failures
-        // (Receiving API, Firestore, forward send) do not lose mail.
+        // (Receiving API, Firestore) do not lose mail.
         console.error("[support-webhook] processing failed", err);
         return NextResponse.json({ error: "processing_failed" }, { status: 500 });
     }
