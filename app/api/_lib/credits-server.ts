@@ -1,5 +1,6 @@
 // src/app/_lib/credits-server.ts
 import admin from "firebase-admin";
+import { recordAccountEvent } from "./accountEvents";
 import {
     combinedScanPool,
     deductFromCombinedScanPool,
@@ -181,7 +182,8 @@ export async function peekUserCredit(
 export async function consumeUserCredit(
     uid: string,
     tier: UserTier,
-    kind: ServerCreditKind
+    kind: ServerCreditKind,
+    context?: { source?: string; appId?: string | null; jobId?: string | null; trigger?: string | null; ip?: string | null; userAgent?: string | null; country?: string | null }
 ): Promise<PeekResult> {
     const db = admin.firestore();
     const userRef = db.collection("kloner_users").doc(uid);
@@ -260,6 +262,15 @@ export async function consumeUserCredit(
         success = deduction.ok;
     });
 
+    if (success) {
+        await recordAccountEvent({
+            uid, event: "credit_consumed", source: context?.source || "credits-server",
+            plan: tier, trigger: context?.trigger || kind, appId: context?.appId || null,
+            jobId: context?.jobId || null, outcome: "committed", creditKind: kind,
+            creditsConsumed: cost, creditsRemaining: finalRemaining, creditsLimit: finalMonthlyLimit,
+            ip: context?.ip || null, userAgent: context?.userAgent || null, country: context?.country || null,
+        });
+    }
     return {
         ok: success,
         remaining: finalRemaining,

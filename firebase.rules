@@ -281,6 +281,12 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow write: if false;
     }
+    /* Essential account/billing event log (dispute evidence).
+       Written only by the Admin SDK; clients can never read or forge it. */
+    match /account_events/{eventId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
     match /contact_rate_limits/{document=**} {
       allow read, write: if false;
     }

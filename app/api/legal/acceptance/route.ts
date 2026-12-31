@@ -3,6 +3,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "../../_lib/auth";
 import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from "@/src/lib/legalVersions";
+import { accountEventRequestContext, recordAccountEvent } from "../../_lib/accountEvents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,6 +35,19 @@ export async function POST(request: NextRequest) {
         method,
         acceptedAt: FieldValue.serverTimestamp(),
       });
+    });
+
+    // Essential account record: terms acceptance with request context.
+    // Not analytics; never gated on cookie consent.
+    await recordAccountEvent({
+      uid,
+      event: "signup_terms_accepted",
+      source: "/api/legal/acceptance",
+      method,
+      termsVersion,
+      privacyVersion,
+      ...accountEventRequestContext(request),
+      dedupeKey: `terms:${termsVersion}:${privacyVersion}`,
     });
 
     return NextResponse.json({ ok: true, termsVersion, privacyVersion });

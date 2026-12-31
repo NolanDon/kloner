@@ -4,6 +4,7 @@ import type { UserTier } from "@/src/lib/credits";
 import { requireSessionAndMaybeCsrf } from "../_lib/route-guard";
 import { verifySession } from "../_lib/auth";
 import { consumeUserCredit } from "../_lib/credits-server";
+import { accountEventRequestContext } from "../_lib/accountEvents";
 import { getAuthoritativeUserTier } from "../_lib/userTier";
 
 export const runtime = "nodejs";
@@ -90,7 +91,7 @@ export async function POST(req: NextRequest) {
                 // If you prefer it to be free or a separate credit type, change/remove.
                 if (r.upstream.ok && status === 200) {
                     try {
-                        await consumeUserCredit(decoded.uid, tier, "preview");
+                        await consumeUserCredit(decoded.uid, tier, "preview", { source: "/api/render-meta", trigger: "render_meta", ...accountEventRequestContext(req) });
                     } catch (err: any) {
                         console.warn("consumeUserCredit failed (seo-meta)", {
                             uid: decoded.uid,

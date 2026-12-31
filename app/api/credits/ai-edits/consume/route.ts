@@ -4,6 +4,7 @@ import { repairAiEditCreditsRemaining, sumCommittedAiEditUsage, monthlyLimitFor,
 import { getAuthoritativeUserTier } from "@/app/api/_lib/userTier";
 import { captureCriticalEvent, captureException } from "@/lib/observability";
 import { getAuthoritativeAiEditCreditCost } from "@/src/lib/aiEditCredits";
+import { accountEventRequestContext, recordAccountEvent } from "@/app/api/_lib/accountEvents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -372,6 +373,15 @@ export async function POST(req: NextRequest) {
             );
         }
 
+        if (!alreadyCommitted) {
+            await recordAccountEvent({
+                uid, event: "ai_edit_completed", source: "/api/credits/ai-edits/consume",
+                plan: effectiveTier, trigger: finalIsTrialing ? "trial_ai_edit" : "ai_edit",
+                outcome: "committed", creditKind: "ai_edit", creditsConsumed: cost,
+                creditsRemaining: finalRemaining, creditsLimit: limit, requestId,
+                dedupeKey: `ai-edit:${requestId}`, ...accountEventRequestContext(req),
+            });
+        }
         return NextResponse.json(
             {
                 ok: true,

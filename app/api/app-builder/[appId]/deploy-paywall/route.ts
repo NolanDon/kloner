@@ -4,6 +4,7 @@ import { requireSessionAndMaybeCsrf } from "../../../_lib/route-guard";
 import { assertAppBuilderScope } from "../../../_lib/appBuilderScope";
 import { refreshTierFromStripeForUid } from "../../../_lib/billing";
 import { canDeployProject } from "@/src/lib/billingAccess";
+import { accountEventRequestContext, recordAccountEvent } from "../../../_lib/accountEvents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,6 +42,13 @@ export async function POST(req: NextRequest, { params }: any) {
         const billingState = String(userData.stripeStatus || "free").trim().toLowerCase();
 
         if (!canDeployProject(userData)) {
+            // The editor may call this check twice per click; one fact per hour.
+            await recordAccountEvent({
+                uid, event: "paywall_blocked", source: "/api/app-builder/[appId]/deploy-paywall",
+                plan: typeof userData.tier === "string" ? userData.tier : null,
+                trigger: "deploy", appId, ...accountEventRequestContext(authedReq),
+                dedupeKey: `deploy-paywall:${appId}:${new Date().toISOString().slice(0, 13)}`,
+            });
             const response = NextResponse.json(
                 {
                     code: "PAID_SUBSCRIPTION_REQUIRED",

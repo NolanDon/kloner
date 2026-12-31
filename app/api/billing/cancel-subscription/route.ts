@@ -9,6 +9,7 @@ import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { getSubscriptionIdForUid } from "../../_lib/billing";
 import { monthlyLimitFor, type UserTier } from "@/src/lib/credits";
 import { captureCriticalEvent, captureException } from "@/lib/observability";
+import { accountEventRequestContext, recordAccountEvent } from "../../_lib/accountEvents";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -411,6 +412,18 @@ async function handler(req: NextRequest, uid: string) {
 
     // Mirror directly onto your existing user doc fields (matches your schema)
     await userRef.set(payload, { merge: true });
+
+    // Essential account record of the user's own cancel request, with
+    // request context. The webhook later records the Stripe-side result.
+    if (atPeriodEnd && cancelAtPeriodEnd) {
+        await recordAccountEvent({
+            uid,
+            event: "subscription_cancel_requested",
+            source: "/api/billing/cancel-subscription",
+            stripeSubscriptionId: payload.stripeSubscriptionId,
+            ...accountEventRequestContext(req),
+        });
+    }
 
     // If the user cancels while still in trial, immediately cap their credits down to free limits.
     // (They can keep trial access if you want, but they won't keep Pro/Agency credit allowances.)

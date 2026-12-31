@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { applyMixpanelPrivacyForUid, initMixpanel, identifyMixpanel, resetMixpanel, trackMixpanel } from "@/lib/mixpanel";
+import { applyMixpanelPrivacyForUid, buildMixpanelProfileProps, initMixpanel, identifyMixpanel, resetMixpanel, trackMixpanel } from "@/lib/mixpanel";
 import { useAuth } from "@/src/hooks/useAuth";
 import { syncAnalyticsConsentToServer } from "@/components/CookieConsent";
 
@@ -51,17 +51,23 @@ export default function MixpanelClient() {
             return;
         }
 
-        if (uid !== lastIdentifiedUidRef.current) {
-            lastIdentifiedUidRef.current = uid;
-            // This component only mounts after Accept; make sure the server
-            // copy of consent exists so webhook funnel events can fire.
-            void syncAnalyticsConsentToServer("accepted");
-            identifyMixpanel(uid, {
-                userTier: userTier || null,
+        const profileKey = `${uid}|${user?.email || ""}|${user?.displayName || ""}|${userTier || ""}|${!!isAdmin}`;
+        if (profileKey !== lastIdentifiedUidRef.current) {
+            const firstIdentify = !lastIdentifiedUidRef.current?.startsWith(`${uid}|`);
+            lastIdentifiedUidRef.current = profileKey;
+            if (firstIdentify) {
+                // This component only mounts after Accept; make sure the server
+                // copy of consent exists so webhook funnel events can fire.
+                void syncAnalyticsConsentToServer("accepted");
+            }
+            identifyMixpanel(uid, buildMixpanelProfileProps({
+                email: user?.email,
+                displayName: user?.displayName,
+                userTier,
                 isAdmin: !!isAdmin,
-            });
+            }));
         }
-    }, [user?.uid, userTier, isAdmin]);
+    }, [user?.uid, user?.email, user?.displayName, userTier, isAdmin]);
 
     useEffect(() => {
         if (!urlKey) return;

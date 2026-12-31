@@ -5,6 +5,7 @@ import { verifySession } from "../../_lib/auth";
 import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { getAuthoritativeUserTier } from "../../_lib/userTier";
 import { peekUserCredit, consumeUserCredit } from "../../_lib/credits-server";
+import { accountEventRequestContext } from "../../_lib/accountEvents";
 import type { UserTier } from "@/src/lib/credits";
 
 export const runtime = "nodejs";
@@ -279,7 +280,7 @@ export async function POST(req: NextRequest) {
 
                 if (shouldChargePreview) {
                     try {
-                        await consumeUserCredit(decoded.uid, tier, "preview");
+                        await consumeUserCredit(decoded.uid, tier, "preview", { source: "/api/preview/render", trigger: "preview_render", ...accountEventRequestContext(req) });
                     } catch (err: any) {
                         console.warn("consumeUserCredit failed (preview)", {
                             uid: decoded.uid,

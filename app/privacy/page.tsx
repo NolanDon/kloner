@@ -67,7 +67,7 @@ export default function PrivacyPage(): JSX.Element {
                             Privacy Policy
                         </h1>
                         <p className="mt-2 text-sm text-neutral-600">
-                            Last updated: 11 November 2026
+                            Last updated: 31 December 2026
                         </p>
                     </div>
 
@@ -206,6 +206,10 @@ export default function PrivacyPage(): JSX.Element {
                                 we need to retain it for legal, tax, security, dispute-resolution, or enforcement purposes. Operational
                                 logs and backups may remain for a limited period as they rotate through normal retention cycles. Billing
                                 and consent records may be kept for periods required by law or needed to document our obligations.
+                                Account, billing, and security event records (such as account creation and terms acceptance, checkout,
+                                trial, payment, cancellation, and use of paid features, with timestamps, plan, transaction identifiers,
+                                IP address, user agent, and country) are kept while your account is active and for 2 years after your account closes, then deleted or de-identified, unless a longer period is required by law. We keep them for security, fraud prevention, tax, and dispute resolution. These records are part of operating the service
+                                and do not depend on analytics cookies.
                             </p>
                         </section>
 

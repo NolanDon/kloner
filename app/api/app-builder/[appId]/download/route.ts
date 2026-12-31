@@ -5,6 +5,7 @@ import { requireSessionAndMaybeCsrf } from "@/app/api/_lib/route-guard";
 import { assertAppBuilderScope } from "@/app/api/_lib/appBuilderScope";
 import { refreshTierFromStripeForUid } from "@/app/api/_lib/billing";
 import { buildProjectDownload, canDownloadProject, isExportableProjectPath } from "@/app/api/_lib/projectDownload";
+import { accountEventRequestContext, recordAccountEvent } from "@/app/api/_lib/accountEvents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -74,6 +75,11 @@ export async function POST(req: NextRequest, { params }: any) {
         const userRef = db.collection("kloner_users").doc(uid);
         const user = (await userRef.get()).data() || {};
         if (!canDownloadProject(user)) {
+            await recordAccountEvent({
+                uid, event: "paywall_blocked", source: "/api/app-builder/[appId]/download",
+                plan: typeof user.tier === "string" ? user.tier : null,
+                trigger: "download", appId, ...accountEventRequestContext(authedReq),
+            });
             const response = NextResponse.json({
                 code: "PAID_SUBSCRIPTION_REQUIRED", billingState: user.stripeStatus || "free", error: "Upgrade to a paid subscription to download your code.",
             }, { status: 402 });
@@ -91,6 +97,11 @@ export async function POST(req: NextRequest, { params }: any) {
         const app = snap.data();
         const archive = await buildProjectDownload({ db, uid, appId, app, currentFile });
         const name = String(app?.name || "project").replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 80) || "project";
+        await recordAccountEvent({
+            uid, event: "download_completed", source: "/api/app-builder/[appId]/download",
+            plan: typeof user.tier === "string" ? user.tier : null,
+            trigger: "download", appId, ...accountEventRequestContext(authedReq),
+        });
         reportDownloadSuccess({
             uid,
             appId,

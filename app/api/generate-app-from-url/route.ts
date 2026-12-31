@@ -18,6 +18,7 @@ import {
 } from "../_lib/freeFirstScan";
 import { trackFunnelEventServer } from "../_lib/funnelEvents";
 import { hasAnalyticsConsent } from "@/app/api/_lib/analyticsConsent";
+import { accountEventRequestContext, recordAccountEvent } from "../_lib/accountEvents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -242,6 +243,14 @@ export async function POST(req: NextRequest) {
             reason_class: reservation.reason,
             route: "/api/generate-app-from-url",
           });
+          await recordAccountEvent({
+            uid: decoded.uid,
+            event: "paywall_blocked",
+            source: "/api/generate-app-from-url",
+            plan: tier,
+            trigger: reservation.reason,
+            ...accountEventRequestContext(req),
+          });
         }
         return NextResponse.json(
           {
@@ -267,9 +276,18 @@ export async function POST(req: NextRequest) {
       tier,
       country: earlyPaywall.country,
       is_free_first_scan: isFreeFirstScan,
+      stage: "generation",
+      // One user scan spans snapshot + generation routes; dedupe so
+      // scan_started counts scans, not route steps.
+      ...(freeScanReservationId ? { dedupe_key: `scan_started:${freeScanReservationId}` } : {}),
       route: "/api/generate-app-from-url",
     });
-
+    await recordAccountEvent({
+      uid: decoded.uid, event: "scan_started", source: "/api/generate-app-from-url",
+      plan: tier, trigger: isFreeFirstScan ? "free_first_scan" : "paid_scan",
+      ...accountEventRequestContext(req),
+      dedupeKey: freeScanReservationId ? `scan-started:${freeScanReservationId}` : null,
+    });
 
     // Hard gate: app generation with createPreview consumes preview credits.
     try {
@@ -425,6 +443,7 @@ export async function POST(req: NextRequest) {
           );
         }
 
+        const scanReservationIdForEvent = freeScanReservationId;
         // Scan accepted: the free first scan is now used, exactly once.
         if (freeScanReservationId) {
           await consumeFreeFirstScan({ uid: decoded.uid, reservationId: freeScanReservationId });
@@ -435,13 +454,21 @@ export async function POST(req: NextRequest) {
           country: earlyPaywall.country,
           is_free_first_scan: isFreeFirstScan,
           stage: "accepted",
+          ...(scanReservationIdForEvent ? { dedupe_key: `scan_completed:${scanReservationIdForEvent}` } : {}),
           route: "/api/generate-app-from-url",
+        });
+        await recordAccountEvent({
+          uid: decoded.uid, event: "scan_completed", source: "/api/generate-app-from-url",
+          plan: tier, appId: acceptedAppId || null,
+          trigger: isFreeFirstScan ? "free_first_scan" : "paid_scan",
+          ...accountEventRequestContext(req),
+          dedupeKey: acceptedJobId ? `scan-completed:${acceptedJobId}` : null,
         });
 
         // Charge one preview credit when generation is accepted with an appId.
         if (acceptedAppId && acceptedJobId) {
           try {
-            await consumeUserCredit(decoded.uid, tier, "preview");
+            await consumeUserCredit(decoded.uid, tier, "preview", { source: "/api/generate-app-from-url", appId: acceptedAppId || null, jobId: acceptedJobId || null, trigger: "generation", ...accountEventRequestContext(req) });
           } catch (err: any) {
             console.warn("consumeUserCredit failed (preview, generate-app-from-url)", {
               uid: decoded.uid,

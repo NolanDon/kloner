@@ -13,6 +13,7 @@ import { loadProjectFileBytes } from "../../../_lib/projectDownload";
 import { canDeployProject, hasPaidCancellationPeriodAccess } from "@/src/lib/billingAccess";
 import { hydrateAppBuilderFiles } from "../../../_lib/htmlStorage";
 import { captureAuditEvent, captureCriticalEvent } from "@/lib/observability";
+import { accountEventRequestContext, recordAccountEvent } from "../../../_lib/accountEvents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -325,6 +326,12 @@ export async function POST(
         // Same effective paid entitlement as download. Raw userTier is free
         // for a comped Pro (override) account, so it must not gate deploy.
         if (!canDeployProject(userData)) {
+            await recordAccountEvent({
+                uid, event: "paywall_blocked", source: "/api/app-builder/[appId]/deploy",
+                plan: typeof userData.tier === "string" ? userData.tier : null,
+                trigger: "deploy", appId, ...accountEventRequestContext(authedReq),
+                dedupeKey: `deploy-blocked:${appId}:${new Date().toISOString().slice(0, 13)}`,
+            });
             return NextResponse.json(
                 {
                     ok: false,
@@ -914,6 +921,11 @@ export async function POST(
             updatedAt: new Date(),
         });
 
+        await recordAccountEvent({
+            uid, event: "deploy_completed", source: "/api/app-builder/[appId]/deploy",
+            plan: typeof userData.tier === "string" ? userData.tier : null,
+            trigger: "deploy", appId, ...accountEventRequestContext(authedReq),
+        });
         reportDeploySuccess({
             uid,
             appId,

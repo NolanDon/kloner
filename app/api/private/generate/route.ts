@@ -15,6 +15,7 @@ import {
 import { shouldRequireEarlyGenerationPaywall } from "../../_lib/earlyGenerationGate";
 import { reserveFreeFirstScan, releaseFreeFirstScan, getRequestIp, freeScanFailureResponse } from "../../_lib/freeFirstScan";
 import { trackFunnelEventServer } from "../../_lib/funnelEvents";
+import { accountEventRequestContext } from "../../_lib/accountEvents";
 import { hasAnalyticsConsent } from "@/app/api/_lib/analyticsConsent";
 
 export const runtime = "nodejs";
@@ -328,6 +329,7 @@ export async function POST(req: NextRequest) {
                 country: earlyPaywall.country,
                 is_free_first_scan: isFreeFirstScan,
                 stage: "snapshot",
+                ...(freeScanReservationId ? { dedupe_key: `scan_started:${freeScanReservationId}` } : {}),
                 route: "/api/private/generate",
             });
 
@@ -565,7 +567,7 @@ export async function POST(req: NextRequest) {
                 // Heavy work succeeded → burn one credit
                 try {
                     // NOTE: currently charging "snapshot" credits for this endpoint.
-                    await consumeUserCredit(decoded.uid, tier, "snapshot");
+                    await consumeUserCredit(decoded.uid, tier, "snapshot", { source: "/api/private/generate", trigger: "snapshot_scan", ...accountEventRequestContext(req) });
                 } catch {
                     // If this fails you effectively gave a free run; acceptable.
                 }
@@ -585,6 +587,7 @@ export async function POST(req: NextRequest) {
                     country: earlyPaywall.country,
                     is_free_first_scan: isFreeFirstScan,
                     stage: "snapshot",
+                    ...(freeScanReservationId ? { dedupe_key: `scan_completed:${freeScanReservationId}` } : {}),
                     route: "/api/private/generate",
                 });
 

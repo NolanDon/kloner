@@ -31,6 +31,7 @@ import { peekUserCredit, consumeUserCredit } from "../../_lib/credits-server";
 import { shouldRequireEarlyGenerationPaywall } from "../../_lib/earlyGenerationGate";
 import { reserveFreeFirstScan, consumeFreeFirstScan, releaseFreeFirstScan, getRequestIp, freeScanFailureResponse } from "../../_lib/freeFirstScan";
 import { trackFunnelEventServer } from "../../_lib/funnelEvents";
+import { accountEventRequestContext } from "../../_lib/accountEvents";
 import { hasAnalyticsConsent } from "@/app/api/_lib/analyticsConsent";
 import { EXTENSION_SCAN_PREVIEW_COST } from "../../_lib/extension-costs";
 
@@ -526,7 +527,7 @@ export async function POST(req: NextRequest) {
     let monthlyLimit: number | null = null;
     if (!alreadyCharged) {
       try {
-        const consumed = await consumeUserCredit(uid, tier, "preview");
+        const consumed = await consumeUserCredit(uid, tier, "preview", { source: "/api/extension/scans", trigger: "extension_scan", ...accountEventRequestContext(req) });
         remaining = consumed.remaining;
         monthlyLimit = consumed.monthlyLimit;
       } catch (err: any) {

@@ -203,7 +203,7 @@ describe("POST /api/generate-app-from-url", () => {
             },
         });
         expect(peekUserCredit).toHaveBeenCalledWith("uid_1", "pro", "preview");
-        expect(consumeUserCredit).toHaveBeenCalledWith("uid_1", "pro", "preview");
+        expect(consumeUserCredit).toHaveBeenCalledWith("uid_1", "pro", "preview", expect.objectContaining({ source: "/api/generate-app-from-url", trigger: "generation" }));
     });
 
     it.each(["ready", "working", "error"])("does not reset a backend app already in %s after acceptance", async (status) => {

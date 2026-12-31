@@ -291,6 +291,26 @@ export function trackMixpanel(eventName: string, props?: MixpanelProps): boolean
     return true;
 }
 
+// Profile props for people.set. Mixpanel shows $name/$email as the literal
+// string "undefined" when they were set from undefined values, and audit
+// mapping by name/email was impossible because only userTier/isAdmin were
+// ever sent. Omit absent values instead of sending undefined/null.
+export function buildMixpanelProfileProps(input: {
+    email?: string | null;
+    displayName?: string | null;
+    userTier?: string | null;
+    isAdmin?: boolean;
+}): MixpanelProps {
+    const props: MixpanelProps = {};
+    const email = typeof input.email === "string" ? input.email.trim() : "";
+    const name = typeof input.displayName === "string" ? input.displayName.trim() : "";
+    if (email) props.$email = email;
+    if (name) props.$name = name;
+    if (input.userTier) props.userTier = input.userTier;
+    if (typeof input.isAdmin === "boolean") props.isAdmin = input.isAdmin;
+    return props;
+}
+
 export function identifyMixpanel(distinctId: string, profileProps?: MixpanelProps) {
     if (!ensureMixpanelInitialized()) return;
     queueOrRun((mp) => {

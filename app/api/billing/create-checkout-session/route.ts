@@ -11,6 +11,7 @@ import { resolveMonthlyPriceId } from "@/app/api/_lib/monthlyPrice";
 import { getRequestCountry, shouldRequireEarlyGenerationPaywall } from "@/app/api/_lib/earlyGenerationGate";
 import { hasAnalyticsConsent, surfaceTriggerForCheckoutContext } from "@/app/api/_lib/analyticsConsent";
 import { trackFunnelEventServer } from "@/app/api/_lib/funnelEvents";
+import { accountEventRequestContext, recordAccountEvent } from "@/app/api/_lib/accountEvents";
 import { hasPriorSubscriptionHistoryForAccount } from "@/app/api/_lib/freeTrial";
 import { parseFirstTouch, attributionToStripeMeta } from "@/lib/attribution";
 import {
@@ -752,6 +753,17 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
         }
     }
 
+    await recordAccountEvent({
+        uid,
+        event: "checkout_started",
+        source: "/api/billing/create-checkout-session",
+        plan,
+        trigger: checkoutContext,
+        stripeCustomerId: customerId,
+        stripeCheckoutSessionId: session.id,
+        ...accountEventRequestContext(req),
+        dedupeKey: `checkout:${session.id}`,
+    });
     trackFunnelEventServer("checkout_started", uid, {
         analytics_consent: hasAnalyticsConsent(req),
         surface: surfaceTriggerForCheckoutContext(checkoutContext).surface,

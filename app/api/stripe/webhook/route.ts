@@ -28,6 +28,7 @@ import { buildRecoveryOfferEmail } from "@/app/api/_lib/recoveryOfferEmail";
 import { checkStripeCheckoutAbuse } from "@/app/api/_lib/stripeCheckoutAbuse";
 import { trackFunnelEventServer } from "@/app/api/_lib/funnelEvents";
 import { hasStoredAnalyticsConsent } from "@/app/api/_lib/analyticsConsent";
+import { recordAccountEvent } from "@/app/api/_lib/accountEvents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -1208,6 +1209,20 @@ export async function POST(req: NextRequest) {
           }
         }
         if (firebaseUid) {
+          await recordAccountEvent({
+            uid: firebaseUid,
+            event: "checkout_completed",
+            source: "stripe_webhook",
+            plan: cleanStr(session.metadata?.plan, 32),
+            stripeCustomerId: customerId || null,
+            stripeSubscriptionId: subscriptionId || null,
+            stripeCheckoutSessionId: session.id,
+            stripeEventId: event.id,
+            amountMinor: typeof session.amount_total === "number" ? session.amount_total : null,
+            currency: session.currency || null,
+            country: cleanStr(session.metadata?.analyticsCountry, 2),
+            dedupeKey: `checkout-completed:${session.id}`,
+          });
           await sendCheckoutActivitySlackAlert("succeeded", session, firebaseUid).catch((error) => {
             console.warn("[stripe-webhook] checkout success Slack alert failed", { uid: firebaseUid, sessionId: session.id, error });
           });
@@ -1364,6 +1379,31 @@ export async function POST(req: NextRequest) {
           trialEnd: (sub as any).trial_end ?? undefined,
           cancelAtPeriodEnd: (sub as any).cancel_at_period_end ?? undefined,
         });
+
+        // Essential account records, independent of analytics consent.
+        if (event.type === "customer.subscription.created" && status === "trialing") {
+          await recordAccountEvent({
+            uid, event: "trial_started", source: "stripe_webhook", plan: tier,
+            stripeCustomerId: customerId, stripeSubscriptionId: sub.id,
+            stripeEventId: event.id,
+            country: cleanStr(sub.metadata?.analyticsCountry, 2),
+            dedupeKey: `trial:${sub.id}`,
+          });
+        }
+        if (event.type === "customer.subscription.updated" && (sub as any).cancel_at_period_end === true) {
+          await recordAccountEvent({
+            uid, event: "subscription_cancel_scheduled", source: "stripe_webhook", plan: tier,
+            stripeCustomerId: customerId, stripeSubscriptionId: sub.id,
+            stripeEventId: event.id, dedupeKey: `cancel-scheduled:${event.id}`,
+          });
+        }
+        if (event.type === "customer.subscription.deleted") {
+          await recordAccountEvent({
+            uid, event: "subscription_cancelled", source: "stripe_webhook", plan: tier,
+            stripeCustomerId: customerId, stripeSubscriptionId: sub.id,
+            stripeEventId: event.id, dedupeKey: `cancelled:${sub.id}`,
+          });
+        }
 
         // Funnel events obey stored consent: unknown/rejected = no tracking.
         const funnelConsent = hasStoredAnalyticsConsent(userData);
@@ -1536,6 +1576,22 @@ export async function POST(req: NextRequest) {
                 cancelAtPeriodEnd: (paidSub as any).cancel_at_period_end ?? undefined,
               });
             }
+            await recordAccountEvent({
+              uid: paidUid,
+              event: "invoice_paid",
+              source: "stripe_webhook",
+              plan: paidTier,
+              stripeCustomerId: paidCustomerId || null,
+              stripeSubscriptionId: paidSubscriptionId || null,
+              stripeInvoiceId: inv.id,
+              stripePaymentIntentId: piId || null,
+              stripeChargeId: chId || null,
+              stripeEventId: event.id,
+              amountMinor: inv.amount_paid,
+              currency: inv.currency,
+              country: cleanStr(paidMeta.analyticsCountry, 2) || cleanStr(paidUserData.analyticsCountry, 2),
+              dedupeKey: `invoice-paid:${inv.id}`,
+            });
             trackFunnelEventServer("subscription_paid", paidUid, {
               analytics_consent: hasStoredAnalyticsConsent(paidUserData),
               surface: cleanStr(paidMeta.analyticsSurface, 32) || "webhook",
@@ -1570,6 +1626,26 @@ export async function POST(req: NextRequest) {
       case "invoice.payment_action_required": {
         const inv = event.data.object as Stripe.Invoice;
 
+        const failedCustomerId =
+          typeof inv.customer === "string" ? inv.customer : inv.customer?.id;
+        const failedUid = failedCustomerId
+          ? await resolveUidForCustomerId(failedCustomerId)
+          : null;
+        if (failedUid) {
+          await recordAccountEvent({
+            uid: failedUid,
+            event: "invoice_payment_failed",
+            source: "stripe_webhook",
+            trigger: event.type,
+            stripeCustomerId: failedCustomerId || null,
+            stripeSubscriptionId: getInvoiceSubscriptionId(inv),
+            stripeInvoiceId: inv.id,
+            stripeEventId: event.id,
+            amountMinor: typeof inv.amount_due === "number" ? inv.amount_due : null,
+            currency: inv.currency,
+            dedupeKey: `invoice-failed:${event.id}`,
+          });
+        }
         await reverseByLookupId({
           lookupId: `inv_${inv.id}`,
           reason: "failed",
@@ -1639,6 +1715,38 @@ export async function POST(req: NextRequest) {
               : null;
 
         if (chId) {
+          // Link the dispute to the account while the charge is fresh;
+          // the account_events timeline is the evidence bundle source.
+          try {
+            const disputeCharge = await stripe.charges.retrieve(chId);
+            const disputeCustomerId =
+              typeof disputeCharge.customer === "string"
+                ? disputeCharge.customer
+                : disputeCharge.customer?.id;
+            const disputeUid = disputeCustomerId
+              ? await resolveUidForCustomerId(disputeCustomerId)
+              : null;
+            if (disputeUid) {
+              await recordAccountEvent({
+                uid: disputeUid,
+                event: "dispute_created",
+                source: "stripe_webhook",
+                trigger: cleanStr((dispute as any).reason, 64),
+                stripeCustomerId: disputeCustomerId || null,
+                stripeChargeId: chId,
+                stripePaymentIntentId:
+                  typeof disputeCharge.payment_intent === "string"
+                    ? disputeCharge.payment_intent
+                    : disputeCharge.payment_intent?.id || null,
+                stripeEventId: event.id,
+                amountMinor: typeof dispute.amount === "number" ? dispute.amount : null,
+                currency: dispute.currency,
+                dedupeKey: `dispute:${dispute.id}`,
+              });
+            }
+          } catch (e) {
+            console.error("[stripe] dispute account-event link failed", { chId }, e);
+          }
           await reverseByLookupId({
             lookupId: `ch_${chId}`,
             reason: "dispute",
