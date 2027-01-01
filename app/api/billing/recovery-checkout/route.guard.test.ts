@@ -34,6 +34,7 @@ jest.mock("@/app/api/private/email-links", () => ({
 jest.mock("@/app/api/_lib/billing", () => ({
     __esModule: true,
     linkCustomerToUid: jest.fn(async () => {}),
+    refreshTierFromStripeForUid: jest.fn(async () => ({})),
 }));
 
 jest.mock("@/app/api/_lib/monthlyPrice", () => ({
@@ -252,7 +253,7 @@ describe("GET /api/billing/recovery-checkout (narrowed guard)", () => {
 
         expect(res.status).toBe(302);
         expect(res.headers.get("location")).toBe("https://bank.example/3ds-fresh");
-        expect((update.mock.calls[0][1] as any).payment_behavior).toBe("allow_incomplete");
+        expect((update.mock.calls[0][1] as any).payment_behavior).toBe("pending_if_incomplete");
         expect(piUpdate).toHaveBeenCalledTimes(1);
         expect((piUpdate.mock.calls[0][1] as any).return_url).toContain("billing=success&recovery=1");
         expect(sessionsCreate).not.toHaveBeenCalled();

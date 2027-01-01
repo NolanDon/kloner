@@ -10,6 +10,11 @@ import { accountEventRequestContext } from "@/app/api/_lib/accountEvents";
 export const runtime = "nodejs";
 export async function POST(req: NextRequest) {
     return requireSessionAndMaybeCsrf(req, async ({ uid }) => {
+        const body = await req.json().catch(() => ({} as any));
+        const returnAppId = typeof body?.returnAppId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(body.returnAppId.trim()) ? body.returnAppId.trim() : null;
+        const returnUrl = returnAppId
+            ? `https://kloner.app/dashboard/view?billing=success&wizard=1&step=3&appId=${encodeURIComponent(returnAppId)}`
+            : "https://kloner.app/dashboard/view?billing=success";
         const user = (await getAdminDb().collection("kloner_users").doc(uid).get()).data() || {};
         if (!user.stripeSubscriptionId || !user.stripeCustomerId) return NextResponse.json({ error: "No subscription found. Please subscribe first." }, { status: 409 });
         const stripe = getStripe();
@@ -20,11 +25,14 @@ export async function POST(req: NextRequest) {
         if (subscription.status === "trialing") {
             try {
                 const updated = await stripe.subscriptions.update(subscription.id, {
-                    trial_end: "now", payment_behavior: "allow_incomplete", proration_behavior: "none",
+                    trial_end: "now", payment_behavior: "pending_if_incomplete", proration_behavior: "none",
                     expand: ["latest_invoice.payments"],
                 }, { idempotencyKey: `activate-paid:${uid}:${subscription.id}:${randomUUID()}` });
                 if (updated.status !== "active") {
-                    const action = await resolveSubscriptionPaymentAction({ stripe: stripe as any, subscription: updated, returnUrl: "https://kloner.app/dashboard/view?billing=success" });
+                    const action = await resolveSubscriptionPaymentAction({ stripe: stripe as any, subscription: updated, returnUrl });
+                    // Pending update: trial/caps stay intact until invoice paid.
+                    await refreshTierFromStripeForUid(uid).catch(() => undefined);
+                    if (action.subscriptionStatus === "active") return NextResponse.json({ ok: true, url: returnUrl });
                     if (action.actionUrl) return NextResponse.json({ ok: false, url: action.actionUrl, requiresAction: true, code: "PAYMENT_ACTION_REQUIRED", reason: action.reason, subscriptionId: action.subscriptionId, invoiceId: action.invoiceId, paymentIntentId: action.paymentIntentId });
                     const reason = await recordPaymentFailure({ uid, route: "/api/billing/activate-subscription", action: "billing.activateSubscription", trigger: "code_download", customerId, subscriptionId: action.subscriptionId, invoiceId: action.invoiceId, paymentIntentId: action.paymentIntentId, amountMinor: action.amountMinor, currency: action.currency, subscriptionStatus: action.subscriptionStatus, invoiceStatus: action.invoiceStatus, paymentIntentStatus: action.paymentIntentStatus, nextActionType: action.nextActionType, stripeErrorCode: action.stripeErrorCode, declineCode: action.declineCode, reason: action.reason, ...accountEventRequestContext(req) });
                     return NextResponse.json({ error: "Your payment could not be completed. Update your payment method in account settings, then retry.", code: "PAYMENT_NOT_COMPLETED", reason, subscriptionId: action.subscriptionId, invoiceId: action.invoiceId, paymentIntentId: action.paymentIntentId }, { status: 402 });

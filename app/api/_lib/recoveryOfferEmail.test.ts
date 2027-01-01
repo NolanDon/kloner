@@ -32,3 +32,12 @@ test("subjects use a truthful digital ready state, never shipping or an unproven
         }
     }
 });
+
+test("payment variant prompts bank verification/payment completion to go live without discount claim", () => {
+    const email = buildRecoveryOfferEmail({ ...base, variant: "payment", name: "Dana", seed: "payment-user" });
+    expect(email.subject).toMatch(/payment|live/i);
+    expect(email.text).toContain("bank may need verification");
+    expect(email.text).toContain("put your site live");
+    expect(email.text).toContain("Complete payment and go live");
+    expect(email.text).not.toContain("40% off");
+});

@@ -338,6 +338,7 @@ export default function PriceClient(): JSX.Element {
             const data = (await res.json().catch(() => ({}))) as {
                 url?: string;
                 error?: string;
+                requiresAction?: boolean;
             };
 
             if (!res.ok || !data.url) {
@@ -346,6 +347,9 @@ export default function PriceClient(): JSX.Element {
                 return;
             }
 
+            if (data.requiresAction) {
+                await showAlert("Your bank requires verification to complete this payment. You will be redirected to your bank now. Your trial and site stay unchanged until payment succeeds.", "Bank verification required");
+            }
             window.location.href = data.url;
         } finally {
             setLoadingPlan(null);

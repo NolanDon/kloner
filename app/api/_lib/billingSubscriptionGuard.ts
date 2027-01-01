@@ -62,9 +62,10 @@ export function pickSurvivorSubscription<T extends { status?: unknown; created?:
 // 3D Secure / payment-action handling.
 //
 // When a subscription update is made with payment_behavior
-// "allow_incomplete" and the saved card needs an extra check (3D Secure),
-// Stripe does NOT fail the call. Instead the subscription stays
-// past_due / incomplete and the first invoice carries a PaymentIntent in
+// "pending_if_incomplete" and the saved card needs an extra check (3D Secure),
+// Stripe does NOT fail the call or apply the update. A trial stays trialing
+// with trial caps; other subscriptions keep prior status. The pending
+// invoice carries a PaymentIntent in
 // status "requires_action" with a next_action.redirect_to_url — the bank's
 // verification page. The user must be sent to that URL; after they finish,
 // Stripe sends them back to returnUrl. Until the payment completes, the

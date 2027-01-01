@@ -23,6 +23,7 @@ import {
   hasSentRecoveryOfferEmail,
   hasAbandonedSubscriptionCheckout,
   hasLikelyActivePaidAccess,
+  hasUserScannedSite,
 } from "@/app/api/_lib/recoveryOffer";
 import { deliverRecoveryOfferEmail } from "@/app/api/_lib/recoveryOfferDelivery";
 import { buildRecoveryOfferEmail } from "@/app/api/_lib/recoveryOfferEmail";
@@ -418,6 +419,65 @@ async function sendRecoveryOfferEmail(params: {
     send: (payload, options) => resend.emails.send(payload!, options),
   });
   if (!delivered) logSkip("delivery_not_claimed_or_already_recorded");
+}
+
+async function sendPaymentRecoveryEmail(params: {
+  uid: string;
+  email: string;
+  name?: string | null;
+  stripe: Stripe;
+  customerId?: string | null;
+  subscriptionId?: string | null;
+  linkUrl?: string | null;
+  dedupeKey: string;
+  eventId: string;
+}) {
+  const userRef = db.collection("kloner_users").doc(params.uid);
+  const snap = await userRef.get();
+  const data = snap.exists ? (snap.data() as any) : {};
+  const logSkip = (reason: string) => console.info("[stripe-webhook] payment recovery email skipped", {
+    eventId: params.eventId,
+    uid: params.uid,
+    dedupeKey: params.dedupeKey,
+    reason,
+  });
+  if (data?.notificationPrefs?.journeyEmails === false) { logSkip("unsubscribed"); return false; }
+  if (!(await hasUserScannedSite(db, params.uid, data))) { logSkip("no_scanned_site"); return false; }
+  if (params.subscriptionId) {
+    try {
+      const sub = await params.stripe.subscriptions.retrieve(params.subscriptionId);
+      if (sub.status === "active") { logSkip("subscription_active_paid"); return false; }
+    } catch {
+      // Delivery transaction still blocks a mirrored active subscription.
+    }
+  }
+  const linkUrl = params.linkUrl || makeRecoveryCheckoutUrl({ uid: params.uid, kind: "exit40" });
+  const offer = buildRecoveryOfferEmail({
+    name: params.name,
+    seed: params.uid,
+    linkUrl,
+    unsubUrl: makeUnsubUrl({ uid: params.uid, kind: "journey" }),
+    variant: "payment",
+  });
+  const resend = getResend();
+  const delivered = await deliverRecoveryOfferEmail({
+    db,
+    userRef,
+    variant: "payment",
+    dedupeKey: params.dedupeKey,
+    cooldownMs: 72 * 60 * 60 * 1000,
+    payload: {
+      from: process.env.WELCOME_EMAIL_FROM || RECOVERY_SENDER,
+      replyTo: "support@kloner.app",
+      to: params.email,
+      subject: offer.subject,
+      text: offer.text,
+      html: offer.html,
+    },
+    send: (payload, options) => resend.emails.send(payload!, options),
+  });
+  if (!delivered) logSkip("dedupe_cooldown_or_active");
+  return delivered;
 }
 
 // ------------------------
@@ -1182,6 +1242,23 @@ export async function POST(req: NextRequest) {
 
         await applyAiCreditTopupFromCheckoutSession(session);
 
+        if (firebaseUid && session.mode === "subscription" && session.payment_status === "unpaid") {
+          const authUser = await admin.auth().getUser(firebaseUid).catch(() => null);
+          const email = authUser?.email?.trim() || session.customer_details?.email || session.customer_email || "";
+          if (email) {
+            await sendPaymentRecoveryEmail({
+              uid: firebaseUid,
+              email,
+              name: authUser?.displayName || null,
+              stripe,
+              customerId: customerId || null,
+              subscriptionId: subscriptionId || null,
+              dedupeKey: `checkout:${session.id}`,
+              eventId: event.id,
+            }).catch((err) => console.error("[stripe-webhook] payment recovery email failed", err));
+          }
+        }
+
         const checkoutFlow = cleanStr(
           (session.metadata as any)?.checkoutFlow,
           64,
@@ -1244,7 +1321,7 @@ export async function POST(req: NextRequest) {
           });
         }
 
-        if (firebaseUid && plan === "pro") {
+        if (firebaseUid && (plan === "pro" || plan === "agency" || plan === "basic")) {
           try {
             if (event.type === "checkout.session.async_payment_failed") {
               await db.collection("kloner_users").doc(firebaseUid).set({ offers: {
@@ -1255,7 +1332,20 @@ export async function POST(req: NextRequest) {
             const authUser = await admin.auth().getUser(firebaseUid);
             const email = authUser.email?.trim() || "";
             if (email) {
-              await sendRecoveryOfferEmail({
+              const userSnap = await db.collection("kloner_users").doc(firebaseUid).get();
+              const scanned = await hasUserScannedSite(db, firebaseUid, userSnap.exists ? userSnap.data() as any : {});
+              if (scanned) {
+                await sendPaymentRecoveryEmail({
+                  uid: firebaseUid,
+                  email,
+                  name: authUser.displayName || null,
+                  stripe,
+                  customerId: typeof session.customer === "string" ? session.customer : null,
+                  subscriptionId: typeof session.subscription === "string" ? session.subscription : session.subscription?.id || null,
+                  dedupeKey: `checkout:${session.id}`,
+                  eventId: event.id,
+                });
+              } else if (plan === "pro") await sendRecoveryOfferEmail({
                 uid: firebaseUid,
                 sessionId: session.id,
                 email,
@@ -1316,7 +1406,9 @@ export async function POST(req: NextRequest) {
       case "customer.subscription.created":
       case "customer.subscription.updated":
       case "customer.subscription.deleted":
-      case "customer.subscription.trial_will_end": {
+      case "customer.subscription.trial_will_end":
+      case "customer.subscription.pending_update_applied":
+      case "customer.subscription.pending_update_expired": {
         const sub = event.data.object as Stripe.Subscription;
 
         const customerId =
@@ -1641,8 +1733,9 @@ export async function POST(req: NextRequest) {
         const failedUid = failedCustomerId ? await resolveUidForCustomerId(failedCustomerId) : null;
         if (failedUid) {
           let paymentIntent: any = null;
+          let fullInvoice: any = null;
           try {
-            const fullInvoice: any = await stripe.invoices.retrieve(inv.id, { expand: ["payments"] });
+            fullInvoice = await stripe.invoices.retrieve(inv.id, { expand: ["payments"] });
             const ref = fullInvoice?.payments?.data?.[0]?.payment?.payment_intent;
             if (ref && typeof ref === "object") paymentIntent = ref;
             else if (typeof ref === "string") paymentIntent = await stripe.paymentIntents.retrieve(ref);
@@ -1671,6 +1764,25 @@ export async function POST(req: NextRequest) {
             reason: event.type === "invoice.payment_action_required" ? "authentication_required" : null,
             dedupeKey: `payment-failure:${event.type}:${inv.id}`,
           });
+          const amountRemaining = fullInvoice?.amount_remaining ?? inv.amount_remaining ?? inv.amount_due ?? 0;
+          const failedSubscriptionId = getInvoiceSubscriptionId(fullInvoice || inv);
+          if (amountRemaining > 0 && failedSubscriptionId) {
+            const authUser = await admin.auth().getUser(failedUid).catch(() => null);
+            const email = authUser?.email?.trim() || "";
+            if (email) {
+              await sendPaymentRecoveryEmail({
+                uid: failedUid,
+                email,
+                name: authUser?.displayName || null,
+                stripe,
+                customerId: failedCustomerId || null,
+                subscriptionId: failedSubscriptionId,
+                linkUrl: typeof fullInvoice?.hosted_invoice_url === "string" ? fullInvoice.hosted_invoice_url : typeof (inv as any).hosted_invoice_url === "string" ? (inv as any).hosted_invoice_url : null,
+                dedupeKey: `invoice:${inv.id}`,
+                eventId: event.id,
+              });
+            }
+          }
         }
         await reverseByLookupId({ lookupId: `inv_${inv.id}`, reason: "failed" });
         break;

@@ -414,17 +414,15 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
         ? process.env.NEXT_PUBLIC_APP_ORIGIN || "https://kloner.app"
         : process.env.NEXT_PUBLIC_APP_ORIGIN || "http://localhost:3000";
 
+    const safeReturnAppId = typeof returnAppId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(returnAppId.trim()) ? returnAppId.trim() : null;
+    const safeReturnRenderId = typeof returnRenderId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(returnRenderId.trim()) ? returnRenderId.trim() : null;
     const successUrl =
-        returnRenderId && returnStep
-            ? `${appOrigin}/dashboard/view?step=${returnStep || 2}&render=${encodeURIComponent(
-                returnRenderId || "",
-            )}&billing=success`
-            : returnAppId && returnStep
+        safeReturnRenderId && returnStep
+            ? `${appOrigin}/dashboard/view?wizard=1&step=${returnStep || 2}&render=${encodeURIComponent(safeReturnRenderId)}&billing=success`
+            : safeReturnAppId && returnStep
                 ? isAppDeployTrialSuccess
-                    ? `${appOrigin}/dashboard/view?billing=success&trial=1`
-                    : `${appOrigin}/dashboard/view?step=${returnStep || 3}&appId=${encodeURIComponent(
-                        returnAppId || "",
-                    )}&billing=success`
+                    ? `${appOrigin}/dashboard/view?billing=success&trial=1&wizard=1&step=3&appId=${encodeURIComponent(safeReturnAppId)}`
+                    : `${appOrigin}/dashboard/view?wizard=1&step=${returnStep || 3}&appId=${encodeURIComponent(safeReturnAppId)}&billing=success`
             : `${appOrigin}/dashboard/view?billing=success`;
 
     const cancelUrl = `${appOrigin}/dashboard/view?billing=cancelled&recovery=1&checkoutContext=${encodeURIComponent(checkoutContext)}`;
@@ -445,13 +443,11 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
         const update: any = {
             trial_end: "now",
             cancel_at_period_end: false,
-            // "allow_incomplete" lets Stripe hold the subscription while the
-            // card's extra check (3D Secure) is completed, instead of
-            // failing the whole upgrade outright. An incomplete subscription
-            // gets no paid access until the payment actually completes (see
-            // effectiveTierFromStripeSubscription); past_due / unpaid keep
-            // paid access during the payment-failure grace window.
-            payment_behavior: "allow_incomplete",
+            // Pending update: trial_end/price/cancel changes apply only
+            // when the invoice is paid. 3DS/decline leaves trialing status,
+            // trial caps, and deploy/download locks intact. Paid access and
+            // Pro credits start only after payment succeeds.
+            payment_behavior: "pending_if_incomplete",
             proration_behavior: "none",
             expand: ["latest_invoice.payments"],
         };
@@ -485,6 +481,7 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
                 await refreshTierFromStripeForUid(uid);
                 return NextResponse.json({ url: successUrl, upgradedTrial: true, trial: false }, { status: 200 });
             }
+            await refreshTierFromStripeForUid(uid).catch(() => undefined);
             if (action.actionUrl) {
                 return NextResponse.json(
                     { url: action.actionUrl, upgradedTrial: true, trial: false, requiresAction: true },
@@ -571,12 +568,9 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
                 : subscriptionItem.price?.id;
         const update: any = {
             cancel_at_period_end: false,
-            // Same as the trial upgrade above: let Stripe hold the
-            // subscription while the card's extra check (3D Secure) is
-            // completed, instead of failing outright. An incomplete
-            // subscription gets no paid access until the payment actually
-            // completes (see effectiveTierFromStripeSubscription).
-            payment_behavior: "allow_incomplete",
+            // Pending update: plan/cancel changes apply only when paid.
+            // Failure/action leaves prior status/entitlement unchanged.
+            payment_behavior: "pending_if_incomplete",
             proration_behavior: "none",
             expand: ["latest_invoice.payments"],
         };
@@ -608,6 +602,7 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
                 await refreshTierFromStripeForUid(uid);
                 return NextResponse.json({ url: successUrl, upgradedExisting: true, trial: false }, { status: 200 });
             }
+            await refreshTierFromStripeForUid(uid).catch(() => undefined);
             if (action.actionUrl) {
                 return NextResponse.json(
                     { url: action.actionUrl, upgradedExisting: true, trial: false, requiresAction: true },

@@ -153,7 +153,7 @@ function setupStripe(
 }
 
 // A subscription whose first invoice needs 3D Secure: the update leaves it
-// past_due with a PaymentIntent in requires_action carrying the bank's
+// trialing (pending update) with a PaymentIntent in requires_action carrying the bank's
 // verification URL.
 const requiresActionSub = (id: string, status: string, piStatus = "requires_action") => ({
     id,
@@ -248,9 +248,7 @@ describe("POST /api/billing/create-checkout-session (narrowed guard)", () => {
         expect((update.mock.calls[0][1] as any).items).toEqual([
             { id: "si_sub_pd", price: "price_pro_123" },
         ]);
-        expect((update.mock.calls[0][2] as any).idempotencyKey).toBe(
-            "existing-upgrade:uid_1:sub_pd:pro",
-        );
+        expect((update.mock.calls[0][2] as any).idempotencyKey).toContain("existing-upgrade:uid_1:sub_pd:pro:");
         expect(sessionsCreate).not.toHaveBeenCalled();
         expect(cancel).not.toHaveBeenCalled();
     });
@@ -339,7 +337,7 @@ describe("POST /api/billing/create-checkout-session (narrowed guard)", () => {
     });
 
     it("(f) trial upgrade whose card needs 3D Secure: returns the bank verification URL, no checkout session", async () => {
-        const held = requiresActionSub("sub_trial", "past_due");
+        const held = { ...requiresActionSub("sub_trial", "trialing"), pending_update: { expires_at: 123 } };
         const { update, sessionsCreate, piUpdate } = setupStripe(
             [billableSub("sub_trial", "trialing")],
             {
@@ -355,15 +353,15 @@ describe("POST /api/billing/create-checkout-session (narrowed guard)", () => {
         expect(body.upgradedTrial).toBe(true);
         expect(body.requiresAction).toBe(true);
         expect(body.url).toBe("https://bank.example/3ds-fresh");
-        expect((update.mock.calls[0][1] as any).payment_behavior).toBe("allow_incomplete");
+        expect((update.mock.calls[0][1] as any).payment_behavior).toBe("pending_if_incomplete");
         expect(piUpdate).toHaveBeenCalledTimes(1);
         expect((piUpdate.mock.calls[0][1] as any).return_url).toContain("billing=success");
-        expect(refreshTierFromStripeForUid).not.toHaveBeenCalled();
+        expect(refreshTierFromStripeForUid).toHaveBeenCalledWith("uid_1");
         expect(sessionsCreate).not.toHaveBeenCalled();
     });
 
     it("(f) trial upgrade whose card is declined: 402 with the payment-method message", async () => {
-        const held = requiresActionSub("sub_trial", "past_due", "requires_payment_method");
+        const held = { ...requiresActionSub("sub_trial", "trialing", "requires_payment_method"), pending_update: { expires_at: 123 } };
         const { sessionsCreate } = setupStripe([billableSub("sub_trial", "trialing")], {
             updateImpl: async () => held,
             retrieveImpl: async () => held,
@@ -392,12 +390,12 @@ describe("POST /api/billing/create-checkout-session (narrowed guard)", () => {
         expect(body.upgradedExisting).toBe(true);
         expect(body.requiresAction).toBe(true);
         expect(body.url).toBe("https://bank.example/3ds-fresh");
-        expect((update.mock.calls[0][1] as any).payment_behavior).toBe("allow_incomplete");
+        expect((update.mock.calls[0][1] as any).payment_behavior).toBe("pending_if_incomplete");
         expect(sessionsCreate).not.toHaveBeenCalled();
     });
 
     it("(f) trial upgrade already completed on re-read: returns the success URL, not the bank URL", async () => {
-        const held = requiresActionSub("sub_trial", "past_due");
+        const held = { ...requiresActionSub("sub_trial", "trialing"), pending_update: { expires_at: 123 } };
         const active = { ...held, status: "active" };
         const { sessionsCreate } = setupStripe([billableSub("sub_trial", "trialing")], {
             updateImpl: async () => held,

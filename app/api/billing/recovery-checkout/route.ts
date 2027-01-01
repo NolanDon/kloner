@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { getAdminAuth, getAdminDb } from "@/app/api/_lib/auth";
-import { linkCustomerToUid } from "@/app/api/_lib/billing";
+import { linkCustomerToUid, refreshTierFromStripeForUid } from "@/app/api/_lib/billing";
 import { getStripe } from "@/lib/stripe";
 import { verifySignedToken } from "@/app/api/private/email-links";
 import { STRIPE_TRIAL_DAYS } from "@/src/lib/billingAccess";
@@ -190,11 +190,9 @@ export async function GET(req: NextRequest) {
                 : subscriptionItem.price?.id;
         const update: any = {
             cancel_at_period_end: false,
-            // Same as create-checkout-session: let Stripe hold the
-            // subscription while the card's extra check (3D Secure) is
-            // completed, instead of failing outright. No paid access until
-            // the payment actually completes.
-            payment_behavior: "allow_incomplete",
+            // Pending update: recovery plan/discount/cancel changes apply
+            // only when invoice paid; failure leaves prior state intact.
+            payment_behavior: "pending_if_incomplete",
             proration_behavior: "none",
             expand: ["latest_invoice.payments"],
         };
@@ -218,6 +216,7 @@ export async function GET(req: NextRequest) {
                 { idempotencyKey: `recovery-upgrade:${uid}:${existingBillableSubscription.id}:${randomUUID()}` },
             );
             if (updatedSubscription.status === "active") {
+                await refreshTierFromStripeForUid(uid).catch(() => undefined);
                 return NextResponse.redirect(`${origin}/dashboard/view?billing=success&recovery=1`, 302);
             }
             // Not active yet: either the card needs its extra verification
@@ -229,8 +228,10 @@ export async function GET(req: NextRequest) {
                 returnUrl: `${origin}/dashboard/view?billing=success&recovery=1`,
             });
             if (action.subscriptionStatus === "active") {
+                await refreshTierFromStripeForUid(uid).catch(() => undefined);
                 return NextResponse.redirect(`${origin}/dashboard/view?billing=success&recovery=1`, 302);
             }
+            await refreshTierFromStripeForUid(uid).catch(() => undefined);
             if (action.actionUrl) {
                 return NextResponse.redirect(action.actionUrl, 302);
             }

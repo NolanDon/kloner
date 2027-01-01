@@ -189,3 +189,37 @@ export async function hasAbandonedSubscriptionCheckout(stripe: Stripe, customerI
 
     return true;
 }
+
+export function hasScannedSiteEvidence(userData: Record<string, any> | null | undefined): boolean {
+    if (!userData || typeof userData !== "object") return false;
+    if (toEpochMs((userData as any).freeFirstScanUsedAt) !== null) return true;
+    if (toEpochMs((userData as any).lastScanCompletedAt) !== null) return true;
+    if (toEpochMs((userData as any).scanCompletedAt) !== null) return true;
+    const snapshot = (userData as any)?.credits?.snapshot || (userData as any)?.["credits.snapshot"];
+    if (snapshot && typeof snapshot === "object") {
+        const limit = Number(snapshot.monthlyLimit);
+        const remaining = Number(snapshot.remaining);
+        if (Number.isFinite(limit) && Number.isFinite(remaining) && limit > 0 && remaining < limit) return true;
+    }
+    return false;
+}
+
+export async function hasUserScannedSite(
+    db: FirebaseFirestore.Firestore,
+    uid: string,
+    userData?: Record<string, any> | null,
+): Promise<boolean> {
+    if (hasScannedSiteEvidence(userData)) return true;
+    try {
+        const apps = await db.collection("kloner_users").doc(uid).collection("kloner_apps").limit(1).get();
+        if (!apps.empty) return true;
+    } catch {
+        // Fall through to account events.
+    }
+    try {
+        const events = await db.collection("account_events").where("uid", "==", uid).limit(100).get();
+        return events.docs.some((doc: any) => doc.data()?.event === "scan_completed");
+    } catch {
+        return false;
+    }
+}

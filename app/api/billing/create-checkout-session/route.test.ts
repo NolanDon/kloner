@@ -170,7 +170,7 @@ describe("POST /api/billing/create-checkout-session", () => {
 
         expect(payload.line_items?.[0]?.price).toBe("price_live_pro");
         expect(payload.success_url).toContain("/dashboard/view?");
-        expect(payload.success_url).not.toContain("wizard=1");
+        expect(payload.success_url).toContain("wizard=1");
         expect(payload.success_url).toContain("render=rid_1");
         expect(payload.success_url).toContain("step=2");
         expect(payload.success_url).toContain("billing=success");
@@ -476,17 +476,19 @@ describe("POST /api/billing/create-checkout-session", () => {
         expect(res.status).toBe(200);
         expect(body.upgradedTrial).toBe(true);
         expect(body.url).toContain("billing=success");
+        expect(body.url).toContain("wizard=1");
+        expect(body.url).toContain("appId=app_1");
         expect(updateSubscription).toHaveBeenCalledWith(
             "sub_trial",
             expect.objectContaining({
                 trial_end: "now",
                 cancel_at_period_end: false,
-                payment_behavior: "allow_incomplete",
+                payment_behavior: "pending_if_incomplete",
                 proration_behavior: "none",
-                expand: ["latest_invoice.payment_intent"],
+                expand: ["latest_invoice.payments"],
                 items: [{ id: "si_trial", price: "price_live_agency" }],
             }),
-            { idempotencyKey: "trial-upgrade:uid_1:sub_trial:agency" },
+            { idempotencyKey: expect.stringContaining("trial-upgrade:uid_1:sub_trial:agency:") },
         );
         expect(refreshTierFromStripeForUid).toHaveBeenCalledWith("uid_1");
         expect(sessionsCreate).not.toHaveBeenCalled();

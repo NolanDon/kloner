@@ -85,7 +85,7 @@ describe("POST /api/billing/create-credit-topup-session", () => {
         expect(body.url).toBe("https://stripe/checkout");
 
         const payload = sessionsCreate.mock.calls[0]?.[0];
-        expect(payload.payment_method_options?.card?.request_three_d_secure).toBe("any");
+        expect(payload.payment_method_options?.card?.request_three_d_secure).toBe("automatic");
     });
 
     it("uses the configured Stripe price id for a preset top-up package", async () => {

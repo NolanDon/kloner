@@ -51,7 +51,7 @@ test("a retry uses the frozen request and the same provider key across triggers"
     await expect(deliverRecoveryOfferEmail({ db, userRef, variant: "checkout", payload, send })).rejects.toThrow("network timeout");
     await deliverRecoveryOfferEmail({ db, userRef, variant: "winback", payload: { ...payload, subject: "different" }, send });
     expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
-    expect(send.mock.calls[0][1].idempotencyKey).toMatch(/^recovery-offer\//);
+    expect((send.mock.calls[0] as any)[1].idempotencyKey).toMatch(/^recovery-offer\//);
     expect(read().offers.exitOffer40RecoveryEmailId).toBe("replayed");
     expect(read().offers.winback40RecoveryEmailId).toBeUndefined();
     expect(read().offers.recoveryEmailPayload).toBeNull();
@@ -125,4 +125,32 @@ test("a later rate limit does not erase uncertainty about an earlier timeout", a
     const send = jest.fn();
     expect(await deliverRecoveryOfferEmail({ db, userRef, variant: "checkout", payload, send })).toBe(false);
     expect(send).not.toHaveBeenCalled();
+});
+
+test("payment recovery allows trialing capped user, dedupes invoice, and respects 72h cooldown", async () => {
+    const { db, userRef, read } = setup();
+    const original = userRef.get;
+    userRef.get = async () => ({ data: () => ({ ...read(), stripeStatus: "trialing", tier: "pro" }) });
+    const send = jest.fn(async () => ({ data: { id: "payment_email" } }));
+    const nowMs = 1_800_000_000_000;
+    expect(await deliverRecoveryOfferEmail({ db, userRef, variant: "payment", dedupeKey: "invoice:in_1", nowMs, payload, send })).toBe(true);
+    expect(read().offers.paymentRecoveryEmailDedupeKey).toBe("invoice:in_1");
+    expect(await deliverRecoveryOfferEmail({ db, userRef, variant: "payment", dedupeKey: "invoice:in_1", nowMs: nowMs + 1000, payload, send })).toBe(false);
+    expect(await deliverRecoveryOfferEmail({ db, userRef, variant: "payment", dedupeKey: "invoice:in_2", nowMs: nowMs + 1000, payload, send })).toBe(false);
+    expect(send).toHaveBeenCalledTimes(1);
+    const laterPayload = { ...payload, subject: "Later payment" };
+    expect(await deliverRecoveryOfferEmail({ db, userRef, variant: "payment", dedupeKey: "invoice:in_2", nowMs: nowMs + 72 * 60 * 60 * 1000 + 1, payload: laterPayload, send })).toBe(true);
+    expect((send.mock.calls[1] as any)[0]).toEqual(laterPayload);
+    expect((send.mock.calls[1] as any)[1].idempotencyKey).not.toBe((send.mock.calls[0] as any)[1].idempotencyKey);
+    userRef.get = original;
+});
+
+test.each([{ stripeStatus: "active", tier: "pro" }, { notificationPrefs: { journeyEmails: false }, stripeStatus: "past_due" }])("payment recovery blocks active paid and unsubscribed: %p", async exclusions => {
+    const { db, userRef, read } = setup();
+    const original = userRef.get;
+    userRef.get = async () => ({ data: () => ({ ...read(), ...exclusions }) });
+    const send = jest.fn();
+    expect(await deliverRecoveryOfferEmail({ db, userRef, variant: "payment", dedupeKey: "invoice:in_1", payload, send })).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    userRef.get = original;
 });

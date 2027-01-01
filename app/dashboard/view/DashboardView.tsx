@@ -5481,8 +5481,6 @@ export default function PreviewPage(): JSX.Element {
             console.error("Failed to clear trial success params", e);
         }
 
-        setShowBillingSuccessConfetti(true);
-
         void (async () => {
             // pull latest nameHint/app name from Firestore
             let nameFromDb = "";
@@ -5524,6 +5522,9 @@ export default function PreviewPage(): JSX.Element {
 
             // IMPORTANT: on production the Stripe webhook and/or custom-claims propagation can lag.
             // Force-refresh tier from backend so `trialing` immediately grants Pro/Agency access.
+            let refreshedCanDeploy = false;
+            let refreshedBillingState = "free";
+            let refreshedStripeStatus: string | null = null;
             try {
                 const tierRes = await fetch("/api/billing/tier?refresh=1", {
                     method: "GET",
@@ -5544,6 +5545,9 @@ export default function PreviewPage(): JSX.Element {
                         typeof data?.stripeStatus === "string" && data.stripeStatus.trim()
                             ? data.stripeStatus.trim().toLowerCase()
                             : null;
+                    refreshedBillingState = nextBillingState;
+                    refreshedStripeStatus = nextStripeStatus;
+                    refreshedCanDeploy = (data as any)?.canDownloadProject === true;
                     setBillingState(nextBillingState);
                     setHasSubscriptionHistory((data as any)?.hasSubscriptionHistory === true);
                 setCanDeploy((data as any)?.canDownloadProject === true);
@@ -5561,8 +5565,7 @@ export default function PreviewPage(): JSX.Element {
                 // ignore; normal tier detection will run via auth effect
             }
 
-            return;
-
+            if (refreshedCanDeploy || isTrialSuccess) setShowBillingSuccessConfetti(true);
             if (wizardParam !== "1") return;
             if (!renderId && !returnAppId) return;
 
@@ -5576,13 +5579,11 @@ export default function PreviewPage(): JSX.Element {
                 setDeployWizardBusy(false);
                 setDeployWizardOpen(true);
 
-                const nextStep =
-                    stepParam === "3"
-                        ? 3
-                        : stepParam === "2"
-                            ? 2
-                            : 2;
+                const nextStep = refreshedCanDeploy && stepParam === "3" ? 3 : 2;
                 setDeployWizardStep(nextStep);
+                if (!refreshedCanDeploy) {
+                    setDeployWizardError(isTrialSuccess ? "Trial started. Deployment requires an active paid subscription." : "Payment was not completed. Bank verification may still be required, and deployment stays locked until payment succeeds.");
+                }
             } else if (returnAppId) {
                 // seed app deploy wizard state
                 setAppDeployWizardAppId(returnAppId);
@@ -5590,12 +5591,17 @@ export default function PreviewPage(): JSX.Element {
                 setAppDeployWizardError(null);
                 setAppDeployWizardBusy(false);
                 setAppDeployWizardLiveUrl(null);
-                setAppDeployWizardUpgradePaywallOpen(false);
+                setAppDeployWizardUpgradePaywallOpen(!refreshedCanDeploy);
                 setAppDeployWizardOpen(true);
 
-                const nextStep: 1 | 2 | 3 = stepParam === "1" ? 1 : stepParam === "2" ? 2 : 3;
+                const nextStep: 1 | 2 | 3 = !refreshedCanDeploy ? 2 : stepParam === "1" ? 1 : stepParam === "2" ? 2 : 3;
                 setAppDeployWizardStep(nextStep);
-                autoAppDeployTriggeredRef.current = true;
+                if (!refreshedCanDeploy) {
+                    setAppDeployWizardError(isTrialSuccess ? "Trial started. Deployment requires an active paid subscription." : "Payment was not completed. Bank verification may still be required, and deployment stays locked until payment succeeds.");
+                    autoAppDeployTriggeredRef.current = false;
+                } else {
+                    autoAppDeployTriggeredRef.current = true;
+                }
             }
 
             // clear billing params via router so useSearchParams updates
@@ -14196,7 +14202,7 @@ export default function PreviewPage(): JSX.Element {
                         plan: "pro",
                         ...(forcePaid ? { purchaseIntent: "paid_only" } : paidOnly ? { purchaseIntent: "code_download" } : {}),
                         returnRenderId: deployWizardRenderId,
-                        returnStep: 2,
+                        returnStep: 3,
                     }),
                 }, CHECKOUT_SESSION_FETCH_TIMEOUT_MS);
 
@@ -14222,6 +14228,9 @@ export default function PreviewPage(): JSX.Element {
                     console.warn("Failed to send checkout redirect Slack alert", alertError);
                 }
 
+                if (data.requiresAction) {
+                    await showAlert("Your bank requires verification to complete this payment. You will be redirected to your bank now. Your trial and site stay unchanged until payment succeeds.", "Bank verification required");
+                }
                 window.location.href = data.url;
             } catch (err) {
                 console.error("startProCheckout failed", err);
@@ -14309,6 +14318,9 @@ export default function PreviewPage(): JSX.Element {
                     }).catch((alertError) => console.warn("Failed to send deploy checkout redirect Slack alert", alertError));
                 }
 
+                if (data.requiresAction) {
+                    await showAlert("Your bank requires verification to complete this payment. You will be redirected to your bank now. Your trial and site stay unchanged until payment succeeds.", "Bank verification required");
+                }
                 window.location.href = data.url;
             } catch (err) {
                 console.error("startProCheckoutForAppDeploy failed", err);

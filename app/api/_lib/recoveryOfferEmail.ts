@@ -1,4 +1,4 @@
-type RecoveryOfferEmailVariant = "checkout" | "winback";
+type RecoveryOfferEmailVariant = "checkout" | "winback" | "payment";
 
 type RecoveryOfferEmailArgs = {
     name?: string | null;
@@ -22,14 +22,19 @@ function subjectForVariant(variant: RecoveryOfferEmailVariant, name: string, see
     // recipient is the saved 40% offer and its checkout link. The trigger
     // does not prove a clone or preview exists, so never claim one does.
     const ready = name === "there" ? "Your 40% off Kloner is ready" : `${name}, your 40% off Kloner is ready`;
-    const subjects = variant === "checkout"
-        ? [ready, `Your Kloner checkout is ready when you are`, `Your Kloner discount is waiting`]
-        : [ready, `Your Kloner discount is waiting`, `Your first-month discount is ready`];
+    const subjects = variant === "payment"
+        ? ["Complete payment to put your Kloner site live", "Your Kloner site is waiting to go live", "Finish payment to publish your Kloner site"]
+        : variant === "checkout"
+          ? [ready, `Your Kloner checkout is ready when you are`, `Your Kloner discount is waiting`]
+          : [ready, `Your Kloner discount is waiting`, `Your first-month discount is ready`];
     const hash = [...seed].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0);
     return subjects[hash % subjects.length]!;
 }
 
 function introForVariant(variant: RecoveryOfferEmailVariant, name: string): string {
+    if (variant === "payment") {
+        return `Hey ${name}, your Kloner payment did not finish, so your site is not live yet.`;
+    }
     if (variant === "winback") {
         return `Hey ${name}, I noticed you signed up but haven’t had much of a chance to dig in yet.`;
     }
@@ -38,6 +43,9 @@ function introForVariant(variant: RecoveryOfferEmailVariant, name: string): stri
 }
 
 function bodyForVariant(variant: RecoveryOfferEmailVariant): string {
+    if (variant === "payment") {
+        return "Your bank may need verification, or your payment method may need updating. Complete payment securely to unlock deployment and put your site live. You have not been charged for this unfinished payment.";
+    }
     if (variant === "winback") {
         return "If you want to come back and give Kloner a proper look, I saved 40% off your first month for you.";
     }
@@ -80,7 +88,7 @@ export function buildRecoveryOfferEmail(args: RecoveryOfferEmailArgs) {
                             <p style="margin:0 0 16px 0;color:${TEXT};">${body}</p>
                             <p style="margin:0 0 16px 0;">If something got stuck, just reply. I’m happy to help you figure it out.</p>
                             <p style="margin:0 0 24px 0;">
-                                <a href="${escapeHtml(args.linkUrl)}" style="display:inline-block;padding:10px 18px;border-radius:999px;background:${ACCENT};color:#ffffff;text-decoration:none;font-weight:700;box-shadow:0 10px 24px rgba(255,141,33,0.22);">Claim 40% off</a>
+                                <a href="${escapeHtml(args.linkUrl)}" style="display:inline-block;padding:10px 18px;border-radius:999px;background:${ACCENT};color:#ffffff;text-decoration:none;font-weight:700;box-shadow:0 10px 24px rgba(255,141,33,0.22);">${args.variant === "payment" ? "Complete payment and go live" : "Claim 40% off"}</a>
                             </p>
                             <p style="margin:0 0 16px 0;padding:12px 14px;border-radius:14px;background:${ACCENT_SOFT};border:1px solid #f9d2b4;color:${TEXT};font-size:13px;">
                                 No pressure if now isn’t the right time. <a href="${escapeHtml(args.unsubUrl)}" style="color:${ACCENT_DARK};text-decoration:underline;font-weight:600;">Unsubscribe from these emails</a>.
@@ -95,7 +103,7 @@ export function buildRecoveryOfferEmail(args: RecoveryOfferEmailArgs) {
 </body>
 </html>`;
 
-    const text = `${intro}\n\n${body}\n\nIf something got stuck, just reply. I’m happy to help you figure it out.\n\nClaim 40% off:\n${args.linkUrl}\n\nNo pressure if now isn’t the right time. Unsubscribe from these emails:\n${args.unsubUrl}\n\n— Nolan`;
+    const text = `${intro}\n\n${body}\n\nIf something got stuck, just reply. I’m happy to help you figure it out.\n\n${args.variant === "payment" ? "Complete payment and go live" : "Claim 40% off"}:\n${args.linkUrl}\n\nNo pressure if now isn’t the right time. Unsubscribe from these emails:\n${args.unsubUrl}\n\n— Nolan`;
 
     return { subject, html, text };
 }

@@ -1,6 +1,7 @@
 // app/api/stripe/webhook/route.test.ts
 
 export {};
+jest.mock("server-only", () => ({}), { virtual: true });
 
 const firestoreStore = new Map<string, Record<string, any>>();
 const resendSend = jest.fn();
@@ -21,6 +22,8 @@ jest.mock("next/server", () => {
   };
 });
 
+jest.mock("../../_lib/stripeCheckoutAbuse", () => ({ __esModule: true, checkStripeCheckoutAbuse: jest.fn(async () => ({ outcome: "allowed" })) }));
+jest.mock("../../_lib/freeTrial", () => ({ __esModule: true, markFreeTrialUsed: jest.fn(async () => {}), hasPriorSubscriptionHistoryForAccount: jest.fn(async () => false) }));
 jest.mock("resend", () => {
   return {
     __esModule: true,
@@ -214,6 +217,9 @@ describe("POST /api/stripe/webhook", () => {
             trialWelcomeEmail: "1",
           },
           customer: "cus_trial",
+          subscription: "sub_trial",
+          mode: "subscription",
+          payment_status: "no_payment_required",
         },
       },
     }));
@@ -595,5 +601,33 @@ describe("POST /api/stripe/webhook", () => {
     expect(res.status).toBe(200);
     expect(body.received).toBe(true);
     expect(resendSend).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["scanned", { freeFirstScanUsedAt: Date.now(), stripeStatus: "trialing", tier: "pro" }, 1],
+    ["unscanned", { stripeStatus: "trialing", tier: "pro" }, 0],
+  ])("invoice.payment_action_required payment recovery is %s-gated", async (_label, userData, expectedSends) => {
+    firestoreStore.set("kloner_users/uid_1", userData as any);
+    const invoice = {
+      id: "in_action", customer: "cus_1", subscription: "sub_1", status: "open",
+      amount_remaining: 2900, amount_due: 2900, currency: "usd", billing_reason: "subscription_update",
+      hosted_invoice_url: "https://invoice.stripe.com/pay/hosted", lines: { data: [{ price: { id: "price_pro" } }] },
+    };
+    const constructEvent = jest.fn(() => ({ id: "evt_action", type: "invoice.payment_action_required", livemode: false, data: { object: invoice } }));
+    jest.doMock("stripe", () => ({ __esModule: true, default: function StripeCtor() { return {
+      subscriptions: { list: async () => ({ data: [] }), retrieve: async () => ({ id: "sub_1", status: "trialing" }) },
+      webhooks: { constructEvent },
+      invoices: { retrieve: async () => ({ ...invoice, payments: { data: [{ payment: { payment_intent: { id: "pi_1", status: "requires_action", next_action: { type: "redirect_to_url" } } } }] } }) },
+      paymentIntents: { retrieve: async () => ({ id: "pi_1", status: "requires_action" }) },
+    }; } }));
+    const { POST } = await import("./route");
+    const req = { headers: { get: (k: string) => (k === "stripe-signature" ? "sig" : null) }, text: async () => "{}" } as any;
+    const res: any = await POST(req);
+    expect(res.status).toBe(200);
+    expect(resendSend).toHaveBeenCalledTimes(expectedSends as number);
+    if (expectedSends) {
+      expect(resendSend.mock.calls[0][0].text).toContain("Complete payment and go live");
+      expect(resendSend.mock.calls[0][0].text).toContain("https://invoice.stripe.com/pay/hosted");
+    }
   });
 });
