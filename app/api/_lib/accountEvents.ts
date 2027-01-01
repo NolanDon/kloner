@@ -43,6 +43,7 @@ export type AccountEventName =
     | "deploy_completed"
     | "credit_consumed"
     | "ai_edit_completed"
+    | "ai_edit_failed"
     | "scan_failed";
 
 export type AccountEventInput = {
@@ -83,6 +84,16 @@ export type AccountEventInput = {
     creditsLimit?: number | null;
     jobId?: string | null;
     requestId?: string | null;
+    /** Internal AI failure diagnostics (ai_edit_failed). Content-free:
+     * reason code/detail, model, turn counts, last mutation tool outcome.
+     * Never prompt, file content, or model text. */
+    reasonCode?: string | null;
+    failureDetail?: string | null;
+    model?: string | null;
+    turnCount?: number | null;
+    maxTurns?: number | null;
+    lastMutationTool?: string | null;
+    lastMutationCode?: string | null;
 };
 
 type HeaderCarrier = {
@@ -188,6 +199,13 @@ export function buildAccountEventDoc(input: AccountEventInput, nowMs: number) {
         creditsLimit: cleanNonNegativeInt(input.creditsLimit),
         jobId: cleanText(input.jobId, 128),
         requestId: cleanText(input.requestId, 128),
+        reasonCode: cleanText(input.reasonCode, 96),
+        failureDetail: cleanText(input.failureDetail, 400),
+        model: cleanText(input.model, 120),
+        turnCount: cleanNonNegativeInt(input.turnCount),
+        maxTurns: cleanNonNegativeInt(input.maxTurns),
+        lastMutationTool: cleanText(input.lastMutationTool, 64),
+        lastMutationCode: cleanText(input.lastMutationCode, 80),
         dedupeKey: cleanText(input.dedupeKey, 256),
         schemaVersion: 2,
     };

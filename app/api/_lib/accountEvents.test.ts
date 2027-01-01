@@ -112,3 +112,22 @@ describe("recordAccountEvent", () => {
         warn.mockRestore();
     });
 });
+
+describe("ai_edit_failed diagnostics", () => {
+    it("keeps structured failure fields and drops prompt/content", () => {
+        const doc = buildAccountEventDoc({
+            uid: "u1", event: "ai_edit_failed", source: "/api/app-embeddings/agent-v3",
+            appId: "app-1", jobId: "job-1", outcome: "no_write",
+            reasonCode: "MUTATION_TOOL_FAILED_THEN_READ_ONLY_BUDGET_EXHAUSTED",
+            failureDetail: "patch_file failed PATCH_ANCHOR_AMBIGUOUS at turn 6",
+            model: "gemini-3.6-flash", turnCount: 12, maxTurns: 12,
+            lastMutationTool: "patch_file", lastMutationCode: "PATCH_ANCHOR_AMBIGUOUS",
+            // @ts-expect-error prompt is not an allowlisted field
+            userRequest: "secret prompt",
+        }, 123);
+        expect(doc.reasonCode).toBe("MUTATION_TOOL_FAILED_THEN_READ_ONLY_BUDGET_EXHAUSTED");
+        expect(doc.turnCount).toBe(12);
+        expect(doc.lastMutationCode).toBe("PATCH_ANCHOR_AMBIGUOUS");
+        expect((doc as any).userRequest).toBeUndefined();
+    });
+});
