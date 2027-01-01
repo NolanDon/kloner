@@ -628,6 +628,8 @@ describe("billing tier logic", () => {
         expect(mod.effectiveTierFromStripeSubscription({ mappedTier: "pro", status: "past_due", currentPeriodEnd: nowSec - 60, trialEnd: null, cancelAtPeriodEnd: true, hasEverPaid: true })).toBe("pro");
         expect(mod.effectiveTierFromStripeSubscription({ mappedTier: "pro", status: "past_due", currentPeriodEnd: nowSec - 10 * 24 * 3600, trialEnd: null, cancelAtPeriodEnd: true })).toBe("free");
         expect(mod.effectiveTierFromStripeSubscription({ mappedTier: "pro", status: "unpaid", currentPeriodEnd: nowSec - 10 * 24 * 3600, trialEnd: null, cancelAtPeriodEnd: true })).toBe("free");
+        expect(mod.effectiveTierFromStripeSubscription({ mappedTier: "pro", status: "past_due", currentPeriodStart: nowSec - 60, currentPeriodEnd: nowSec + 30 * 24 * 3600, trialEnd: nowSec - 60, hasEverPaid: null })).toBe("free");
+        expect(mod.effectiveTierFromStripeSubscription({ mappedTier: "pro", status: "past_due", currentPeriodStart: nowSec - 60, currentPeriodEnd: nowSec + 30 * 24 * 3600, trialEnd: nowSec - 60, hasEverPaid: false })).toBe("free");
     });
 
     it("refreshTierFromStripeForUid: paid cancel retains tier and remaining credits, no refill", async () => {
@@ -826,3 +828,4 @@ describe("billing tier logic", () => {
     });
 
 });
+

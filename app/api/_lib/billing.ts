@@ -839,7 +839,7 @@ export function effectiveTierFromStripeSubscription(params: {
 
     const graceStatuses = new Set(["past_due", "unpaid"]);
     if (!graceStatuses.has(normalized)) return "free";
-    if (hasEverPaid === false) return "free";
+    if (hasEverPaid !== true) return "free"; // fail closed: unknown payment history never grants Pro
 
     const nowSec = Math.floor(nowMs / 1000);
     const graceSec = readPaymentFailureGraceSeconds();
