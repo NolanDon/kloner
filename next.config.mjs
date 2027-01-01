@@ -64,7 +64,11 @@ const nextConfig = {
         const fn = "https://us-central1-tracksitechanges-5743f.cloudfunctions.net/klonerWave1";
         return {
             beforeFiles: [
-                { source: "/api/v1/app-embeddings/jobs/:jobId", destination: `${fn}/api/v1/app-embeddings/jobs/:jobId` },
+                // /api/v1/app-embeddings/jobs/:jobId and /api/ai-edit stay on
+                // Vercel (Jan 1, 2027): the klonerWave1 handlers predate the
+                // server-side AI credit reservation, so rewriting to them
+                // shadowed the trial cap (5/5 still ran) and job finalize.
+                // Do not re-add until functions reserve/finalize identically.
                 { source: "/api/app-builder/:appId/scope", destination: `${fn}/api/app-builder/:appId/scope` },
                 { source: "/api/app-builder/:appId/files", destination: `${fn}/api/app-builder/:appId/files` },
                 // Wave 2 cheap 404s (Dec 18, 2026): none of these paths has
@@ -116,8 +120,7 @@ const nextConfig = {
                 // (old JSON, no sunsetMirror, canDownload false) and shadowed
                 // every route fix. Do not re-add tier rewrites until functions
                 // handler matches route.ts and is dark-tested.
-                // ai-edit + auth/session switch:
-                { source: "/api/ai-edit", destination: `${fn}/api/ai-edit` },
+                // auth/session switch (ai-edit removed Jan 1, 2027, see above):
                 { source: "/api/auth/session", destination: `${fn}/api/auth/session` },
                 // Country echo closed (Dec 21, 2026): the Dec 18 proof
                 // path stayed public 200 through the wave 4 fallback

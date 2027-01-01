@@ -42,7 +42,7 @@ export async function reserveAiEditCredit(args:{uid:string;requestId:string;sour
   out={...out,tier,trialing,monthlyLimit:limit||null,remaining,remainingChanges:trialing?Math.max(0,TRIAL_AI_EDIT_CHANGE_LIMIT-used):null};
   if(evtSnap.exists){
    const e=evtSnap.data()||{};
-   if(e.status==="reserved"||e.status==="committed"){out={...out,ok:true,status:200,alreadyReserved:true};return;}
+   if(e.status==="reserved"||e.status==="committed"){out={...out,ok:false,status:409,alreadyReserved:true,code:"AI_EDIT_DUPLICATE_REQUEST",error:"This AI edit request was already received. Wait for it to finish instead of sending it again."};return;}
   }
   if(trialing&&used>=TRIAL_AI_EDIT_CHANGE_LIMIT){
    tx.set(evtRef,{feature:"ai_agent_edit",status:"blocked",reason:"trial_change_limit",cost,tier,trialing,source:args.source,appId:args.appId||null,createdAt:now,createdAtMs:now.getTime()},{merge:true});
