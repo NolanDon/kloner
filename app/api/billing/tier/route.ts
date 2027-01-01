@@ -22,6 +22,8 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+const TIER_ROUTE_VERSION = "tier-route-v2-sunset-marker";
+function notAttemptedMirror(userData:any): StripeMirrorDiagnostic { return { attempted:false, mirrored:false, stage:"not_attempted", attempts:[], hadStoredCustomerId:Boolean(userData?.stripeCustomerId), hadStoredSubscriptionId:Boolean(userData?.stripeSubscriptionId), resolvedStatus: typeof userData?.stripeStatus==="string"?userData.stripeStatus:null }; }
 
 function toFirestoreTsOrDate(date: Date): any {
     const ts = (admin as any)?.firestore?.Timestamp;
@@ -241,7 +243,8 @@ export async function GET(req: NextRequest) {
                             stripeSubscriptionId: userData.stripeSubscriptionId ?? null,
                             currentPeriodEnd: userData.stripeCurrentPeriodEnd ?? null,
                             cancelAtPeriodEnd: userData.stripeCancelAtPeriodEnd ?? null,
-                            sunsetMirror,
+                            sunsetMirror: sunsetMirror ?? notAttemptedMirror(userData),
+                            tierRouteVersion: TIER_ROUTE_VERSION,
                             source: userData.tierSource ?? "override",
                             credits: {
                                 aiEdits: serializeAiEditsCredits(userData),
@@ -283,7 +286,8 @@ export async function GET(req: NextRequest) {
                         stripeSubscriptionId: devBilling.subscriptionId ?? null,
                         currentPeriodEnd: devBilling.currentPeriodEnd ?? null,
                         cancelAtPeriodEnd: devBilling.cancelAtPeriodEnd ?? null,
-                        sunsetMirror: refresh ? await runSunsetMirror(uid, userData) : null,
+                        sunsetMirror: refresh ? await runSunsetMirror(uid, userData) : notAttemptedMirror(userData),
+                        tierRouteVersion: TIER_ROUTE_VERSION,
                         source: "stripe_test",
                         credits: { aiEdits: serializeAiEditsCredits(userData) },
                     }, { status: 200 });
@@ -461,7 +465,8 @@ export async function GET(req: NextRequest) {
                         stripeSubscriptionId: userData.stripeSubscriptionId ?? null,
                         currentPeriodEnd: userData.stripeCurrentPeriodEnd ?? null,
                         cancelAtPeriodEnd: userData.stripeCancelAtPeriodEnd ?? null,
-                        sunsetMirror,
+                        sunsetMirror: sunsetMirror ?? notAttemptedMirror(userData),
+                        tierRouteVersion: TIER_ROUTE_VERSION,
                         source: userData.tierSource ?? "stripe",
                         stripeRefreshError,
                         credits: {
@@ -473,7 +478,7 @@ export async function GET(req: NextRequest) {
             } catch (err) {
                 console.error("billing/tier error", err);
                 return NextResponse.json(
-                    { error: "Internal error" },
+                    { error: "Internal error", tierRouteVersion: TIER_ROUTE_VERSION, sunsetMirror: null },
                     { status: 500 }
                 );
             }

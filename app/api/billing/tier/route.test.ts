@@ -669,6 +669,7 @@ describe("GET /api/billing/tier", () => {
             canDeployProject: true,
         });
         expect(body.sunsetMirror).toMatchObject({ attempted: true, mirrored: true, stage: "mirrored" });
+        expect(body.tierRouteVersion).toBe("tier-route-v2-sunset-marker");
     });
 
     it("paid tier with unresolved mirror still reports sunsetMirror and download entitlement", async () => {
@@ -703,6 +704,15 @@ describe("GET /api/billing/tier", () => {
             canDownloadProject: true, canDeployProject: true,
         });
         expect(body.sunsetMirror).toMatchObject({ attempted: true, mirrored: false, stage: "no_customer" });
+        expect(body.tierRouteVersion).toBe("tier-route-v2-sunset-marker");
+    });
+
+    it("next config does not shadow tier route with stale functions rewrite", async () => {
+        const fs = await import("fs");
+        const path = await import("path");
+        const config = fs.readFileSync(path.join(process.cwd(), "next.config.mjs"), "utf8");
+        expect(config).not.toContain('source: "/api/billing/tier"');
+        expect(config).not.toContain("__kloner_tier");
     });
 
 });
