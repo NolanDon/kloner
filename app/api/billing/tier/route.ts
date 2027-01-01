@@ -9,7 +9,7 @@ import {
 } from "../../_lib/billing";
 import { isStoredTierStale } from "../../_lib/tierFreshness";
 import { isEffectiveTrialing, monthlyLimitFor } from "@/src/lib/credits";
-import { canDeployProject, canDownloadProject, hasPaidCancellationPeriodAccess, overrideUntilMs } from "@/src/lib/billingAccess";
+import { canDownloadProject, hasPaidCancellationPeriodAccess, overrideUntilMs } from "@/src/lib/billingAccess";
 import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { getAdminDb } from "../../_lib/auth";
 import { getRequestCountry } from "../../_lib/earlyGenerationGate";
@@ -147,6 +147,52 @@ function getActiveTierOverride(data: any, now: Date): UserTier | null {
     return null;
 }
 
+function isPaidTier(tier: unknown): boolean {
+    return tier === "pro" || tier === "agency";
+}
+
+function missingStripeFields(data: any): boolean {
+    if (!data || typeof data !== "object") return true;
+    return !data.stripeSubscriptionId || !data.stripeStatus
+        || data.stripeCurrentPeriodEnd == null || data.stripeCancelAtPeriodEnd == null;
+}
+
+/**
+ * Download/deploy entitlement for the tier response. canDownloadProject
+ * requires mirrored Stripe fields, so a paid tier whose mirror is still
+ * empty (comp, or a real subscription the webhook/mirror has not landed
+ * yet, nolantest shape: tier pro, source stripe, every Stripe field null)
+ * reported canDownloadProject false while the builder enabled download.
+ * The stored tier is server-only, so an active paid tier grants it
+ * regardless of source/override, except trialing, bad Stripe statuses,
+ * and a cancellation whose paid period has already ended.
+ */
+function downloadEntitlement(data: any, tier: UserTier, billingState: BillingState): boolean {
+    if (canDownloadProject(data)) return true;
+    if (!isPaidTier(tier) || billingState !== "active") return false;
+    const status = typeof data?.stripeStatus === "string" ? data.stripeStatus.trim().toLowerCase() : "";
+    if (["trialing", "past_due", "unpaid", "canceled", "cancelled", "incomplete", "incomplete_expired", "paused"].includes(status)) return false;
+    if (data?.stripeCancelAtPeriodEnd === true && typeof data?.stripeCurrentPeriodEnd === "number") {
+        return data.stripeCurrentPeriodEnd * 1000 > Date.now();
+    }
+    return true;
+}
+
+async function runSunsetMirror(uid: string, userData: any): Promise<StripeMirrorDiagnostic> {
+    return mirrorStripeSubscriptionFieldsWithDiagnostic(uid, userData).catch((error) => {
+        console.error("billing/tier stripe mirror failed", uid, error);
+        return {
+            attempted: true,
+            mirrored: false,
+            stage: "mirror_threw",
+            attempts: [],
+            hadStoredCustomerId: Boolean(userData?.stripeCustomerId),
+            hadStoredSubscriptionId: Boolean(userData?.stripeSubscriptionId),
+            resolvedStatus: null,
+        } satisfies StripeMirrorDiagnostic;
+    });
+}
+
 export async function GET(req: NextRequest) {
     return requireSessionAndMaybeCsrf(
         req,
@@ -173,24 +219,9 @@ export async function GET(req: NextRequest) {
                     // with its cancellation sunset. Mirror Stripe fields
                     // (tier and credits untouched) when forced or when
                     // the mirror has no subscription behind the comp.
-                    const mirrorMissingSubscription =
-                        !userData.stripeSubscriptionId || !userData.stripeStatus;
                     let sunsetMirror: StripeMirrorDiagnostic | null = null;
-                    if (refresh || mirrorMissingSubscription) {
-                        sunsetMirror = await mirrorStripeSubscriptionFieldsWithDiagnostic(uid, userData).catch(
-                            (error) => {
-                                console.error("billing/tier stripe mirror failed", uid, error);
-                                return {
-                                    attempted: true,
-                                    mirrored: false,
-                                    stage: "mirror_threw",
-                                    attempts: [],
-                                    hadStoredCustomerId: Boolean(userData.stripeCustomerId),
-                                    hadStoredSubscriptionId: Boolean(userData.stripeSubscriptionId),
-                                    resolvedStatus: null,
-                                } satisfies StripeMirrorDiagnostic;
-                            },
-                        );
+                    if (refresh || (isPaidTier(overrideTier) && missingStripeFields(userData))) {
+                        sunsetMirror = await runSunsetMirror(uid, userData);
                         if (sunsetMirror.mirrored) {
                             const freshSnap = await userRef.get();
                             if (freshSnap.exists) userData = freshSnap.data();
@@ -203,8 +234,8 @@ export async function GET(req: NextRequest) {
                             tier: overrideTier,
                             billingState,
                             hasSubscriptionHistory: hasSubscriptionHistory(userData),
-                            canDownloadProject: canDownloadProject(userData),
-                            canDeployProject: canDeployProject(userData),
+                            canDownloadProject: downloadEntitlement(userData, overrideTier, billingState),
+                            canDeployProject: downloadEntitlement(userData, overrideTier, billingState),
                         freeFirstScan: freeFirstScanStateForClient({ country: getRequestCountry(req), userData }),
                             stripeStatus: userData.stripeStatus ?? null,
                             stripeSubscriptionId: userData.stripeSubscriptionId ?? null,
@@ -245,13 +276,14 @@ export async function GET(req: NextRequest) {
                         tier: devTier,
                         billingState,
                         hasSubscriptionHistory: hasSubscriptionHistory(userData),
-                        canDownloadProject: canDownloadProject(userData),
-                            canDeployProject: canDeployProject(userData),
+                        canDownloadProject: downloadEntitlement(userData, devTier, billingState),
+                            canDeployProject: downloadEntitlement(userData, devTier, billingState),
                         freeFirstScan: freeFirstScanStateForClient({ country: getRequestCountry(req), userData }),
                         stripeStatus: devStatus,
                         stripeSubscriptionId: devBilling.subscriptionId ?? null,
                         currentPeriodEnd: devBilling.currentPeriodEnd ?? null,
                         cancelAtPeriodEnd: devBilling.cancelAtPeriodEnd ?? null,
+                        sunsetMirror: refresh ? await runSunsetMirror(uid, userData) : null,
                         source: "stripe_test",
                         credits: { aiEdits: serializeAiEditsCredits(userData) },
                     }, { status: 200 });
@@ -403,21 +435,12 @@ export async function GET(req: NextRequest) {
                 // mirror Stripe fields so settings does not label a real
                 // subscription a comp plan with no sunset.
                 let sunsetMirror: StripeMirrorDiagnostic | null = null;
-                if (tier !== "free" && (!userData.stripeSubscriptionId || !userData.stripeStatus)) {
-                    sunsetMirror = await mirrorStripeSubscriptionFieldsWithDiagnostic(uid, userData).catch(
-                        (error) => {
-                            console.error("billing/tier stripe mirror failed", uid, error);
-                            return {
-                                attempted: true,
-                                mirrored: false,
-                                stage: "mirror_threw",
-                                attempts: [],
-                                hadStoredCustomerId: Boolean(userData.stripeCustomerId),
-                                hadStoredSubscriptionId: Boolean(userData.stripeSubscriptionId),
-                                resolvedStatus: null,
-                            } satisfies StripeMirrorDiagnostic;
-                        },
-                    );
+                // Always mirror on refresh=1 so the response always
+                // carries a sunsetMirror diagnostic, and mirror any paid
+                // tier (effective or stored, any source/override shape)
+                // whose Stripe fields are incomplete.
+                if (refresh || ((isPaidTier(tier) || isPaidTier(storedTier)) && missingStripeFields(userData))) {
+                    sunsetMirror = await runSunsetMirror(uid, userData);
                     if (sunsetMirror.mirrored) {
                         const freshSnap = await userRef.get();
                         if (freshSnap.exists) userData = freshSnap.data();
@@ -431,8 +454,8 @@ export async function GET(req: NextRequest) {
                         tier,
                         billingState,
                         hasSubscriptionHistory: hasSubscriptionHistory(userData),
-                        canDownloadProject: canDownloadProject(userData),
-                            canDeployProject: canDeployProject(userData),
+                        canDownloadProject: downloadEntitlement(userData, tier, billingState),
+                            canDeployProject: downloadEntitlement(userData, tier, billingState),
                         freeFirstScan: freeFirstScanStateForClient({ country: getRequestCountry(req), userData }),
                         stripeStatus: userData.stripeStatus ?? null,
                         stripeSubscriptionId: userData.stripeSubscriptionId ?? null,

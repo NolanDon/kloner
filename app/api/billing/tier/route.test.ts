@@ -620,4 +620,89 @@ describe("GET /api/billing/tier", () => {
         expect(sendSiteAccessSuspendedEmail).not.toHaveBeenCalled();
     });
 
+
+    it("exact nolantest shape: paid tier, source stripe, Stripe fields null, mirrors sunset on refresh", async () => {
+        const periodEnd = Math.floor(Date.now() / 1000) + 31 * 86_400;
+        const before = snap({
+            tierSource: "stripe",
+            tier: "pro",
+            stripeStatus: null,
+            stripeSubscriptionId: null,
+            stripeCurrentPeriodEnd: null,
+            stripeCancelAtPeriodEnd: null,
+        });
+        const after = snap({
+            tierSource: "stripe",
+            tier: "pro",
+            stripeStatus: "active",
+            stripeSubscriptionId: "sub_sunset",
+            stripeCurrentPeriodEnd: periodEnd,
+            stripeCancelAtPeriodEnd: true,
+        });
+        let getCount = 0;
+        const adminMock: any = {
+            apps: [{}],
+            firestore: () => ({
+                collection: () => ({
+                    doc: () => ({
+                        get: async () => { getCount += 1; return getCount <= 2 ? before : after; },
+                        set: async () => {},
+                    }),
+                }),
+            }),
+        };
+        jest.doMock("firebase-admin", () => ({ __esModule: true, default: adminMock }));
+        const { GET } = await import("./route");
+        const res: any = await GET({ url: "https://example.com/api/billing/tier?refresh=1" } as any);
+        const body = await res.json();
+        expect(mirrorStripeSubscriptionFieldsWithDiagnostic).toHaveBeenCalledTimes(1);
+        expect(body).toMatchObject({
+            tier: "pro",
+            billingState: "active",
+            source: "stripe",
+            stripeStatus: "active",
+            stripeSubscriptionId: "sub_sunset",
+            currentPeriodEnd: periodEnd,
+            cancelAtPeriodEnd: true,
+            hasSubscriptionHistory: true,
+            canDownloadProject: true,
+            canDeployProject: true,
+        });
+        expect(body.sunsetMirror).toMatchObject({ attempted: true, mirrored: true, stage: "mirrored" });
+    });
+
+    it("paid tier with unresolved mirror still reports sunsetMirror and download entitlement", async () => {
+        mirrorStripeSubscriptionFieldsWithDiagnostic.mockResolvedValueOnce({
+            attempted: true, mirrored: false, stage: "no_customer", attempts: [],
+            hadStoredCustomerId: false, hadStoredSubscriptionId: false, resolvedStatus: null,
+        });
+        const only = snap({
+            tierSource: "stripe",
+            tier: "pro",
+            stripeStatus: null,
+            stripeSubscriptionId: null,
+            stripeCurrentPeriodEnd: null,
+            stripeCancelAtPeriodEnd: null,
+        });
+        const adminMock: any = {
+            apps: [{}],
+            firestore: () => ({
+                collection: () => ({
+                    doc: () => ({ get: async () => only, set: async () => {} }),
+                }),
+            }),
+        };
+        jest.doMock("firebase-admin", () => ({ __esModule: true, default: adminMock }));
+        const { GET } = await import("./route");
+        const res: any = await GET({ url: "https://example.com/api/billing/tier?refresh=1" } as any);
+        const body = await res.json();
+        expect(body).toMatchObject({
+            tier: "pro", billingState: "active", source: "stripe",
+            stripeStatus: null, stripeSubscriptionId: null,
+            hasSubscriptionHistory: false,
+            canDownloadProject: true, canDeployProject: true,
+        });
+        expect(body.sunsetMirror).toMatchObject({ attempted: true, mirrored: false, stage: "no_customer" });
+    });
+
 });
