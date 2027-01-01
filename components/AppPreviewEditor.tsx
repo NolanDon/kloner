@@ -1903,7 +1903,9 @@ export function AppPreviewEditorCore({
                 void showAlert(data?.error || "Unable to start checkout.", "Checkout Error");
                 return;
             }
-
+            if (data.requiresAction) {
+                await showAlert("Your bank requires verification to complete this payment. You will be redirected to your bank now. Your trial and site stay unchanged until payment succeeds.", "Bank verification required");
+            }
             window.location.href = data.url;
         } catch (err) {
             console.error("startTrialCheckout failed", err);

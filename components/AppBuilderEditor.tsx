@@ -4463,6 +4463,9 @@ export default function AppBuilderEditor({
             // Stripe checkout is an intentional full-page navigation. The themed
             // paywall has already confirmed the action, so do not show a second
             // browser-native “Leave site?” dialog.
+            if (data.requiresAction) {
+                await showAlert("Your bank requires verification to complete this payment. You will be redirected to your bank now. Your trial and site stay unchanged until payment succeeds.", "Bank verification required");
+            }
             allowNextNavigationRef.current = true;
             window.location.href = data.url;
         } catch (err) {
@@ -4542,6 +4545,12 @@ export default function AppBuilderEditor({
                 headers: { "content-type": "application/json", ...(csrf ? { "x-csrf": csrf } : {}) },
             });
             const data = await response.json().catch(() => ({}));
+            if (data.requiresAction && data.url) {
+                await showAlert("Your bank requires verification to complete this payment. You will be redirected to your bank now. Your trial and site stay unchanged until payment succeeds.", "Bank verification required");
+                allowNextNavigationRef.current = true;
+                window.location.href = data.url;
+                return;
+            }
             if (!response.ok) throw new Error(data.error || "Could not activate your paid subscription.");
             setShowDeployUpgradePaywall(false);
             await handleDownloadCode();
@@ -4566,6 +4575,12 @@ export default function AppBuilderEditor({
                 headers: { "content-type": "application/json", ...(csrf ? { "x-csrf": csrf } : {}) },
             });
             const data = await response.json().catch(() => ({}));
+            if (data.requiresAction && data.url) {
+                await showAlert("Your bank requires verification to complete this payment. You will be redirected to your bank now. Your trial and site stay unchanged until payment succeeds.", "Bank verification required");
+                allowNextNavigationRef.current = true;
+                window.location.href = data.url;
+                return;
+            }
             if (!response.ok) throw new Error(data.error || "Could not activate your paid subscription.");
             setShowDeployUpgradePaywall(false);
         } catch (error) {
