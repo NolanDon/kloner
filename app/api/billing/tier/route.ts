@@ -176,8 +176,17 @@ export async function GET(req: NextRequest) {
                         !userData.stripeSubscriptionId || !userData.stripeStatus;
                     if (refresh || mirrorMissingSubscription) {
                         const mirrored = await mirrorStripeSubscriptionFieldsForUid(uid, userData).catch(
-                            () => false,
+                            (error) => {
+                                console.error("billing/tier stripe mirror failed", uid, error);
+                                return false;
+                            },
                         );
+                        if (!mirrored && mirrorMissingSubscription) {
+                            console.error(
+                                "billing/tier stripe mirror unresolved for override user",
+                                uid,
+                            );
+                        }
                         if (mirrored) {
                             const freshSnap = await userRef.get();
                             if (freshSnap.exists) userData = freshSnap.data();

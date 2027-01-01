@@ -532,6 +532,39 @@ export async function mirrorStripeSubscriptionFieldsForUid(uid: string, data?: a
             }
         }
     }
+    if (!subs?.data?.length) {
+        // A subscription created outside checkout (support/test tooling)
+        // may have no stripeCustomerId on the user doc and no
+        // stripe_customers mapping, so the lookups above resolve nothing
+        // and settings keeps showing a bare comp plan. Stripe customers
+        // created by Kloner carry firebaseUid metadata; search that as
+        // the last resolution path and link the mapping on success.
+        try {
+            const safeUid = uid.replace(/[^A-Za-z0-9_-]/g, "");
+            const found = safeUid
+                ? await stripe.customers.search({
+                      query: `metadata['firebaseUid']:'${safeUid}'`,
+                      limit: 10,
+                  })
+                : null;
+            for (const candidateCustomer of found?.data ?? []) {
+                if (!candidateCustomer?.id || candidateCustomer.id === customerId) continue;
+                try {
+                    const candidate = await listForCustomer(candidateCustomer.id);
+                    if (candidate.data.length) {
+                        customerId = candidateCustomer.id;
+                        subs = candidate;
+                        await linkCustomerToUid(customerId, uid).catch(() => undefined);
+                        break;
+                    }
+                } catch {
+                    // Continue to the next candidate.
+                }
+            }
+        } catch {
+            // Search is best effort; a miss keeps the comp display.
+        }
+    }
     if (!customerId || !subs?.data?.length) return false;
 
     const sub: any = pickBestSubscription(subs.data as any[]);

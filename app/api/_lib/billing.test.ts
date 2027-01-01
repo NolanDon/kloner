@@ -42,6 +42,19 @@ function createFirestoreMock(initialDocs: Record<string, FirestoreDoc>) {
                 doc(id: string) {
                     return makeDocRef([name, id]);
                 },
+                where(field: string, _op: string, value: any) {
+                    return {
+                        async get() {
+                            const matched = [...docs.entries()]
+                                .filter(([key, data]) => key.startsWith(`${name}/`) && data[field] === value)
+                                .map(([key, data]) => ({
+                                    id: key.slice(name.length + 1),
+                                    data: () => ({ ...data }),
+                                }));
+                            return { docs: matched };
+                        },
+                    };
+                },
             };
         },
     };
@@ -585,6 +598,40 @@ describe("billing tier logic", () => {
         expect(stored["credits.aiEdits"]).toMatchObject({ monthlyLimit: 300, remaining: 1 });
         expect(stored["credits.snapshot"].remaining).toBe(37);
         expect(stored["credits.preview"].remaining).toBe(55);
+    });
+
+    it("mirrorStripeSubscriptionFieldsForUid: resolves customer by firebaseUid metadata when unlinked", async () => {
+        const periodEnd = Math.floor(Date.now() / 1000) + 31 * 24 * 3600;
+        const { db, docs } = createFirestoreMock({
+            "kloner_users/uid_unlinked": { tier: "pro", tierSource: "override" },
+        });
+        installFirebaseAdminMock(db);
+        const search = jest.fn(async () => ({ data: [{ id: "cus_unlinked" }] }));
+        jest.doMock("@/lib/stripe", () => ({
+            __esModule: true,
+            getStripe: () => ({
+                customers: { search },
+                subscriptions: { list: async () => ({ data: [{
+                    id: "sub_unlinked", status: "active", created: periodEnd - 30 * 24 * 3600,
+                    items: { data: [{ price: { id: "price_live_pro" }, current_period_end: periodEnd }] },
+                    current_period_end: periodEnd, trial_end: null, cancel_at_period_end: true,
+                }] }) },
+            }),
+        }));
+        const mod = await import("./billing");
+        expect(await mod.mirrorStripeSubscriptionFieldsForUid("uid_unlinked")).toBe(true);
+        expect(search).toHaveBeenCalledWith({
+            query: "metadata['firebaseUid']:'uid_unlinked'",
+            limit: 10,
+        });
+        const stored = docs.get("kloner_users/uid_unlinked") || {};
+        expect(stored.stripeCustomerId).toBe("cus_unlinked");
+        expect(stored.stripeSubscriptionId).toBe("sub_unlinked");
+        expect(stored.stripeStatus).toBe("active");
+        expect(stored.stripeCancelAtPeriodEnd).toBe(true);
+        expect(stored.stripeCurrentPeriodEnd).toBe(periodEnd);
+        expect(stored.tier).toBe("pro");
+        expect(docs.get("stripe_customers/cus_unlinked")?.uid).toBe("uid_unlinked");
     });
 
 });
