@@ -693,9 +693,10 @@ export async function mirrorStripeSubscriptionFieldsWithDiagnostic(
             });
         }
     }
-    if (!subs?.data?.length && fallback) {
-        customerId = fallback.customerId;
-        subs = fallback.subs;
+    const fallbackSnapshot = fallback as { customerId: string; subs: any } | null;
+    if (!subs?.data?.length && fallbackSnapshot) {
+        customerId = fallbackSnapshot.customerId;
+        subs = fallbackSnapshot.subs;
         attempts.push({ stage: "stale_fallback", ok: true, count: subs.data.length, errorCode: null });
     }
 
