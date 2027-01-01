@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import admin from "firebase-admin";
 import {
+    mirrorStripeSubscriptionFieldsForUid,
     refreshTierFromStripeForUid,
     type UserTier,
 } from "../../_lib/billing";
@@ -166,6 +167,22 @@ export async function GET(req: NextRequest) {
                 const now = new Date();
                 const overrideTier = getActiveTierOverride(userData, now);
                 if (overrideTier) {
+                    // Override wins for access, but a real Stripe
+                    // subscription behind it must still show in settings
+                    // with its cancellation sunset. Mirror Stripe fields
+                    // (tier and credits untouched) when forced or when
+                    // the mirror has no subscription behind the comp.
+                    const mirrorMissingSubscription =
+                        !userData.stripeSubscriptionId || !userData.stripeStatus;
+                    if (refresh || mirrorMissingSubscription) {
+                        const mirrored = await mirrorStripeSubscriptionFieldsForUid(uid, userData).catch(
+                            () => false,
+                        );
+                        if (mirrored) {
+                            const freshSnap = await userRef.get();
+                            if (freshSnap.exists) userData = freshSnap.data();
+                        }
+                    }
                     const billingState = getBillingState(userData, overrideTier);
                     return NextResponse.json(
                         {

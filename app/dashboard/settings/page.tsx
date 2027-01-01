@@ -2011,7 +2011,7 @@ export default function SettingsPage(): JSX.Element {
                     </p>
                   )}
 
-                  {!onTrial && nextBillingLabel && (
+                  {!onTrial && !cancelAtPeriodEnd && nextBillingLabel && (
                     <p className="text-xs leading-5 text-neutral-500">
                       Next billing:{" "}
                       <span className="font-semibold">{nextBillingLabel}</span>

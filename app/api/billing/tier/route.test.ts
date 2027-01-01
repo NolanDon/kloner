@@ -30,11 +30,14 @@ jest.mock("next/server", () => {
 });
 
 const refreshTierFromStripeForUid = jest.fn<Promise<string>, [string, any?]>(async () => "pro");
+const mirrorStripeSubscriptionFieldsForUid = jest.fn<Promise<boolean>, [string, any?]>(async () => true);
 
 jest.mock("../../_lib/billing", () => {
     return {
         __esModule: true,
         refreshTierFromStripeForUid: (uid: string, opts?: any) => refreshTierFromStripeForUid(uid, opts),
+        mirrorStripeSubscriptionFieldsForUid: (uid: string, data?: any) =>
+            mirrorStripeSubscriptionFieldsForUid(uid, data),
     };
 });
 
@@ -67,7 +70,57 @@ function snap(data: any): Snap {
 describe("GET /api/billing/tier", () => {
     beforeEach(() => {
         refreshTierFromStripeForUid.mockClear();
+        mirrorStripeSubscriptionFieldsForUid.mockClear();
         jest.resetModules();
+    });
+
+    it("override comp mirrors the real Stripe subscription sunset instead of masking it", async () => {
+        const periodEnd = Math.floor(Date.now() / 1000) + 31 * 86_400;
+        const compOnly = snap({
+            tierSource: "override",
+            tier: "pro",
+            creditsOverrideTier: "pro",
+            creditsOverrideUntil: new Date(Date.now() + 86_400_000),
+        });
+        const mirrored = snap({
+            tierSource: "override",
+            tier: "pro",
+            creditsOverrideTier: "pro",
+            creditsOverrideUntil: new Date(Date.now() + 86_400_000),
+            stripeStatus: "active",
+            stripeSubscriptionId: "sub_sunset",
+            stripeCancelAtPeriodEnd: true,
+            stripeCurrentPeriodEnd: periodEnd,
+        });
+
+        let getCount = 0;
+        const adminMock: any = {
+            apps: [{}],
+            firestore: () => ({
+                collection: () => ({
+                    doc: () => ({
+                        get: async () => {
+                            getCount += 1;
+                            return getCount === 1 ? compOnly : mirrored;
+                        },
+                        set: async () => {},
+                    }),
+                }),
+            }),
+        };
+
+        jest.doMock("firebase-admin", () => ({ __esModule: true, default: adminMock }));
+
+        const { GET } = await import("./route");
+        const res: any = await GET({ url: "https://example.com/api/billing/tier" } as any);
+        const body = await res.json();
+
+        expect(mirrorStripeSubscriptionFieldsForUid).toHaveBeenCalledTimes(1);
+        expect(body.tier).toBe("pro");
+        expect(body.stripeStatus).toBe("active");
+        expect(body.stripeSubscriptionId).toBe("sub_sunset");
+        expect(body.cancelAtPeriodEnd).toBe(true);
+        expect(body.currentPeriodEnd).toBe(periodEnd);
     });
 
     it("self-heals when Stripe says trialing but tier is still free", async () => {

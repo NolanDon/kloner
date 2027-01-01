@@ -484,6 +484,84 @@ function pickBestSubscription(subs: any[]): any | null {
     return scored[0]?.s ?? subs[0];
 }
 
+/**
+ * Mirror Stripe subscription fields onto kloner_users without touching
+ * tier, tierSource, or credits. A comp/override grant wins for access,
+ * but it must not mask a real Stripe subscription: settings needs the
+ * subscription id, status, cancel_at_period_end, and period end to show
+ * the sunset instead of "comp plan, no Stripe subscription". Best
+ * effort: returns false when no customer/subscription can be resolved.
+ */
+export async function mirrorStripeSubscriptionFieldsForUid(uid: string, data?: any): Promise<boolean> {
+    const userRef = db.collection("kloner_users").doc(uid);
+    let userData = data;
+    if (!userData || typeof userData !== "object") {
+        const snap = await userRef.get();
+        userData = snap.exists ? (snap.data() as any) : {};
+    }
+
+    let customerId: string | undefined =
+        typeof userData.stripeCustomerId === "string" && userData.stripeCustomerId
+            ? userData.stripeCustomerId
+            : undefined;
+
+    const listForCustomer = async (id: string) =>
+        stripe.subscriptions.list({ customer: id, status: "all", limit: 10 });
+
+    let subs: any = null;
+    if (customerId) {
+        try {
+            subs = await listForCustomer(customerId);
+        } catch {
+            subs = null;
+        }
+    }
+    if (!subs?.data?.length) {
+        const mappings = await db.collection("stripe_customers").where("uid", "==", uid).get();
+        for (const mapping of mappings.docs) {
+            if (!mapping.id || mapping.id === customerId) continue;
+            try {
+                const candidate = await listForCustomer(mapping.id);
+                if (candidate.data.length) {
+                    customerId = mapping.id;
+                    subs = candidate;
+                    break;
+                }
+            } catch {
+                // Test-mode mappings cannot be read with a live key.
+            }
+        }
+    }
+    if (!customerId || !subs?.data?.length) return false;
+
+    const sub: any = pickBestSubscription(subs.data as any[]);
+    if (!sub) return false;
+    const item = sub.items?.data?.[0];
+    const periodEnd =
+        typeof sub.current_period_end === "number"
+            ? sub.current_period_end
+            : typeof item?.current_period_end === "number"
+              ? item.current_period_end
+              : null;
+
+    await userRef.set(
+        {
+            stripeCustomerId: customerId,
+            stripeSubscriptionId: typeof sub.id === "string" ? sub.id : null,
+            stripePriceId: typeof item?.price?.id === "string" ? item.price.id : null,
+            stripeStatus: typeof sub.status === "string" ? sub.status : null,
+            stripeCurrentPeriodEnd: periodEnd,
+            stripeTrialEnd: typeof sub.trial_end === "number" ? sub.trial_end : null,
+            stripeCancelAtPeriodEnd:
+                typeof sub.cancel_at_period_end === "boolean" ? sub.cancel_at_period_end : null,
+            tierRefreshedAt: admin.firestore.FieldValue.serverTimestamp(),
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+    );
+    return true;
+}
+
 function readPaymentFailureGraceSeconds(): number {
     const raw = process.env.STRIPE_SUBSCRIPTION_PAYMENT_GRACE_DAYS;
     const parsed = raw ? Number.parseInt(raw, 10) : NaN;
@@ -608,6 +686,10 @@ export async function refreshTierFromStripeForUid(uid: string, options?: Refresh
             } else {
                 const t = rawTier.toLowerCase();
                 const overrideTier: Tier = t === "pro" || t === "agency" ? (t as Tier) : "free";
+                // Override wins for access, but keep the Stripe mirror
+                // current so settings can show a real subscription and
+                // its cancellation sunset instead of a bare comp plan.
+                await mirrorStripeSubscriptionFieldsForUid(uid, data).catch(() => false);
                 return overrideTier;
             }
         }
