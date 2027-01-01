@@ -460,6 +460,22 @@ export default function SettingsPage(): JSX.Element {
         if (signal?.aborted) return;
         if (!cached) throw new Error("Unable to load subscription details");
         data = cached as TierResponse;
+        // Paid tier with no Stripe subscription behind it may be a comp
+        // masking a real subscription (sunset hidden) or a stale 5-min
+        // cache from before the subscription existed. Force one
+        // refresh so the server mirrors Stripe fields before we label
+        // it a comp plan.
+        if (data.tier && data.tier !== "free" && !data.stripeSubscriptionId) {
+          const res = await fetch("/api/billing/tier?refresh=1", {
+            method: "GET",
+            credentials: "include",
+            signal,
+          });
+          if (res.ok) {
+            data = await res.json();
+            invalidateBillingTierCache();
+          }
+        }
       }
 
       setTier(data.tier);

@@ -393,6 +393,23 @@ export async function GET(req: NextRequest) {
                     }
                 }
 
+                // Paid tier with no mirrored subscription (comp stored as
+                // tier, override shape unrecognized, missed webhook):
+                // mirror Stripe fields so settings does not label a real
+                // subscription a comp plan with no sunset.
+                if (tier !== "free" && (!userData.stripeSubscriptionId || !userData.stripeStatus)) {
+                    const mirrored = await mirrorStripeSubscriptionFieldsForUid(uid, userData).catch(
+                        (error) => {
+                            console.error("billing/tier stripe mirror failed", uid, error);
+                            return false;
+                        },
+                    );
+                    if (mirrored) {
+                        const freshSnap = await userRef.get();
+                        if (freshSnap.exists) userData = freshSnap.data();
+                    }
+                }
+
                 const billingState = getBillingState(userData, tier);
                 return NextResponse.json(
                     {

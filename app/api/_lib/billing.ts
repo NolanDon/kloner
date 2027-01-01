@@ -561,11 +561,41 @@ export async function mirrorStripeSubscriptionFieldsForUid(uid: string, data?: a
                     // Continue to the next candidate.
                 }
             }
-        } catch {
-            // Search is best effort; a miss keeps the comp display.
+        } catch (error) {
+            console.error("billing mirror customers.search failed", uid, error);
         }
     }
-    if (!customerId || !subs?.data?.length) return false;
+    if (!subs?.data?.length) {
+        // Subscription itself may carry firebaseUid metadata even when
+        // customer metadata search misses (created outside checkout).
+        try {
+            const safeUid = uid.replace(/[^A-Za-z0-9_-]/g, "");
+            const found = safeUid && typeof (stripe.subscriptions as any).search === "function"
+                ? await (stripe.subscriptions as any).search({
+                      query: `metadata['firebaseUid']:'${safeUid}'`,
+                      limit: 10,
+                  })
+                : null;
+            if (found?.data?.length) {
+                const best = pickBestSubscription(found.data as any[]);
+                const owner = typeof best?.customer === "string" ? best.customer : best?.customer?.id;
+                if (owner) {
+                    customerId = owner;
+                    subs = found;
+                    await linkCustomerToUid(owner, uid).catch(() => undefined);
+                }
+            }
+        } catch (error) {
+            console.error("billing mirror subscriptions.search failed", uid, error);
+        }
+    }
+    if (!customerId || !subs?.data?.length) {
+        console.error("billing mirror unresolved", uid, {
+            hadCustomerId: Boolean(customerId),
+            subscriptionCount: subs?.data?.length ?? 0,
+        });
+        return false;
+    }
 
     const sub: any = pickBestSubscription(subs.data as any[]);
     if (!sub) return false;
