@@ -5,6 +5,8 @@ import { requireSessionAndMaybeCsrf } from "../../../_lib/route-guard";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { captureCriticalEvent } from "@/lib/observability";
 import { recordGeminiUsage } from "@/lib/geminiUsage";
+import { reserveAiEditCredit, finalizeAiEditCredit, aiEditCreditErrorResponse, sanitizeCreditRequestId } from "../../../_lib/aiEditCredits";
+import { randomUUID } from "crypto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -66,6 +68,9 @@ export async function POST(req: NextRequest, { params }: any) {
             return NextResponse.json({ error: "Prompt required" }, { status: 400 });
         }
 
+        const creditRequestId = sanitizeCreditRequestId(body.creditRequestId ?? req.headers.get("x-request-id"), randomUUID());
+        const reservation = await reserveAiEditCredit({ uid, requestId: creditRequestId, source: "/api/app-builder/[appId]/agent", appId });
+        if (!reservation.ok) return NextResponse.json(aiEditCreditErrorResponse(reservation), { status: reservation.status, headers: { "x-observability-skip-status-alert": "1" } });
         const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash-lite" });
 
         const systemPrompt = `You are an expert Next.js developer. Modify the provided code based on the user's request.
@@ -91,7 +96,9 @@ Provide only the modified code, no explanations or markdown.`;
             });
             const modifiedCode = response.text().trim();
 
-            return NextResponse.json({ modifiedCode });
+            const wrote = modifiedCode.length > 0;
+            await finalizeAiEditCredit({ uid, requestId: creditRequestId, outcome: wrote ? "committed" : "refunded", reason: wrote ? "write" : "empty_output" });
+            return NextResponse.json({ modifiedCode, requestId: creditRequestId, creditReservationId: creditRequestId });
         } catch (error) {
             const classified = classifyProviderError(error);
             await recordGeminiUsage({
@@ -119,6 +126,7 @@ Provide only the modified code, no explanations or markdown.`;
                 },
             });
 
+            await finalizeAiEditCredit({ uid, requestId: creditRequestId, outcome: "refunded", reason: "provider_failure" });
             console.error("Gemini API error:", error);
             return NextResponse.json(
                 { error: classified.userMessage, code: classified.code },

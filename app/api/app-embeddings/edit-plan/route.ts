@@ -4,6 +4,8 @@ import { assertAppBuilderScope } from "../../_lib/appBuilderScope";
 import { Resend } from "resend";
 import { callBackend } from "@/src/lib/callBackend";
 import { captureAuditEvent, captureCriticalEvent } from "@/lib/observability";
+import { reserveAiEditCredit, finalizeAiEditCredit, aiEditCreditErrorResponse, payloadHasAiWrite, payloadIsQueued, sanitizeCreditRequestId, attachAiEditCreditJob } from "../../_lib/aiEditCredits";
+import { randomUUID } from "crypto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -235,6 +237,9 @@ export async function POST(req: NextRequest) {
             }
 
             assertAppBuilderScope(authedReq, uid, appId);
+            const creditRequestId = sanitizeCreditRequestId(body?.creditRequestId ?? requestId, randomUUID());
+            const reservation = await reserveAiEditCredit({ uid, requestId: creditRequestId, source: "/api/app-embeddings/edit-plan", appId });
+            if (!reservation.ok) return NextResponse.json(aiEditCreditErrorResponse(reservation), { status: reservation.status, headers: { "x-observability-skip-status-alert": "1" } });
 
             console.info("[app-embeddings][edit-plan] forwarding_request_to_backend", {
                 requestId,
@@ -252,6 +257,7 @@ export async function POST(req: NextRequest) {
                 userCtx: { uid },
                 body: {
                     appId,
+                    creditRequestId,
                     query,
                     requestText: query,
                     ...(currentPath ? { currentPath } : {}),
@@ -338,9 +344,18 @@ export async function POST(req: NextRequest) {
             }
 
             const retryAfter = result.upstream.headers.get("retry-after");
+            const queued = payloadIsQueued(payload, result.status);
+            if (queued) await attachAiEditCreditJob(uid, creditRequestId, payload?.jobId || payload?.job?.jobId || null);
+            if (!queued) {
+                const wrote = result.status >= 200 && result.status < 300 && payloadHasAiWrite(payload);
+                await finalizeAiEditCredit({ uid, requestId: creditRequestId, outcome: wrote ? "committed" : "refunded", reason: wrote ? "write" : `backend_${result.status}_no_write` });
+            }
             const response = NextResponse.json(
                 {
                     ...(result.json as any),
+                    requestId: creditRequestId,
+                    creditReservationId: creditRequestId,
+                    credits: { remaining: reservation.remaining, remainingChanges: reservation.remainingChanges, trialing: reservation.trialing },
                     reqId: result.reqId,
                     retryAfterSeconds: parseRetryAfterSeconds(retryAfter),
                 },

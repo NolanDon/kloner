@@ -123,6 +123,14 @@ export async function POST(req: NextRequest) {
 
         const now = new Date();
         const periodEnd = nextPeriodEndUtc(now);
+        const existingEvent = await evtRef.get();
+        if (existingEvent.exists && existingEvent.data()?.status === "reserved") {
+            // Server edit route owns commit/refund on write outcome; reserved means queued or in-flight.
+            const userSnap = await userRef.get(); const data:any = userSnap.exists ? userSnap.data() : {};
+            const bucket = getAiEditsBucket(data); const trialing = data?.stripeStatus === "trialing";
+            const used = Math.max(0, Math.floor(Number(data?.trialAiChangesUsed) || 0));
+            return NextResponse.json({ ok: true, remaining: normalizeNonNegativeInt(bucket.remaining), monthlyLimit: normalizeNonNegativeInt(bucket.monthlyLimit), trialing, remainingChanges: trialing ? Math.max(0, TRIAL_AI_EDIT_CHANGE_LIMIT - used) : null, periodEnd: periodEnd.toISOString(), alreadyCommitted: false }, { status: 200 });
+        }
 
         // Determine authoritative tier for credits (supports tier overrides via getAuthoritativeUserTier).
         const baseTier = await getAuthoritativeUserTier(uid);

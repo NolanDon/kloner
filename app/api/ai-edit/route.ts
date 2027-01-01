@@ -21,6 +21,8 @@ import { getAdminAuth, verifySession } from "../_lib/auth";
 import { requireSessionAndMaybeCsrf } from "../_lib/route-guard";
 import { getAuthoritativeUserTier } from "../_lib/userTier";
 import type { UserTier } from "@/src/lib/credits";
+import { reserveAiEditCredit, finalizeAiEditCredit, aiEditCreditErrorResponse, payloadHasAiWrite, sanitizeCreditRequestId } from "../_lib/aiEditCredits";
+import { randomUUID } from "crypto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -136,14 +138,19 @@ async function handlePost(req: NextRequest) {
             );
         }
 
+        const creditRequestId = sanitizeCreditRequestId((body as any)?.creditRequestId ?? req.headers.get("x-request-id"), randomUUID());
+        const reservation = await reserveAiEditCredit({ uid, requestId: creditRequestId, source: "/api/ai-edit", appId: typeof (body as any)?.appId === "string" ? (body as any).appId : null, tier: tierOrError });
+        if (!reservation.ok) return jsonNoStatusAlert(aiEditCreditErrorResponse(reservation), { status: reservation.status });
         const r = await callBackend(req, {
             path: "/ai-edit",
             method: "POST",
-            body,
+            body: { ...body, creditRequestId },
             timeoutMs: BACKEND_TIMEOUT_MS,
             userCtx: { uid, email, tier: tierOrError },
         });
-        return passthrough(r);
+        const wrote = r.status >= 200 && r.status < 300 && payloadHasAiWrite(r.json);
+        await finalizeAiEditCredit({ uid, requestId: creditRequestId, outcome: wrote ? "committed" : "refunded", reason: wrote ? "write" : `backend_${r.status}_no_write` });
+        return passthrough({ ...r, json: { ...(r.json as any), requestId: creditRequestId, creditReservationId: creditRequestId } });
     });
 }
 

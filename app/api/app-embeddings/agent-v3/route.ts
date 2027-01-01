@@ -5,6 +5,8 @@ import { callBackend } from "@/src/lib/callBackend";
 import { normalizeAgentImages } from "@/src/lib/agentAttachments";
 import { normalizeAgentLanguage } from "@/src/lib/agentLanguage";
 import { captureAuditEvent } from "@/lib/observability";
+import { reserveAiEditCredit, finalizeAiEditCredit, aiEditCreditErrorResponse, payloadHasAiWrite, payloadIsQueued, sanitizeCreditRequestId, attachAiEditCreditJob } from "../../_lib/aiEditCredits";
+import { randomUUID } from "crypto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,6 +23,10 @@ export async function POST(req: NextRequest) {
         const query = asString(body.query ?? body.requestText, 10_000);
         if (!appId || !query) return NextResponse.json({ error: "Missing appId or query" }, { status: 400 });
         assertAppBuilderScope(authedReq, uid, appId);
+        const creditRequestId = sanitizeCreditRequestId(body.creditRequestId ?? authedReq.headers.get("x-request-id"), randomUUID());
+        const explicitAsk = [body.chatMode, body.requestIntent, body.mode].some((v:any)=>String(v||"").toLowerCase()==="ask");
+        const reservation = explicitAsk ? null : await reserveAiEditCredit({ uid, requestId: creditRequestId, source: "/api/app-embeddings/agent-v3", appId });
+        if (reservation && !reservation.ok) return NextResponse.json(aiEditCreditErrorResponse(reservation), { status: reservation.status, headers: { "x-observability-skip-status-alert": "1" } });
 
         const result = await callBackend(authedReq, {
             path: "/app-embeddings/agent-v3",
@@ -35,6 +41,7 @@ export async function POST(req: NextRequest) {
                 currentPath: asString(body.currentPath, 500) || null,
                 selectedFiles: Array.isArray(body.selectedFiles) ? body.selectedFiles.slice(0, 20) : [],
                 attachments: normalizeAgentImages(body.attachments),
+                creditRequestId,
                 paletteChangeId: asString(body.paletteChangeId, 80) || null,
                 repairContext: body.repairContext && typeof body.repairContext === "object" ? body.repairContext : null,
                 conversationHistory: Array.isArray(body.conversationHistory)
@@ -89,6 +96,10 @@ export async function POST(req: NextRequest) {
                 },
             });
         }
-        return NextResponse.json(result.json, { status: result.status });
+        const queued = payloadIsQueued(backendPayload, result.status);
+        if (reservation && queued) await attachAiEditCreditJob(uid, creditRequestId, (backendPayload as any)?.jobId || (backendPayload as any)?.job?.jobId || null);
+        const wrote = result.status >= 200 && result.status < 300 && payloadHasAiWrite(backendPayload);
+        if (reservation && !queued) await finalizeAiEditCredit({ uid, requestId: creditRequestId, outcome: wrote ? "committed" : "refunded", reason: wrote ? "write" : `backend_${result.status}_no_write` });
+        return NextResponse.json({ ...(backendPayload as any), requestId: creditRequestId, creditReservationId: creditRequestId, credits: reservation ? { remaining: reservation.remaining, remainingChanges: reservation.remainingChanges, trialing: reservation.trialing } : null }, { status: result.status });
     });
 }

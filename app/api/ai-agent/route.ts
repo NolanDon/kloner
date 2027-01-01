@@ -12,6 +12,7 @@ import type { RetrievedChunk } from "./messageHelpers";
 import crypto from "node:crypto";
 import { captureAuditEvent, captureCriticalEvent } from "@/lib/observability";
 import { recordGeminiUsage } from "@/lib/geminiUsage";
+import { reserveAiEditCredit, finalizeAiEditCredit, aiEditCreditErrorResponse, sanitizeCreditRequestId } from "../_lib/aiEditCredits";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -1380,6 +1381,7 @@ export async function POST(req: NextRequest) {
         let aiSlackFinalPromptPreview = "";
         let aiRequestPromptTokenEstimate = 0;
         const requestId = crypto.randomUUID().slice(0, 12);
+        let creditRequestId = "";
         let aiRequestUsage = {
             inputTokens: 0,
             outputTokens: 0,
@@ -1582,6 +1584,9 @@ export async function POST(req: NextRequest) {
                 };
             }
             const filePaths = Object.keys(allFiles);
+            creditRequestId = sanitizeCreditRequestId(body?.creditRequestId ?? authedReq.headers.get("x-request-id"), crypto.randomUUID());
+            const reservation = await reserveAiEditCredit({ uid, requestId: creditRequestId, source: "/api/ai-agent", appId });
+            if (!reservation.ok) return NextResponse.json(aiEditCreditErrorResponse(reservation), { status: reservation.status, headers: { "x-observability-skip-status-alert": "1" } });
             const plannerModel = genAI.getGenerativeModel({
                 model: "gemini-2.5-flash-lite",
                 safetySettings: [
@@ -1645,6 +1650,7 @@ export async function POST(req: NextRequest) {
                     }
                 }
 
+                await finalizeAiEditCredit({ uid, requestId: creditRequestId, outcome: "refunded", reason: "no_write_or_blocked" });
                 return NextResponse.json(
                     {
                         response,
@@ -1835,6 +1841,7 @@ export async function POST(req: NextRequest) {
                         },
                     });
 
+                    await finalizeAiEditCredit({ uid, requestId: creditRequestId, outcome: "refunded", reason: "no_write_or_blocked" });
                     return NextResponse.json(
                         {
                             error: response,
@@ -1878,6 +1885,7 @@ export async function POST(req: NextRequest) {
                         },
                     });
 
+                    await finalizeAiEditCredit({ uid, requestId: creditRequestId, outcome: "refunded", reason: "no_write_or_blocked" });
                     return NextResponse.json(
                         {
                             error: response,
@@ -1959,6 +1967,7 @@ export async function POST(req: NextRequest) {
                     ...normalizeHtmlEditOps(parsed.htmlEdits, files),
                 ];
                 if (fileEdits.length > 0 && fileEditsUseBrowserModalApis(fileEdits)) {
+                    await finalizeAiEditCredit({ uid, requestId: creditRequestId, outcome: "refunded", reason: "no_write_or_blocked" });
                     return NextResponse.json(
                         {
                             response:
@@ -1973,6 +1982,7 @@ export async function POST(req: NextRequest) {
                 }
 
                 if (fileEdits.length > 0 && fileEditsLookLikeInsecureLocalAuth(fileEdits)) {
+                    await finalizeAiEditCredit({ uid, requestId: creditRequestId, outcome: "refunded", reason: "no_write_or_blocked" });
                     return NextResponse.json(
                         {
                             response:
@@ -2184,6 +2194,7 @@ export async function POST(req: NextRequest) {
                     },
                 });
 
+                await finalizeAiEditCredit({ uid, requestId: creditRequestId, outcome: "refunded", reason: "no_write" });
                 return NextResponse.json(
                     {
                         error: currentFile
@@ -2249,6 +2260,7 @@ export async function POST(req: NextRequest) {
                 },
             });
 
+            await finalizeAiEditCredit({ uid, requestId: creditRequestId, outcome: aggregatedEdits.length || dbMigrations.length ? "committed" : "refunded", reason: aggregatedEdits.length || dbMigrations.length ? "write" : "no_write" });
             return NextResponse.json({
                 response: assistantSummary,
                 clarifyingQuestions: aiFollowupQuestions,
@@ -2262,6 +2274,7 @@ export async function POST(req: NextRequest) {
                 creditCost: calculateAiAgentCreditCost(aiRequestUsage.inputTokens, aiRequestUsage.outputTokens),
             });
         } catch (error) {
+            if (creditRequestId) await finalizeAiEditCredit({ uid, requestId: creditRequestId, outcome: "refunded", reason: "failure" }).catch(() => undefined);
             const classified = classifyAiProviderError(error);
 
             void captureCriticalEvent({
@@ -2297,6 +2310,7 @@ export async function POST(req: NextRequest) {
             });
 
             console.error("AI agent error:", error);
+            await finalizeAiEditCredit({ uid, requestId: creditRequestId, outcome: "refunded", reason: "no_write_or_blocked" });
             return NextResponse.json(
                 { error: classified.userMessage, code: classified.code },
                 { status: classified.statusCode },

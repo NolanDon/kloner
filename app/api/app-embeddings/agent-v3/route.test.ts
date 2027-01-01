@@ -1,3 +1,12 @@
+jest.mock("../../_lib/aiEditCredits", () => ({
+    reserveAiEditCredit: jest.fn(async ({requestId}:any)=>({ok:true,status:200,requestId,remaining:10,remainingChanges:4,trialing:true})),
+    finalizeAiEditCredit: jest.fn(async()=>({ok:true})),
+    attachAiEditCreditJob: jest.fn(async()=>undefined),
+    aiEditCreditErrorResponse: jest.fn((r:any)=>r),
+    payloadHasAiWrite: jest.fn((p:any)=>Boolean(p?.ops?.length||p?.changedFiles?.length)),
+    payloadIsQueued: jest.fn((p:any,s:number)=>s===202||Boolean(p?.jobId||p?.statusUrl)),
+    sanitizeCreditRequestId: jest.fn((v:any,f:string)=>typeof v==="string"&&v?v:f),
+}));
 jest.mock("../../_lib/route-guard", () => ({
     requireSessionAndMaybeCsrf: jest.fn(async (_req: Request, handler: any) => handler({ uid: "user-123", req: _req })),
 }));
@@ -45,7 +54,7 @@ describe("/api/app-embeddings/agent-v3", () => {
         }) as any);
 
         expect(response.status).toBe(422);
-        await expect(response.json()).resolves.toEqual(backendResponse);
+        await expect(response.json()).resolves.toEqual(expect.objectContaining({code:"WORKSPACE_AUTONOMY_V3_NO_CHANGES",jobId:"job-1"}));
         expect(captureAuditEvent).toHaveBeenCalledWith(expect.objectContaining({
             action: "app_embeddings_agent_v3_no_changes",
             requestId: "proxy-request-1",

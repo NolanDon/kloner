@@ -1,3 +1,12 @@
+jest.mock("../../_lib/aiEditCredits", () => ({
+    reserveAiEditCredit: jest.fn(async ({requestId}:any)=>({ok:true,status:200,requestId,remaining:10,remainingChanges:4,trialing:true})),
+    finalizeAiEditCredit: jest.fn(async()=>({ok:true})),
+    attachAiEditCreditJob: jest.fn(async()=>undefined),
+    aiEditCreditErrorResponse: jest.fn((r:any)=>r),
+    payloadHasAiWrite: jest.fn((p:any)=>Boolean(p?.ops?.length||p?.changedFiles?.length)),
+    payloadIsQueued: jest.fn((p:any,s:number)=>s===202||Boolean(p?.jobId||p?.statusUrl)),
+    sanitizeCreditRequestId: jest.fn((v:any,f:string)=>typeof v==="string"&&v?v:f),
+}));
 jest.mock("../../_lib/route-guard", () => ({
     requireSessionAndMaybeCsrf: jest.fn(async (_req: Request, handler: any) => {
         return handler({

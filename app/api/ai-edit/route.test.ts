@@ -75,9 +75,17 @@ jest.mock("../_lib/userTier", () => {
     };
 });
 
+jest.mock("../_lib/aiEditCredits", () => ({
+    reserveAiEditCredit: jest.fn(async ({requestId}:any)=>({ok:true,status:200,requestId,remaining:10,remainingChanges:4,trialing:true})),
+    finalizeAiEditCredit: jest.fn(async()=>({ok:true})),
+    aiEditCreditErrorResponse: jest.fn((r:any)=>r),
+    payloadHasAiWrite: jest.fn(()=>true),
+    sanitizeCreditRequestId: jest.fn((v:any,f:string)=>typeof v==="string"&&v?v:f),
+}));
 function postReq(body: Record<string, unknown>) {
     return {
         json: async () => body,
+        headers: { get: () => null },
     } as any;
 }
 
