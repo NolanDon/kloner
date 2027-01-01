@@ -764,22 +764,45 @@ function readPaymentFailureGraceSeconds(): number {
     return days * 24 * 60 * 60;
 }
 
+/**
+ * True only when Stripe shows a paid invoice with money actually paid.
+ * A $0 trial invoice is status paid but proves no payment. Null means
+ * the lookup could not prove either way; callers keep the short,
+ * correctly anchored grace instead of cutting a paying customer off on
+ * a transient Stripe read failure.
+ */
+export async function hasCustomerEverPaid(customerId: string | null | undefined): Promise<boolean | null> {
+    if (!customerId) return false;
+    try {
+        const invoices = await stripe.invoices.list({ customer: customerId, status: "paid", limit: 100 });
+        return (invoices.data as any[]).some(
+            (invoice) => typeof invoice?.amount_paid === "number" && invoice.amount_paid > 0,
+        );
+    } catch {
+        return null;
+    }
+}
+
 export function effectiveTierFromStripeSubscription(params: {
     mappedTier: Tier;
     status?: string | null;
+    currentPeriodStart?: number | null;
     currentPeriodEnd?: number | null;
     trialEnd?: number | null;
     cancelAtPeriodEnd?: boolean | null;
     created?: number | null;
+    hasEverPaid?: boolean | null;
     nowMs?: number;
 }): Tier {
     const {
         mappedTier,
         status,
+        currentPeriodStart,
         currentPeriodEnd,
         trialEnd,
         cancelAtPeriodEnd,
         created,
+        hasEverPaid,
         nowMs = Date.now(),
     } = params;
 
@@ -809,21 +832,31 @@ export function effectiveTierFromStripeSubscription(params: {
     // once. "incomplete" is NOT a grace state: the first payment never
     // completed (for example a 3D Secure check that is still open), so there
     // is no paid access until the payment actually completes.
+    // A trial ended early for deploy also becomes past_due, not incomplete,
+    // when its first invoice needs authentication. That customer has never
+    // paid, so past_due/unpaid must not grant grace either.
     if (normalized === "incomplete" || normalized === "incomplete_expired") return "free";
 
     const graceStatuses = new Set(["past_due", "unpaid"]);
     if (!graceStatuses.has(normalized)) return "free";
+    if (hasEverPaid === false) return "free";
 
     const nowSec = Math.floor(nowMs / 1000);
     const graceSec = readPaymentFailureGraceSeconds();
+    // Anchor grace to when the unpaid period began, never its future end.
+    // Anchoring to currentPeriodEnd gave a failed trial conversion the
+    // whole unpaid month plus grace. Legacy shapes without a period start
+    // may use a past period end, then trial end / creation.
     const anchorSec =
-        typeof currentPeriodEnd === "number" && Number.isFinite(currentPeriodEnd) && currentPeriodEnd > 0
-            ? currentPeriodEnd
-            : typeof trialEnd === "number" && Number.isFinite(trialEnd) && trialEnd > 0
+        typeof currentPeriodStart === "number" && Number.isFinite(currentPeriodStart) && currentPeriodStart > 0
+            ? currentPeriodStart
+            : typeof trialEnd === "number" && Number.isFinite(trialEnd) && trialEnd > 0 && trialEnd <= nowSec
               ? trialEnd
-              : typeof created === "number" && Number.isFinite(created) && created > 0
-                ? created
-                : nowSec;
+              : typeof currentPeriodEnd === "number" && Number.isFinite(currentPeriodEnd) && currentPeriodEnd > 0 && currentPeriodEnd <= nowSec
+                ? currentPeriodEnd
+                : typeof created === "number" && Number.isFinite(created) && created > 0
+                  ? created
+                  : nowSec;
 
     if (nowSec <= anchorSec + graceSec) {
         return mappedTier;
@@ -906,10 +939,15 @@ export async function refreshTierFromStripeForUid(uid: string, options?: Refresh
         const testPriceId = typeof item?.price?.id === "string" ? item.price.id : null;
         const mappedTier = mapPriceToTier(testPriceId);
         const status = typeof testSub?.status === "string" ? testSub.status : null;
+        const hasEverPaid = status === "past_due" || status === "unpaid"
+            ? await hasCustomerEverPaid(testCustomerId)
+            : null;
         const tier = testSub
             ? effectiveTierFromStripeSubscription({
                   mappedTier,
                   status,
+                  hasEverPaid,
+                  currentPeriodStart: typeof testSub.current_period_start === "number" ? testSub.current_period_start : typeof testSub.items?.data?.[0]?.current_period_start === "number" ? testSub.items.data[0].current_period_start : null,
                   currentPeriodEnd: typeof testSub.current_period_end === "number" ? testSub.current_period_end : typeof testSub.items?.data?.[0]?.current_period_end === "number" ? testSub.items.data[0].current_period_end : null,
                   trialEnd: typeof testSub.trial_end === "number" ? testSub.trial_end : null,
                   cancelAtPeriodEnd: typeof testSub.cancel_at_period_end === "boolean" ? testSub.cancel_at_period_end : null,
@@ -1086,6 +1124,13 @@ export async function refreshTierFromStripeForUid(uid: string, options?: Refresh
 
     const tier = mapPriceToTier(priceId);
 
+    const currentPeriodStart =
+        typeof subAny.current_period_start === "number"
+            ? (subAny.current_period_start as number)
+            : typeof firstItem?.current_period_start === "number"
+              ? (firstItem.current_period_start as number)
+              : null;
+
     const currentPeriodEnd =
         typeof subAny.current_period_end === "number"
             ? (subAny.current_period_end as number)
@@ -1104,9 +1149,14 @@ export async function refreshTierFromStripeForUid(uid: string, options?: Refresh
 
     // IMPORTANT: during trial, user has paid access; treat as the tier they selected.
     // Otherwise (canceled/unpaid/etc) downgrade to free.
+    const hasEverPaid = status === "past_due" || status === "unpaid"
+        ? await hasCustomerEverPaid(customerId)
+        : null;
     const effectiveTier: Tier = effectiveTierFromStripeSubscription({
         mappedTier: tier,
         status,
+        hasEverPaid,
+        currentPeriodStart,
         currentPeriodEnd,
         trialEnd,
         cancelAtPeriodEnd,

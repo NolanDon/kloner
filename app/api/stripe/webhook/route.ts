@@ -5,6 +5,7 @@ import admin from "firebase-admin";
 import { Resend } from "resend";
 import {
   effectiveTierFromStripeSubscription,
+  hasCustomerEverPaid,
   getUidForStripeCustomer,
   linkCustomerToUid,
   mapPriceToTier,
@@ -1359,9 +1360,14 @@ export async function POST(req: NextRequest) {
         if (typeof (sub as any).trial_start === "number" || status === "trialing") {
           await markFreeTrialUsed({ uid, subscriptionId: sub.id });
         }
+        const hasEverPaid = status === "past_due" || status === "unpaid"
+          ? await hasCustomerEverPaid(customerId)
+          : null;
         const effectiveTier = effectiveTierFromStripeSubscription({
           mappedTier: tier,
           status,
+          hasEverPaid,
+          currentPeriodStart: (sub as any).current_period_start ?? (sub as any).items?.data?.[0]?.current_period_start ?? null,
           currentPeriodEnd: (sub as any).current_period_end ?? (sub as any).items?.data?.[0]?.current_period_end ?? null,
           trialEnd: (sub as any).trial_end ?? null,
           cancelAtPeriodEnd: (sub as any).cancel_at_period_end ?? null,
@@ -1553,6 +1559,11 @@ export async function POST(req: NextRequest) {
               const paidEffectiveTier = effectiveTierFromStripeSubscription({
                 mappedTier: paidMappedTier,
                 status: paidSub.status,
+                hasEverPaid: typeof (invFull || inv)?.amount_paid === "number" && (invFull || inv).amount_paid > 0,
+                currentPeriodStart:
+                  (paidSub as any).current_period_start ??
+                  paidSub.items?.data?.[0]?.current_period_start ??
+                  null,
                 currentPeriodEnd:
                   (paidSub as any).current_period_end ??
                   paidSub.items?.data?.[0]?.current_period_end ??

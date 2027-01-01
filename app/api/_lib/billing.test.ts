@@ -292,7 +292,7 @@ describe("billing tier logic", () => {
                             {
                                 id: "sub_grace",
                                 status: "past_due",
-                                created: nowSec - 3600,
+                                created: nowSec - 40 * 24 * 3600,
                                 items: { data: [{ price: { id: "price_live_pro" } }] },
                                 current_period_end: nowSec - 60,
                                 trial_end: null,
@@ -300,6 +300,9 @@ describe("billing tier logic", () => {
                             },
                         ],
                     }),
+                },
+                invoices: {
+                    list: async () => ({ data: [{ status: "paid", amount_paid: 2900 }] }),
                 },
             }),
         }));
@@ -362,8 +365,95 @@ describe("billing tier logic", () => {
                 trialEnd: null,
                 cancelAtPeriodEnd: false,
                 created: nowSec - 3600,
+                hasEverPaid: true,
             }),
         ).toBe("pro");
+
+        // Jan 1 regression: trial ended early for deploy, first US$29
+        // invoice needs 3DS, subscription is past_due with a future
+        // unpaid period end, and only a $0 trial invoice was ever paid.
+        // Never-paid past_due/unpaid gets no grace at all.
+        for (const status of ["past_due", "unpaid"]) {
+            expect(
+                mod.effectiveTierFromStripeSubscription({
+                    mappedTier: "pro",
+                    status,
+                    currentPeriodStart: nowSec - 3600,
+                    currentPeriodEnd: futurePeriodEnd,
+                    trialEnd: nowSec - 3600,
+                    cancelAtPeriodEnd: false,
+                    created: nowSec - 7200,
+                    hasEverPaid: false,
+                }),
+            ).toBe("free");
+        }
+
+        // Paid renewal failure: grace anchors to the unpaid period start,
+        // not its future end, so it expires 3 days after renewal failure.
+        expect(
+            mod.effectiveTierFromStripeSubscription({
+                mappedTier: "pro",
+                status: "past_due",
+                currentPeriodStart: nowSec - 4 * 24 * 3600,
+                currentPeriodEnd: futurePeriodEnd,
+                trialEnd: null,
+                cancelAtPeriodEnd: false,
+                created: nowSec - 40 * 24 * 3600,
+                hasEverPaid: true,
+            }),
+        ).toBe("free");
+        expect(
+            mod.effectiveTierFromStripeSubscription({
+                mappedTier: "pro",
+                status: "past_due",
+                currentPeriodStart: nowSec - 3600,
+                currentPeriodEnd: futurePeriodEnd,
+                trialEnd: null,
+                cancelAtPeriodEnd: false,
+                created: nowSec - 40 * 24 * 3600,
+                hasEverPaid: true,
+            }),
+        ).toBe("pro");
+    });
+
+    it("refreshTierFromStripeForUid: never-paid past_due trial conversion downgrades to free", async () => {
+        const { db, docs } = createFirestoreMock({
+            "kloner_users/uid_never_paid": {
+                stripeCustomerId: "cus_never_paid",
+                tier: "pro",
+                tierSource: "stripe",
+                stripeStatus: "trialing",
+            },
+        });
+        installFirebaseAdminMock(db);
+        process.env.STRIPE_PRICE_PRO_PROD = "price_live_pro";
+        const nowSec = Math.floor(Date.now() / 1000);
+        jest.doMock("@/lib/stripe", () => ({
+            __esModule: true,
+            getStripe: () => ({
+                subscriptions: {
+                    list: async () => ({
+                        data: [{
+                            id: "sub_never_paid",
+                            status: "past_due",
+                            created: nowSec - 40 * 24 * 3600,
+                            items: { data: [{ price: { id: "price_live_pro" }, current_period_start: nowSec - 3600, current_period_end: nowSec + 30 * 24 * 3600 }] },
+                            trial_end: nowSec - 3600,
+                            cancel_at_period_end: false,
+                        }],
+                    }),
+                },
+                invoices: {
+                    // Only the $0 trial invoice is paid; US$29 is open.
+                    list: async () => ({ data: [{ status: "paid", amount_paid: 0 }] }),
+                },
+            }),
+        }));
+        const mod = await import("./billing");
+        expect(await mod.refreshTierFromStripeForUid("uid_never_paid")).toBe("free");
+        const stored = docs.get("kloner_users/uid_never_paid") || {};
+        expect(stored.tier).toBe("free");
+        expect(stored.stripeStatus).toBe("past_due");
     });
 
     it("refreshTierFromStripeForUid: downgrades after payment-failure grace expires", async () => {
@@ -535,7 +625,7 @@ describe("billing tier logic", () => {
         process.env.STRIPE_SUBSCRIPTION_PAYMENT_GRACE_DAYS = "3";
         const mod = await import("./billing");
         const nowSec = Math.floor(Date.now() / 1000);
-        expect(mod.effectiveTierFromStripeSubscription({ mappedTier: "pro", status: "past_due", currentPeriodEnd: nowSec - 60, trialEnd: null, cancelAtPeriodEnd: true })).toBe("pro");
+        expect(mod.effectiveTierFromStripeSubscription({ mappedTier: "pro", status: "past_due", currentPeriodEnd: nowSec - 60, trialEnd: null, cancelAtPeriodEnd: true, hasEverPaid: true })).toBe("pro");
         expect(mod.effectiveTierFromStripeSubscription({ mappedTier: "pro", status: "past_due", currentPeriodEnd: nowSec - 10 * 24 * 3600, trialEnd: null, cancelAtPeriodEnd: true })).toBe("free");
         expect(mod.effectiveTierFromStripeSubscription({ mappedTier: "pro", status: "unpaid", currentPeriodEnd: nowSec - 10 * 24 * 3600, trialEnd: null, cancelAtPeriodEnd: true })).toBe("free");
     });
