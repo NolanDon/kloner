@@ -29,6 +29,7 @@ import { checkStripeCheckoutAbuse } from "@/app/api/_lib/stripeCheckoutAbuse";
 import { trackFunnelEventServer } from "@/app/api/_lib/funnelEvents";
 import { hasStoredAnalyticsConsent } from "@/app/api/_lib/analyticsConsent";
 import { recordAccountEvent } from "@/app/api/_lib/accountEvents";
+import { recordPaymentFailure } from "@/app/api/_lib/paymentFailureObservability";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -1625,31 +1626,42 @@ export async function POST(req: NextRequest) {
       case "invoice.payment_failed":
       case "invoice.payment_action_required": {
         const inv = event.data.object as Stripe.Invoice;
-
-        const failedCustomerId =
-          typeof inv.customer === "string" ? inv.customer : inv.customer?.id;
-        const failedUid = failedCustomerId
-          ? await resolveUidForCustomerId(failedCustomerId)
-          : null;
+        const failedCustomerId = typeof inv.customer === "string" ? inv.customer : inv.customer?.id;
+        const failedUid = failedCustomerId ? await resolveUidForCustomerId(failedCustomerId) : null;
         if (failedUid) {
-          await recordAccountEvent({
+          let paymentIntent: any = null;
+          try {
+            const fullInvoice: any = await stripe.invoices.retrieve(inv.id, { expand: ["payments"] });
+            const ref = fullInvoice?.payments?.data?.[0]?.payment?.payment_intent;
+            if (ref && typeof ref === "object") paymentIntent = ref;
+            else if (typeof ref === "string") paymentIntent = await stripe.paymentIntents.retrieve(ref);
+          } catch {
+            // Alert below still carries invoice/subscription IDs.
+          }
+          const priceId = (inv.lines?.data?.[0] as any)?.price?.id || (inv.lines?.data?.[0] as any)?.pricing?.price_details?.price || null;
+          await recordPaymentFailure({
             uid: failedUid,
-            event: "invoice_payment_failed",
-            source: "stripe_webhook",
-            trigger: event.type,
-            stripeCustomerId: failedCustomerId || null,
-            stripeSubscriptionId: getInvoiceSubscriptionId(inv),
-            stripeInvoiceId: inv.id,
+            route: "/api/stripe/webhook",
+            action: `stripe.${event.type}`,
+            plan: mapPriceToTier(typeof priceId === "string" ? priceId : null),
+            trigger: inv.billing_reason || event.type,
+            customerId: failedCustomerId || null,
+            subscriptionId: getInvoiceSubscriptionId(inv),
+            invoiceId: inv.id,
+            paymentIntentId: paymentIntent?.id || null,
             stripeEventId: event.id,
-            amountMinor: typeof inv.amount_due === "number" ? inv.amount_due : null,
-            currency: inv.currency,
-            dedupeKey: `invoice-failed:${event.id}`,
+            amountMinor: inv.amount_remaining ?? inv.amount_due ?? null,
+            currency: inv.currency || null,
+            invoiceStatus: inv.status || null,
+            paymentIntentStatus: paymentIntent?.status || null,
+            nextActionType: paymentIntent?.next_action?.type || null,
+            stripeErrorCode: paymentIntent?.last_payment_error?.code || null,
+            declineCode: paymentIntent?.last_payment_error?.decline_code || null,
+            reason: event.type === "invoice.payment_action_required" ? "authentication_required" : null,
+            dedupeKey: `payment-failure:${event.type}:${inv.id}`,
           });
         }
-        await reverseByLookupId({
-          lookupId: `inv_${inv.id}`,
-          reason: "failed",
-        });
+        await reverseByLookupId({ lookupId: `inv_${inv.id}`, reason: "failed" });
         break;
       }
 

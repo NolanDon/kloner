@@ -12,6 +12,7 @@ import { getRequestCountry, shouldRequireEarlyGenerationPaywall } from "@/app/ap
 import { hasAnalyticsConsent, surfaceTriggerForCheckoutContext } from "@/app/api/_lib/analyticsConsent";
 import { trackFunnelEventServer } from "@/app/api/_lib/funnelEvents";
 import { accountEventRequestContext, recordAccountEvent } from "@/app/api/_lib/accountEvents";
+import { recordPaymentFailure, stripeErrorDetails } from "@/app/api/_lib/paymentFailureObservability";
 import { hasPriorSubscriptionHistoryForAccount } from "@/app/api/_lib/freeTrial";
 import { parseFirstTouch, attributionToStripeMeta } from "@/lib/attribution";
 import {
@@ -452,7 +453,7 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
             // paid access during the payment-failure grace window.
             payment_behavior: "allow_incomplete",
             proration_behavior: "none",
-            expand: ["latest_invoice.payment_intent"],
+            expand: ["latest_invoice.payments"],
         };
         if (currentPriceId !== priceId) {
             update.items = [{ id: subscriptionItem.id, price: priceId }];
@@ -490,30 +491,39 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
                     { status: 200 },
                 );
             }
-            if (action.paymentIntentStatus === "requires_payment_method") {
-                return NextResponse.json(
-                    {
-                        error: "We couldn’t charge your saved payment method to start the paid plan. Update your payment method in account settings, then try again.",
-                        paymentActionRequired: true,
-                    },
-                    { status: 402 },
-                );
-            }
-            return NextResponse.json(
-                { error: "Your subscription wasn’t activated. Please check your payment method and try again." },
-                { status: 402 },
-            );
-        } catch (err: any) {
-            await notifyStripeSubscriptionError({
-                action: "billing.createCheckoutSession.upgradeTrial",
-                uid,
-                error: err,
-                extra: { plan, customerId, subscriptionId: trialSubscription.id, priceId },
+            const reason = await recordPaymentFailure({
+                uid, route: "/api/billing/create-checkout-session", action: "billing.createCheckoutSession.upgradeTrial",
+                plan, trigger: checkoutContext, appId: returnAppId || null, customerId,
+                subscriptionId: action.subscriptionId, invoiceId: action.invoiceId,
+                paymentIntentId: action.paymentIntentId, amountMinor: action.amountMinor,
+                currency: action.currency, subscriptionStatus: action.subscriptionStatus,
+                invoiceStatus: action.invoiceStatus, paymentIntentStatus: action.paymentIntentStatus,
+                nextActionType: action.nextActionType, stripeErrorCode: action.stripeErrorCode,
+                declineCode: action.declineCode, reason: action.reason,
+                ...accountEventRequestContext(req),
             });
             return NextResponse.json(
                 {
                     error: "We couldn’t charge your saved payment method to start the paid plan. Update your payment method in account settings, then try again.",
-                    paymentActionRequired: true,
+                    code: "PAYMENT_NOT_COMPLETED", reason, paymentActionRequired: true,
+                    subscriptionId: action.subscriptionId, invoiceId: action.invoiceId,
+                    paymentIntentId: action.paymentIntentId,
+                },
+                { status: 402 },
+            );
+        } catch (err: any) {
+            const stripeErr = stripeErrorDetails(err);
+            const reason = await recordPaymentFailure({
+                uid, route: "/api/billing/create-checkout-session", action: "billing.createCheckoutSession.upgradeTrial",
+                plan, trigger: checkoutContext, appId: returnAppId || null, customerId,
+                subscriptionId: trialSubscription.id, paymentIntentId: stripeErr.paymentIntentId,
+                stripeErrorCode: stripeErr.code, declineCode: stripeErr.declineCode,
+                ...accountEventRequestContext(req),
+            });
+            return NextResponse.json(
+                {
+                    error: "We couldn’t charge your saved payment method to start the paid plan. Update your payment method in account settings, then try again.",
+                    code: "PAYMENT_NOT_COMPLETED", reason, paymentActionRequired: true,
                 },
                 { status: 402 },
             );
@@ -568,7 +578,7 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
             // completes (see effectiveTierFromStripeSubscription).
             payment_behavior: "allow_incomplete",
             proration_behavior: "none",
-            expand: ["latest_invoice.payment_intent"],
+            expand: ["latest_invoice.payments"],
         };
         if (currentPriceId !== priceId) {
             update.items = [{ id: subscriptionItem.id, price: priceId }];
@@ -604,30 +614,39 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
                     { status: 200 },
                 );
             }
-            if (action.paymentIntentStatus === "requires_payment_method") {
-                return NextResponse.json(
-                    {
-                        error: "We couldn’t charge your saved payment method to restart the paid plan. Update your payment method in account settings, then try again.",
-                        paymentActionRequired: true,
-                    },
-                    { status: 402 },
-                );
-            }
-            return NextResponse.json(
-                { error: "Your subscription wasn’t activated. Please check your payment method and try again." },
-                { status: 402 },
-            );
-        } catch (err: any) {
-            await notifyStripeSubscriptionError({
-                action: "billing.createCheckoutSession.upgradeExisting",
-                uid,
-                error: err,
-                extra: { plan, customerId, subscriptionId: existingBillableSubscription.id, priceId },
+            const reason = await recordPaymentFailure({
+                uid, route: "/api/billing/create-checkout-session", action: "billing.createCheckoutSession.upgradeExisting",
+                plan, trigger: checkoutContext, appId: returnAppId || null, customerId,
+                subscriptionId: action.subscriptionId, invoiceId: action.invoiceId,
+                paymentIntentId: action.paymentIntentId, amountMinor: action.amountMinor,
+                currency: action.currency, subscriptionStatus: action.subscriptionStatus,
+                invoiceStatus: action.invoiceStatus, paymentIntentStatus: action.paymentIntentStatus,
+                nextActionType: action.nextActionType, stripeErrorCode: action.stripeErrorCode,
+                declineCode: action.declineCode, reason: action.reason,
+                ...accountEventRequestContext(req),
             });
             return NextResponse.json(
                 {
                     error: "We couldn’t charge your saved payment method to restart the paid plan. Update your payment method in account settings, then try again.",
-                    paymentActionRequired: true,
+                    code: "PAYMENT_NOT_COMPLETED", reason, paymentActionRequired: true,
+                    subscriptionId: action.subscriptionId, invoiceId: action.invoiceId,
+                    paymentIntentId: action.paymentIntentId,
+                },
+                { status: 402 },
+            );
+        } catch (err: any) {
+            const stripeErr = stripeErrorDetails(err);
+            const reason = await recordPaymentFailure({
+                uid, route: "/api/billing/create-checkout-session", action: "billing.createCheckoutSession.upgradeExisting",
+                plan, trigger: checkoutContext, appId: returnAppId || null, customerId,
+                subscriptionId: existingBillableSubscription.id, paymentIntentId: stripeErr.paymentIntentId,
+                stripeErrorCode: stripeErr.code, declineCode: stripeErr.declineCode,
+                ...accountEventRequestContext(req),
+            });
+            return NextResponse.json(
+                {
+                    error: "We couldn’t charge your saved payment method to restart the paid plan. Update your payment method in account settings, then try again.",
+                    code: "PAYMENT_NOT_COMPLETED", reason, paymentActionRequired: true,
                 },
                 { status: 402 },
             );

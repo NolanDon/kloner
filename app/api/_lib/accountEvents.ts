@@ -76,6 +76,7 @@ export type AccountEventInput = {
      */
     dedupeKey?: string | null;
     outcome?: string | null;
+    paymentFailureReason?: string | null;
     creditKind?: string | null;
     creditsConsumed?: number | null;
     creditsRemaining?: number | null;
@@ -180,6 +181,7 @@ export function buildAccountEventDoc(input: AccountEventInput, nowMs: number) {
         userAgent: cleanText(input.userAgent, 512),
         country: cleanCountry(input.country),
         outcome: cleanText(input.outcome, 32),
+        paymentFailureReason: cleanText(input.paymentFailureReason, 64),
         creditKind: cleanText(input.creditKind, 32),
         creditsConsumed: cleanNonNegativeInt(input.creditsConsumed),
         creditsRemaining: cleanNonNegativeInt(input.creditsRemaining),

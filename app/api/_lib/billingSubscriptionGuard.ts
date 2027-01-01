@@ -93,13 +93,49 @@ export type SubscriptionPaymentActionClient = {
 };
 
 export type SubscriptionPaymentAction = {
-    /** Fresh subscription status after re-reading Stripe. */
     subscriptionStatus: string | null;
-    /** URL to send the user to to complete the payment, if one exists. */
     actionUrl: string | null;
-    /** Latest invoice PaymentIntent status, if one was found. */
     paymentIntentStatus: string | null;
+    subscriptionId: string | null;
+    invoiceId: string | null;
+    invoiceStatus: string | null;
+    paymentIntentId: string | null;
+    nextActionType: string | null;
+    /** Safe structured reason: authentication_required, card_declined, etc. */
+    reason: string;
+    stripeErrorCode: string | null;
+    declineCode: string | null;
+    amountMinor: number | null;
+    currency: string | null;
 };
+
+export function paymentFailureReason(input: {
+    paymentIntentStatus?: string | null;
+    nextActionType?: string | null;
+    stripeErrorCode?: string | null;
+    declineCode?: string | null;
+    invoiceStatus?: string | null;
+    subscriptionStatus?: string | null;
+}): string {
+    const code = String(input.stripeErrorCode || "").toLowerCase();
+    const decline = String(input.declineCode || "").toLowerCase();
+    if (code === "authentication_required" || input.paymentIntentStatus === "requires_action") {
+        return "authentication_required";
+    }
+    if (decline) return decline.slice(0, 64);
+    if (code) return code.slice(0, 64);
+    if (input.paymentIntentStatus === "requires_payment_method") return "payment_method_required";
+    if (input.paymentIntentStatus) return `payment_intent_${input.paymentIntentStatus}`.slice(0, 64);
+    if (input.invoiceStatus === "open") return "invoice_open_unpaid";
+    if (input.subscriptionStatus) return `subscription_${input.subscriptionStatus}`.slice(0, 64);
+    return "payment_not_completed";
+}
+
+function cleanCode(value: unknown): string | null {
+    return typeof value === "string" && /^[a-z0-9_.-]+$/i.test(value.trim())
+        ? value.trim().slice(0, 64)
+        : null;
+}
 
 function readPaymentIntentFromInvoice(stripe: SubscriptionPaymentActionClient, invoice: any): Promise<any> {
     const ref = invoice?.payment_intent;
@@ -108,10 +144,15 @@ function readPaymentIntentFromInvoice(stripe: SubscriptionPaymentActionClient, i
         return stripe.paymentIntents.retrieve(ref).catch(() => null);
     }
     const payments = invoice?.payments;
-    const first = Array.isArray(payments?.data) ? payments.data[0]?.payment_intent : undefined;
-    if (first && typeof first === "object") return Promise.resolve(first);
-    if (typeof first === "string" && first) {
-        return stripe.paymentIntents.retrieve(first).catch(() => null);
+    const rows = Array.isArray(payments?.data) ? payments.data : [];
+    for (const row of rows) {
+        // Current Stripe API: invoice.payments[].payment.payment_intent.
+        // Older API: invoice.payment_intent / payments[].payment_intent.
+        const ref = row?.payment?.payment_intent ?? row?.payment_intent;
+        if (ref && typeof ref === "object") return Promise.resolve(ref);
+        if (typeof ref === "string" && ref) {
+            return stripe.paymentIntents.retrieve(ref).catch(() => null);
+        }
     }
     return Promise.resolve(null);
 }
@@ -122,18 +163,34 @@ export async function resolveSubscriptionPaymentAction(params: {
     returnUrl: string;
 }): Promise<SubscriptionPaymentAction> {
     const { stripe, subscription, returnUrl } = params;
-    const none = (subscriptionStatus: string | null, paymentIntentStatus: string | null): SubscriptionPaymentAction => ({
-        subscriptionStatus,
-        actionUrl: null,
-        paymentIntentStatus,
-    });
+    const base = (subscriptionStatus: string | null, paymentIntentStatus: string | null, invoice: any = null, paymentIntent: any = null): SubscriptionPaymentAction => {
+        const stripeErrorCode = cleanCode(paymentIntent?.last_payment_error?.code);
+        const declineCode = cleanCode(paymentIntent?.last_payment_error?.decline_code);
+        const nextActionType = cleanCode(paymentIntent?.next_action?.type);
+        return {
+            subscriptionStatus,
+            actionUrl: null,
+            paymentIntentStatus,
+            subscriptionId: typeof subscription?.id === "string" ? subscription.id : null,
+            invoiceId: typeof invoice?.id === "string" ? invoice.id : null,
+            invoiceStatus: typeof invoice?.status === "string" ? invoice.status : null,
+            paymentIntentId: typeof paymentIntent?.id === "string" ? paymentIntent.id : null,
+            nextActionType,
+            reason: paymentFailureReason({ paymentIntentStatus, nextActionType, stripeErrorCode, declineCode, invoiceStatus: invoice?.status, subscriptionStatus }),
+            stripeErrorCode,
+            declineCode,
+            amountMinor: typeof invoice?.amount_remaining === "number" ? invoice.amount_remaining : typeof paymentIntent?.amount === "number" ? paymentIntent.amount : null,
+            currency: typeof invoice?.currency === "string" ? invoice.currency : typeof paymentIntent?.currency === "string" ? paymentIntent.currency : null,
+        };
+    };
+    const none = base;
     try {
         // Re-read: the update call may have been an idempotent replay of a
         // snapshot taken before the user finished verification.
         let fresh: any = subscription;
         try {
             fresh = await stripe.subscriptions.retrieve(subscription?.id, {
-                expand: ["latest_invoice.payment_intent"],
+                expand: ["latest_invoice.payments"],
             });
         } catch {
             // Keep the snapshot we already have.
@@ -147,7 +204,7 @@ export async function resolveSubscriptionPaymentAction(params: {
         } else if (typeof fresh?.latest_invoice === "string" && stripe.invoices) {
             try {
                 invoice = await stripe.invoices.retrieve(fresh.latest_invoice, {
-                    expand: ["payment_intent"],
+                    expand: ["payments"],
                 });
             } catch {
                 invoice = null;
@@ -159,7 +216,15 @@ export async function resolveSubscriptionPaymentAction(params: {
         const paymentIntentStatus =
             typeof paymentIntent?.status === "string" ? paymentIntent.status : null;
         if (!paymentIntent || paymentIntentStatus !== "requires_action") {
-            return none(subscriptionStatus, paymentIntentStatus);
+            const result = base(subscriptionStatus, paymentIntentStatus, invoice, paymentIntent);
+            // An open invoice is itself the recovery path: Stripe hosted
+            // invoice lets the user authenticate or replace the method.
+            // This also covers API shapes where the PaymentIntent is not
+            // expanded, which previously produced a generic 402.
+            if (invoice.status === "open" && typeof invoice.hosted_invoice_url === "string") {
+                result.actionUrl = invoice.hosted_invoice_url;
+            }
+            return result;
         }
 
         // Standard 3D Secure step: a redirect to the bank's verification
@@ -183,7 +248,7 @@ export async function resolveSubscriptionPaymentAction(params: {
                             ? freshPi?.next_action?.redirect_to_url?.url
                             : null;
                     if (typeof freshUrl === "string" && freshUrl) {
-                        return { subscriptionStatus, actionUrl: freshUrl, paymentIntentStatus };
+                        return { ...base(subscriptionStatus, paymentIntentStatus, invoice, paymentIntent), actionUrl: freshUrl };
                     }
                 } catch {
                     // Fall through to the pre-update URL.
@@ -191,14 +256,14 @@ export async function resolveSubscriptionPaymentAction(params: {
             } catch {
                 // Fall through to the pre-update URL.
             }
-            return { subscriptionStatus, actionUrl: redirectUrl, paymentIntentStatus };
+            return { ...base(subscriptionStatus, paymentIntentStatus, invoice, paymentIntent), actionUrl: redirectUrl };
         }
 
         // Any other requires_action shape: Stripe's hosted invoice page can
         // still collect the payment (including 3D Secure).
         const hostedUrl =
             typeof invoice.hosted_invoice_url === "string" ? invoice.hosted_invoice_url : null;
-        return { subscriptionStatus, actionUrl: hostedUrl, paymentIntentStatus };
+        return { ...base(subscriptionStatus, paymentIntentStatus, invoice, paymentIntent), actionUrl: hostedUrl };
     } catch {
         return none(null, null);
     }

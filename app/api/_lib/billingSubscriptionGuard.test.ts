@@ -137,6 +137,39 @@ describe("resolveSubscriptionPaymentAction", () => {
         expect(piUpdate).not.toHaveBeenCalled();
     });
 
+    it("reads current Stripe invoice.payments[].payment.payment_intent shape (2027-01-01 3DS case)", async () => {
+        const pi = {
+            id: "pi_3ds",
+            status: "requires_action",
+            amount: 2900,
+            currency: "usd",
+            next_action: { type: "use_stripe_sdk", use_stripe_sdk: { type: "stripe_3ds2_fingerprint" } },
+            last_payment_error: null,
+        };
+        const sub = {
+            id: "sub_3ds",
+            status: "past_due",
+            latest_invoice: {
+                id: "in_3ds",
+                status: "open",
+                amount_remaining: 2900,
+                currency: "usd",
+                hosted_invoice_url: hostedUrl,
+                payments: { data: [{ payment: { payment_intent: "pi_3ds" } }] },
+            },
+        };
+        const { stripe, subRetrieve } = fakeStripe(sub, pi);
+        const result = await resolveSubscriptionPaymentAction({ stripe, subscription: sub, returnUrl: successUrl });
+        expect(subRetrieve.mock.calls[0][1]).toEqual({ expand: ["latest_invoice.payments"] });
+        expect(result.actionUrl).toBe(hostedUrl);
+        expect(result.reason).toBe("authentication_required");
+        expect(result.invoiceId).toBe("in_3ds");
+        expect(result.paymentIntentId).toBe("pi_3ds");
+        expect(result.nextActionType).toBe("use_stripe_sdk");
+        expect(result.amountMinor).toBe(2900);
+        expect(result.currency).toBe("usd");
+    });
+
     it("returns no action URL when the card is declined, and surfaces the status", async () => {
         const sub = subscriptionWithInvoice("past_due", paymentIntent("requires_payment_method"));
         const { stripe, piUpdate } = fakeStripe(sub, sub.latest_invoice.payment_intent);
