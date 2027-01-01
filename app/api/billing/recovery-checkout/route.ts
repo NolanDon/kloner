@@ -318,7 +318,6 @@ export async function GET(req: NextRequest) {
         subscription_data: {
             ...(includeTrial ? { trial_period_days: STRIPE_TRIAL_DAYS } : {}),
             metadata: baseMeta,
-            payment_settings: { payment_method_options: { card: { request_three_d_secure: "automatic" } } },
         },
     });
 
