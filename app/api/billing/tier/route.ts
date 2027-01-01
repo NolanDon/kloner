@@ -2,8 +2,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import admin from "firebase-admin";
 import {
-    mirrorStripeSubscriptionFieldsForUid,
+    mirrorStripeSubscriptionFieldsWithDiagnostic,
     refreshTierFromStripeForUid,
+    type StripeMirrorDiagnostic,
     type UserTier,
 } from "../../_lib/billing";
 import { isStoredTierStale } from "../../_lib/tierFreshness";
@@ -174,20 +175,23 @@ export async function GET(req: NextRequest) {
                     // the mirror has no subscription behind the comp.
                     const mirrorMissingSubscription =
                         !userData.stripeSubscriptionId || !userData.stripeStatus;
+                    let sunsetMirror: StripeMirrorDiagnostic | null = null;
                     if (refresh || mirrorMissingSubscription) {
-                        const mirrored = await mirrorStripeSubscriptionFieldsForUid(uid, userData).catch(
+                        sunsetMirror = await mirrorStripeSubscriptionFieldsWithDiagnostic(uid, userData).catch(
                             (error) => {
                                 console.error("billing/tier stripe mirror failed", uid, error);
-                                return false;
+                                return {
+                                    attempted: true,
+                                    mirrored: false,
+                                    stage: "mirror_threw",
+                                    attempts: [],
+                                    hadStoredCustomerId: Boolean(userData.stripeCustomerId),
+                                    hadStoredSubscriptionId: Boolean(userData.stripeSubscriptionId),
+                                    resolvedStatus: null,
+                                } satisfies StripeMirrorDiagnostic;
                             },
                         );
-                        if (!mirrored && mirrorMissingSubscription) {
-                            console.error(
-                                "billing/tier stripe mirror unresolved for override user",
-                                uid,
-                            );
-                        }
-                        if (mirrored) {
+                        if (sunsetMirror.mirrored) {
                             const freshSnap = await userRef.get();
                             if (freshSnap.exists) userData = freshSnap.data();
                         }
@@ -206,6 +210,7 @@ export async function GET(req: NextRequest) {
                             stripeSubscriptionId: userData.stripeSubscriptionId ?? null,
                             currentPeriodEnd: userData.stripeCurrentPeriodEnd ?? null,
                             cancelAtPeriodEnd: userData.stripeCancelAtPeriodEnd ?? null,
+                            sunsetMirror,
                             source: userData.tierSource ?? "override",
                             credits: {
                                 aiEdits: serializeAiEditsCredits(userData),
@@ -397,14 +402,23 @@ export async function GET(req: NextRequest) {
                 // tier, override shape unrecognized, missed webhook):
                 // mirror Stripe fields so settings does not label a real
                 // subscription a comp plan with no sunset.
+                let sunsetMirror: StripeMirrorDiagnostic | null = null;
                 if (tier !== "free" && (!userData.stripeSubscriptionId || !userData.stripeStatus)) {
-                    const mirrored = await mirrorStripeSubscriptionFieldsForUid(uid, userData).catch(
+                    sunsetMirror = await mirrorStripeSubscriptionFieldsWithDiagnostic(uid, userData).catch(
                         (error) => {
                             console.error("billing/tier stripe mirror failed", uid, error);
-                            return false;
+                            return {
+                                attempted: true,
+                                mirrored: false,
+                                stage: "mirror_threw",
+                                attempts: [],
+                                hadStoredCustomerId: Boolean(userData.stripeCustomerId),
+                                hadStoredSubscriptionId: Boolean(userData.stripeSubscriptionId),
+                                resolvedStatus: null,
+                            } satisfies StripeMirrorDiagnostic;
                         },
                     );
-                    if (mirrored) {
+                    if (sunsetMirror.mirrored) {
                         const freshSnap = await userRef.get();
                         if (freshSnap.exists) userData = freshSnap.data();
                     }
@@ -424,6 +438,7 @@ export async function GET(req: NextRequest) {
                         stripeSubscriptionId: userData.stripeSubscriptionId ?? null,
                         currentPeriodEnd: userData.stripeCurrentPeriodEnd ?? null,
                         cancelAtPeriodEnd: userData.stripeCancelAtPeriodEnd ?? null,
+                        sunsetMirror,
                         source: userData.tierSource ?? "stripe",
                         stripeRefreshError,
                         credits: {

@@ -600,6 +600,107 @@ describe("billing tier logic", () => {
         expect(stored["credits.preview"].remaining).toBe(55);
     });
 
+    it("mirror diagnostic: exact nolantest shape resolves active sunset by customer metadata", async () => {
+        const periodEnd = 1801452665;
+        const { db, docs } = createFirestoreMock({
+            "kloner_users/pcc9ZdvdygdOpZXdP1EziU9WRKD3": {
+                tier: "pro",
+                tierSource: "override",
+                creditsOverrideTier: "pro",
+                creditsOverrideUntil: new Date("2027-12-31T23:59:59Z"),
+            },
+        });
+        installFirebaseAdminMock(db);
+        const search = jest.fn(async () => ({ data: [{ id: "cus_Vqk8QiAA2wm2op" }] }));
+        const list = jest.fn(async () => ({
+            data: [{
+                id: "sub_1UswYX2HY7DOP4DoYozk6dtz",
+                customer: "cus_Vqk8QiAA2wm2op",
+                status: "active",
+                created: periodEnd - 31 * 24 * 3600,
+                items: { data: [{ price: { id: "price_1STz9m2HY7DOP4Do1Y9cbWN9" }, current_period_end: periodEnd }] },
+                trial_end: null,
+                cancel_at_period_end: true,
+                metadata: {},
+            }],
+        }));
+        jest.doMock("@/lib/stripe", () => ({
+            __esModule: true,
+            getStripe: () => ({
+                customers: { search },
+                subscriptions: { list, search: async () => ({ data: [] }) },
+            }),
+        }));
+        const mod = await import("./billing");
+        const diagnostic = await mod.mirrorStripeSubscriptionFieldsWithDiagnostic(
+            "pcc9ZdvdygdOpZXdP1EziU9WRKD3",
+            docs.get("kloner_users/pcc9ZdvdygdOpZXdP1EziU9WRKD3"),
+        );
+        expect(diagnostic).toMatchObject({
+            attempted: true,
+            mirrored: true,
+            stage: "mirrored",
+            hadStoredCustomerId: false,
+            hadStoredSubscriptionId: false,
+            resolvedStatus: "active",
+        });
+        expect(search).toHaveBeenCalledWith({
+            query: "metadata['firebaseUid']:'pcc9ZdvdygdOpZXdP1EziU9WRKD3'",
+            limit: 10,
+        });
+        const stored = docs.get("kloner_users/pcc9ZdvdygdOpZXdP1EziU9WRKD3") || {};
+        expect(stored.stripeCustomerId).toBe("cus_Vqk8QiAA2wm2op");
+        expect(stored.stripeSubscriptionId).toBe("sub_1UswYX2HY7DOP4DoYozk6dtz");
+        expect(stored.stripeStatus).toBe("active");
+        expect(stored.stripeCancelAtPeriodEnd).toBe(true);
+        expect(stored.stripeCurrentPeriodEnd).toBe(periodEnd);
+        expect(stored.tier).toBe("pro");
+        expect(stored.tierSource).toBe("override");
+    });
+
+    it("mirror diagnostic: retries same customer from search after first list comes back empty", async () => {
+        const periodEnd = Math.floor(Date.now() / 1000) + 31 * 24 * 3600;
+        const { db, docs } = createFirestoreMock({
+            "kloner_users/uid_retry": {
+                tier: "pro",
+                tierSource: "override",
+                stripeCustomerId: "cus_retry",
+            },
+        });
+        installFirebaseAdminMock(db);
+        let listCalls = 0;
+        const list = jest.fn(async () => {
+            listCalls += 1;
+            if (listCalls === 1) return { data: [] };
+            return {
+                data: [{
+                    id: "sub_retry",
+                    customer: "cus_retry",
+                    status: "active",
+                    created: periodEnd - 31 * 24 * 3600,
+                    items: { data: [{ price: { id: "price_live_pro" }, current_period_end: periodEnd }] },
+                    trial_end: null,
+                    cancel_at_period_end: true,
+                }],
+            };
+        });
+        jest.doMock("@/lib/stripe", () => ({
+            __esModule: true,
+            getStripe: () => ({
+                customers: { search: async () => ({ data: [{ id: "cus_retry" }] }) },
+                subscriptions: { list, search: async () => ({ data: [] }) },
+            }),
+        }));
+        const mod = await import("./billing");
+        const diagnostic = await mod.mirrorStripeSubscriptionFieldsWithDiagnostic("uid_retry");
+        expect(diagnostic.mirrored).toBe(true);
+        expect(listCalls).toBe(2);
+        expect(diagnostic.attempts.map((a: any) => a.stage)).toContain("customers_search_customer");
+        const stored = docs.get("kloner_users/uid_retry") || {};
+        expect(stored.stripeSubscriptionId).toBe("sub_retry");
+        expect(stored.stripeCancelAtPeriodEnd).toBe(true);
+    });
+
     it("mirrorStripeSubscriptionFieldsForUid: resolves customer by firebaseUid metadata when unlinked", async () => {
         const periodEnd = Math.floor(Date.now() / 1000) + 31 * 24 * 3600;
         const { db, docs } = createFirestoreMock({

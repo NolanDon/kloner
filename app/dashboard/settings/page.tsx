@@ -42,6 +42,15 @@ type TierResponse = {
   currentPeriodEnd: number | null;
   cancelAtPeriodEnd: boolean | null;
   trialEnd?: number | null;
+  sunsetMirror?: {
+    attempted: boolean;
+    mirrored: boolean;
+    stage: string;
+    attempts?: Array<{ stage: string; ok: boolean; count: number; errorCode: string | null }>;
+    hadStoredCustomerId?: boolean;
+    hadStoredSubscriptionId?: boolean;
+    resolvedStatus?: string | null;
+  } | null;
   source: string;
 };
 
@@ -277,6 +286,7 @@ export default function SettingsPage(): JSX.Element {
   const [cancelAtPeriodEnd, setCancelAtPeriodEnd] = useState<boolean | null>(
     null,
   );
+  const [sunsetMirror, setSunsetMirror] = useState<TierResponse["sunsetMirror"]>(null);
 
   const [currentPeriodEndSec, setCurrentPeriodEndSec] = useState<number | null>(
     null,
@@ -460,20 +470,42 @@ export default function SettingsPage(): JSX.Element {
         if (signal?.aborted) return;
         if (!cached) throw new Error("Unable to load subscription details");
         data = cached as TierResponse;
-        // Paid tier with no Stripe subscription behind it may be a comp
-        // masking a real subscription (sunset hidden) or a stale 5-min
-        // cache from before the subscription existed. Force one
-        // refresh so the server mirrors Stripe fields before we label
-        // it a comp plan.
-        if (data.tier && data.tier !== "free" && !data.stripeSubscriptionId) {
-          const res = await fetch("/api/billing/tier?refresh=1", {
+        // Paid tier with any missing sunset field may be a comp masking
+        // a real subscription, or a stale 5-min cache from before the
+        // subscription existed. Force one refresh so the server mirrors
+        // Stripe fields before we label it a comp plan. A 401/403 here
+        // means the server session cookie is stale, so bootstrap once
+        // and retry instead of silently keeping the cached comp shape.
+        const sunsetFieldsMissing =
+          !data.stripeSubscriptionId ||
+          !data.stripeStatus ||
+          data.cancelAtPeriodEnd === null ||
+          data.cancelAtPeriodEnd === undefined ||
+          !data.currentPeriodEnd;
+        if (data.tier && data.tier !== "free" && sunsetFieldsMissing) {
+          let res = await fetch("/api/billing/tier?refresh=1", {
             method: "GET",
             credentials: "include",
             signal,
           });
+          if ((res.status === 401 || res.status === 403) && !signal?.aborted) {
+            const bootstrapped = await bootstrapServerSession({
+              forceRefresh: true,
+              reason: "settings_tier_refresh_unauthorized",
+            }).catch(() => false);
+            if (bootstrapped && !signal?.aborted) {
+              res = await fetch("/api/billing/tier?refresh=1", {
+                method: "GET",
+                credentials: "include",
+                signal,
+              });
+            }
+          }
           if (res.ok) {
             data = await res.json();
             invalidateBillingTierCache();
+          } else {
+            console.error("[kloner] settings tier refresh failed", res.status);
           }
         }
       }
@@ -484,6 +516,10 @@ export default function SettingsPage(): JSX.Element {
       setTierSource(typeof data.source === "string" ? data.source : null);
       setStripeSubscriptionId(data.stripeSubscriptionId ?? null);
       setCancelAtPeriodEnd(data.cancelAtPeriodEnd ?? null);
+      setSunsetMirror(data.sunsetMirror ?? null);
+      if (data.sunsetMirror) {
+        console.info("[kloner] sunset_mirror_diagnostic", data.sunsetMirror);
+      }
       setCurrentPeriodEndSec(data.currentPeriodEnd ?? null);
       setTrialEndSec((data.trialEnd ?? null) as any);
     } catch (err) {
@@ -1290,12 +1326,15 @@ export default function SettingsPage(): JSX.Element {
   // Comp/override plan: paid tier with no Stripe subscription behind it.
   // There is nothing to cancel or renew, so say that plainly instead of
   // implying a sync delay.
+  const sunsetMirrorUnresolved =
+    sunsetMirror?.attempted === true && sunsetMirror?.mirrored !== true;
   const isCompPlan =
     tier !== "free" &&
     !tierLoading &&
     !stripeSubscriptionId &&
     stripeStatus !== "active" &&
     stripeStatus !== "trialing" &&
+    !sunsetMirrorUnresolved &&
     (tierSource === "override" || !stripeStatus);
 
   const canRenew =
@@ -1994,7 +2033,11 @@ export default function SettingsPage(): JSX.Element {
 
                 <div className="mt-3 space-y-3">
                   <p className="text-xs leading-5 text-neutral-500">
-                    {isCompPlan ? (
+                    {sunsetMirrorUnresolved && !stripeSubscriptionId ? (
+                      <>
+                        Subscription details are still syncing. Refresh in a moment.
+                      </>
+                    ) : isCompPlan ? (
                       <>
                         Comp plan · no Stripe subscription to cancel or renew.
                       </>

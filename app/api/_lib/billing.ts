@@ -491,8 +491,46 @@ function pickBestSubscription(subs: any[]): any | null {
  * subscription id, status, cancel_at_period_end, and period end to show
  * the sunset instead of "comp plan, no Stripe subscription". Best
  * effort: returns false when no customer/subscription can be resolved.
+ *
+ * The diagnostic variant exists because three sunset fixes in a row
+ * could not be proven from outside: every resolution branch swallowed
+ * its error and the tier route returned the same comp shape whether
+ * the mirror never ran, Stripe resolution failed, or the Firestore
+ * write failed. Attempts record stage, count, and Stripe error code
+ * only, never secrets or payment details.
  */
-export async function mirrorStripeSubscriptionFieldsForUid(uid: string, data?: any): Promise<boolean> {
+export type StripeMirrorAttempt = {
+    stage: string;
+    ok: boolean;
+    count: number;
+    errorCode: string | null;
+};
+
+export type StripeMirrorDiagnostic = {
+    attempted: boolean;
+    mirrored: boolean;
+    stage: string;
+    attempts: StripeMirrorAttempt[];
+    hadStoredCustomerId: boolean;
+    hadStoredSubscriptionId: boolean;
+    resolvedStatus: string | null;
+};
+
+function stripeErrorCode(error: any): string | null {
+    const code = error?.code || error?.raw?.code || error?.type || error?.rawType;
+    return typeof code === "string" && code ? code.slice(0, 80) : "unknown_error";
+}
+
+function subscriptionIsLive(sub: any): boolean {
+    const status = typeof sub?.status === "string" ? sub.status.trim().toLowerCase() : "";
+    return ["active", "trialing", "past_due", "unpaid", "incomplete"].includes(status);
+}
+
+export async function mirrorStripeSubscriptionFieldsWithDiagnostic(
+    uid: string,
+    data?: any,
+): Promise<StripeMirrorDiagnostic> {
+    const attempts: StripeMirrorAttempt[] = [];
     const userRef = db.collection("kloner_users").doc(uid);
     let userData = data;
     if (!userData || typeof userData !== "object") {
@@ -500,36 +538,69 @@ export async function mirrorStripeSubscriptionFieldsForUid(uid: string, data?: a
         userData = snap.exists ? (snap.data() as any) : {};
     }
 
-    let customerId: string | undefined =
+    const storedCustomerId: string | undefined =
         typeof userData.stripeCustomerId === "string" && userData.stripeCustomerId
             ? userData.stripeCustomerId
             : undefined;
+    const storedSubscriptionId: string | undefined =
+        typeof userData.stripeSubscriptionId === "string" && userData.stripeSubscriptionId
+            ? userData.stripeSubscriptionId
+            : undefined;
+    let customerId = storedCustomerId;
 
     const listForCustomer = async (id: string) =>
         stripe.subscriptions.list({ customer: id, status: "all", limit: 10 });
 
+    // A stale customer with only a canceled subscription must not stop
+    // resolution: keep it as a fallback, but keep searching for a live
+    // subscription on another customer for the same uid.
+    let fallback: { customerId: string; subs: any } | null = null;
     let subs: any = null;
-    if (customerId) {
+
+    const consider = async (stage: string, id: string): Promise<boolean> => {
         try {
-            subs = await listForCustomer(customerId);
-        } catch {
-            subs = null;
+            const candidate = await listForCustomer(id);
+            const count = candidate?.data?.length ?? 0;
+            attempts.push({ stage, ok: count > 0, count, errorCode: null });
+            if (!count) return false;
+            if (candidate.data.some(subscriptionIsLive)) {
+                customerId = id;
+                subs = candidate;
+                return true;
+            }
+            if (!fallback) fallback = { customerId: id, subs: candidate };
+            return false;
+        } catch (error) {
+            attempts.push({ stage, ok: false, count: 0, errorCode: stripeErrorCode(error) });
+            return false;
         }
+    };
+
+    if (customerId) {
+        await consider("stored_customer", customerId);
     }
     if (!subs?.data?.length) {
-        const mappings = await db.collection("stripe_customers").where("uid", "==", uid).get();
-        for (const mapping of mappings.docs) {
-            if (!mapping.id || mapping.id === customerId) continue;
-            try {
-                const candidate = await listForCustomer(mapping.id);
-                if (candidate.data.length) {
-                    customerId = mapping.id;
-                    subs = candidate;
-                    break;
-                }
-            } catch {
-                // Test-mode mappings cannot be read with a live key.
+        try {
+            const mappings = await db.collection("stripe_customers").where("uid", "==", uid).get();
+            attempts.push({
+                stage: "customer_mapping_query",
+                ok: mappings.docs.length > 0,
+                count: mappings.docs.length,
+                errorCode: null,
+            });
+            for (const mapping of mappings.docs) {
+                if (!mapping.id) continue;
+                // Do not skip the stored customer here: if its first
+                // list failed or came back empty, this is the retry.
+                if (await consider("customer_mapping", mapping.id)) break;
             }
+        } catch (error) {
+            attempts.push({
+                stage: "customer_mapping_query",
+                ok: false,
+                count: 0,
+                errorCode: stripeErrorCode(error),
+            });
         }
     }
     if (!subs?.data?.length) {
@@ -547,22 +618,26 @@ export async function mirrorStripeSubscriptionFieldsForUid(uid: string, data?: a
                       limit: 10,
                   })
                 : null;
+            attempts.push({
+                stage: "customers_search",
+                ok: (found?.data?.length ?? 0) > 0,
+                count: found?.data?.length ?? 0,
+                errorCode: null,
+            });
             for (const candidateCustomer of found?.data ?? []) {
-                if (!candidateCustomer?.id || candidateCustomer.id === customerId) continue;
-                try {
-                    const candidate = await listForCustomer(candidateCustomer.id);
-                    if (candidate.data.length) {
-                        customerId = candidateCustomer.id;
-                        subs = candidate;
-                        await linkCustomerToUid(customerId, uid).catch(() => undefined);
-                        break;
-                    }
-                } catch {
-                    // Continue to the next candidate.
+                if (!candidateCustomer?.id) continue;
+                if (await consider("customers_search_customer", candidateCustomer.id)) {
+                    await linkCustomerToUid(candidateCustomer.id, uid).catch(() => undefined);
+                    break;
                 }
             }
         } catch (error) {
-            console.error("billing mirror customers.search failed", uid, error);
+            attempts.push({
+                stage: "customers_search",
+                ok: false,
+                count: 0,
+                errorCode: stripeErrorCode(error),
+            });
         }
     }
     if (!subs?.data?.length) {
@@ -576,6 +651,12 @@ export async function mirrorStripeSubscriptionFieldsForUid(uid: string, data?: a
                       limit: 10,
                   })
                 : null;
+            attempts.push({
+                stage: "subscriptions_search",
+                ok: (found?.data?.length ?? 0) > 0,
+                count: found?.data?.length ?? 0,
+                errorCode: null,
+            });
             if (found?.data?.length) {
                 const best = pickBestSubscription(found.data as any[]);
                 const owner = typeof best?.customer === "string" ? best.customer : best?.customer?.id;
@@ -586,19 +667,58 @@ export async function mirrorStripeSubscriptionFieldsForUid(uid: string, data?: a
                 }
             }
         } catch (error) {
-            console.error("billing mirror subscriptions.search failed", uid, error);
+            attempts.push({
+                stage: "subscriptions_search",
+                ok: false,
+                count: 0,
+                errorCode: stripeErrorCode(error),
+            });
         }
     }
+    if (!subs?.data?.length && storedSubscriptionId && typeof (stripe.subscriptions as any).retrieve === "function") {
+        try {
+            const sub = await (stripe.subscriptions as any).retrieve(storedSubscriptionId);
+            attempts.push({ stage: "stored_subscription_retrieve", ok: Boolean(sub?.id), count: sub?.id ? 1 : 0, errorCode: null });
+            const owner = typeof sub?.customer === "string" ? sub.customer : sub?.customer?.id;
+            if (sub?.id && owner) {
+                customerId = owner;
+                subs = { data: [sub] };
+            }
+        } catch (error) {
+            attempts.push({
+                stage: "stored_subscription_retrieve",
+                ok: false,
+                count: 0,
+                errorCode: stripeErrorCode(error),
+            });
+        }
+    }
+    if (!subs?.data?.length && fallback) {
+        customerId = fallback.customerId;
+        subs = fallback.subs;
+        attempts.push({ stage: "stale_fallback", ok: true, count: subs.data.length, errorCode: null });
+    }
+
+    const finish = (mirrored: boolean, stage: string, resolvedStatus: string | null): StripeMirrorDiagnostic => {
+        const diagnostic: StripeMirrorDiagnostic = {
+            attempted: true,
+            mirrored,
+            stage,
+            attempts,
+            hadStoredCustomerId: Boolean(storedCustomerId),
+            hadStoredSubscriptionId: Boolean(storedSubscriptionId),
+            resolvedStatus,
+        };
+        console.error("[kloner] stripe_mirror_diagnostic", JSON.stringify({ uid, ...diagnostic }));
+        return diagnostic;
+    };
+
     if (!customerId || !subs?.data?.length) {
-        console.error("billing mirror unresolved", uid, {
-            hadCustomerId: Boolean(customerId),
-            subscriptionCount: subs?.data?.length ?? 0,
-        });
-        return false;
+        return finish(false, "unresolved", null);
     }
 
     const sub: any = pickBestSubscription(subs.data as any[]);
-    if (!sub) return false;
+    if (!sub) return finish(false, "no_subscription_picked", null);
     const item = sub.items?.data?.[0];
     const periodEnd =
         typeof sub.current_period_end === "number"
@@ -607,22 +727,33 @@ export async function mirrorStripeSubscriptionFieldsForUid(uid: string, data?: a
               ? item.current_period_end
               : null;
 
-    await userRef.set(
-        {
-            stripeCustomerId: customerId,
-            stripeSubscriptionId: typeof sub.id === "string" ? sub.id : null,
-            stripePriceId: typeof item?.price?.id === "string" ? item.price.id : null,
-            stripeStatus: typeof sub.status === "string" ? sub.status : null,
-            stripeCurrentPeriodEnd: periodEnd,
-            stripeTrialEnd: typeof sub.trial_end === "number" ? sub.trial_end : null,
-            stripeCancelAtPeriodEnd:
-                typeof sub.cancel_at_period_end === "boolean" ? sub.cancel_at_period_end : null,
-            tierRefreshedAt: admin.firestore.FieldValue.serverTimestamp(),
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        },
-        { merge: true },
-    );
-    return true;
+    try {
+        await userRef.set(
+            {
+                stripeCustomerId: customerId,
+                stripeSubscriptionId: typeof sub.id === "string" ? sub.id : null,
+                stripePriceId: typeof item?.price?.id === "string" ? item.price.id : null,
+                stripeStatus: typeof sub.status === "string" ? sub.status : null,
+                stripeCurrentPeriodEnd: periodEnd,
+                stripeTrialEnd: typeof sub.trial_end === "number" ? sub.trial_end : null,
+                stripeCancelAtPeriodEnd:
+                    typeof sub.cancel_at_period_end === "boolean" ? sub.cancel_at_period_end : null,
+                tierRefreshedAt: admin.firestore.FieldValue.serverTimestamp(),
+                updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            },
+            { merge: true },
+        );
+    } catch (error) {
+        attempts.push({ stage: "firestore_write", ok: false, count: 0, errorCode: stripeErrorCode(error) });
+        return finish(false, "firestore_write_failed", typeof sub.status === "string" ? sub.status : null);
+    }
+    attempts.push({ stage: "firestore_write", ok: true, count: 1, errorCode: null });
+    return finish(true, "mirrored", typeof sub.status === "string" ? sub.status : null);
+}
+
+export async function mirrorStripeSubscriptionFieldsForUid(uid: string, data?: any): Promise<boolean> {
+    const diagnostic = await mirrorStripeSubscriptionFieldsWithDiagnostic(uid, data);
+    return diagnostic.mirrored;
 }
 
 function readPaymentFailureGraceSeconds(): number {

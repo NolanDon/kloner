@@ -30,14 +30,22 @@ jest.mock("next/server", () => {
 });
 
 const refreshTierFromStripeForUid = jest.fn<Promise<string>, [string, any?]>(async () => "pro");
-const mirrorStripeSubscriptionFieldsForUid = jest.fn<Promise<boolean>, [string, any?]>(async () => true);
+const mirrorStripeSubscriptionFieldsWithDiagnostic = jest.fn<Promise<any>, [string, any?]>(async () => ({
+    attempted: true,
+    mirrored: true,
+    stage: "mirrored",
+    attempts: [{ stage: "customers_search", ok: true, count: 1, errorCode: null }],
+    hadStoredCustomerId: false,
+    hadStoredSubscriptionId: false,
+    resolvedStatus: "active",
+}));
 
 jest.mock("../../_lib/billing", () => {
     return {
         __esModule: true,
         refreshTierFromStripeForUid: (uid: string, opts?: any) => refreshTierFromStripeForUid(uid, opts),
-        mirrorStripeSubscriptionFieldsForUid: (uid: string, data?: any) =>
-            mirrorStripeSubscriptionFieldsForUid(uid, data),
+        mirrorStripeSubscriptionFieldsWithDiagnostic: (uid: string, data?: any) =>
+            mirrorStripeSubscriptionFieldsWithDiagnostic(uid, data),
     };
 });
 
@@ -70,7 +78,7 @@ function snap(data: any): Snap {
 describe("GET /api/billing/tier", () => {
     beforeEach(() => {
         refreshTierFromStripeForUid.mockClear();
-        mirrorStripeSubscriptionFieldsForUid.mockClear();
+        mirrorStripeSubscriptionFieldsWithDiagnostic.mockClear();
         jest.resetModules();
     });
 
@@ -115,12 +123,13 @@ describe("GET /api/billing/tier", () => {
         const res: any = await GET({ url: "https://example.com/api/billing/tier" } as any);
         const body = await res.json();
 
-        expect(mirrorStripeSubscriptionFieldsForUid).toHaveBeenCalledTimes(1);
+        expect(mirrorStripeSubscriptionFieldsWithDiagnostic).toHaveBeenCalledTimes(1);
         expect(body.tier).toBe("pro");
         expect(body.stripeStatus).toBe("active");
         expect(body.stripeSubscriptionId).toBe("sub_sunset");
         expect(body.cancelAtPeriodEnd).toBe(true);
         expect(body.currentPeriodEnd).toBe(periodEnd);
+        expect(body.sunsetMirror).toMatchObject({ attempted: true, mirrored: true, stage: "mirrored" });
     });
 
     it("self-heals when Stripe says trialing but tier is still free", async () => {
@@ -605,6 +614,7 @@ describe("GET /api/billing/tier", () => {
         expect(body.tier).toBe("pro");
         expect(body.billingState).toBe("active");
         expect(body.currentPeriodEnd).toBe(periodEnd);
+        expect(body.sunsetMirror).toMatchObject({ attempted: true, mirrored: true, stage: "mirrored" });
         expect(body.cancelAtPeriodEnd).toBe(true);
         expect(suspendUserLiveSites).not.toHaveBeenCalled();
         expect(sendSiteAccessSuspendedEmail).not.toHaveBeenCalled();
