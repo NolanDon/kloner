@@ -4,6 +4,7 @@ import { getAdminDb } from "../../../_lib/auth";
 import { requireSessionAndMaybeCsrf } from "../../../_lib/route-guard";
 import { assertAppBuilderScope } from "../../../_lib/appBuilderScope";
 import { buildSupportDocsContext, buildSupportPolicyContext, loadSupportDocs } from "@/src/lib/supportRag";
+import { recordGeminiUsage } from "@/lib/geminiUsage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -74,15 +75,29 @@ export async function POST(req: NextRequest, { params }: any) {
             currentFileContent,
         });
 
+        const startedAt = Date.now();
         try {
             const model = geminiClient.getGenerativeModel({
                 model: APP_BUILDER_ASK_MODEL,
                 generationConfig: { temperature: 0.2, maxOutputTokens: 1024 },
             });
             const result = await model.generateContent(prompt);
+            await recordGeminiUsage({
+                uid, appId, route: "/api/app-builder/[appId]/ask", action: "app_builder_ask",
+                model: APP_BUILDER_ASK_MODEL, status: "success", statusCode: 200,
+                durationMs: Date.now() - startedAt, promptChars: prompt.length,
+                usageMetadata: (result.response as any)?.usageMetadata || null,
+                candidates: (result.response as any)?.candidates || [],
+            });
             const answer = result.response.text().trim();
             return NextResponse.json({ ok: true, route: "ask", response: answer, hasContext: Boolean(contextBlob), model: APP_BUILDER_ASK_MODEL });
         } catch (error: any) {
+            await recordGeminiUsage({
+                uid, appId, route: "/api/app-builder/[appId]/ask", action: "app_builder_ask",
+                model: APP_BUILDER_ASK_MODEL, status: "failed",
+                statusCode: Number(error?.status || error?.statusCode) || 500,
+                durationMs: Date.now() - startedAt, promptChars: prompt.length,
+            });
             const message = String(error?.message || "The question could not be answered right now.");
             return NextResponse.json({ ok: false, error: message, route: "ask" }, { status: 500 });
         }

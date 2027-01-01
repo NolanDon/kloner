@@ -5,6 +5,7 @@ import { GoogleGenerativeAI } from "@google/generative-ai";
 import { getAdminDb } from "../../_lib/auth";
 import { requireSessionAndMaybeCsrf } from "../../_lib/route-guard";
 import { captureCriticalEvent, captureException } from "@/lib/observability";
+import { recordGeminiUsage } from "@/lib/geminiUsage";
 import { buildSupportPolicyContext, detectSupportEscalation, getDeterministicSupportAnswer, isHumanSupportOpen, SUPPORT_HOURS_TEXT } from "@/src/lib/supportRag";
 import { checkSupportChatAccount } from "@/app/api/_lib/supportChatAbuse";
 import { getClientIp } from "../../_lib/route-guard";
@@ -134,6 +135,7 @@ async function generateSupportReply(
     modelName: string,
     systemPrompt: string,
     chatHistory: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }>,
+    uid?: string,
 ): Promise<GenerateSupportReplyResult> {
     if (!geminiClient) {
         // No key configured: not transient, no attempt was made. The caller
@@ -151,6 +153,7 @@ async function generateSupportReply(
     let attemptsMade = 0;
     for (let attempt = 1; attempt <= GEMINI_CHAT_MAX_ATTEMPTS; attempt++) {
         attemptsMade = attempt;
+        const attemptStartedAt = Date.now();
         try {
             // Fresh model/chat per attempt: a failed ChatSession queues later
             // sends behind its internal send promise.
@@ -163,14 +166,38 @@ async function generateSupportReply(
             const result = await chat.sendMessage("", { timeout: GEMINI_CHAT_TIMEOUT_MS });
             const text = result.response.text().trim();
             if (!text) {
+                await recordGeminiUsage({
+                    uid, route: "/api/support/chat", action: `support_chat_attempt_${attempt}`,
+                    model: modelName, status: "failed", statusCode: 502,
+                    durationMs: Date.now() - attemptStartedAt,
+                    usageMetadata: (result.response as any)?.usageMetadata || null,
+                    candidates: (result.response as any)?.candidates || [],
+                });
                 const emptyErr = new Error("Gemini returned an empty reply") as Error & {
                     status?: number;
+                    geminiUsageRecorded?: boolean;
                 };
                 emptyErr.status = 502;
+                emptyErr.geminiUsageRecorded = true;
                 throw emptyErr;
             }
+            await recordGeminiUsage({
+                uid, route: "/api/support/chat", action: `support_chat_attempt_${attempt}`,
+                model: modelName, status: "success", statusCode: 200,
+                durationMs: Date.now() - attemptStartedAt,
+                usageMetadata: (result.response as any)?.usageMetadata || null,
+                candidates: (result.response as any)?.candidates || [],
+            });
             return { text, attempts: attempt };
         } catch (err) {
+            if (!(err as any)?.geminiUsageRecorded) {
+                await recordGeminiUsage({
+                    uid, route: "/api/support/chat", action: `support_chat_attempt_${attempt}`,
+                    model: modelName, status: "failed",
+                    statusCode: geminiErrorStatus(err) || 502,
+                    durationMs: Date.now() - attemptStartedAt,
+                });
+            }
             lastErr = err;
             if (attempt >= GEMINI_CHAT_MAX_ATTEMPTS || !isTransientGeminiError(err)) break;
             await new Promise((resolve) => setTimeout(resolve, GEMINI_CHAT_RETRY_DELAY_MS));
@@ -772,6 +799,7 @@ export async function POST(req: NextRequest) {
                     GEMINI_CHAT_MODEL,
                     systemPrompt,
                     chatHistory,
+                    uid,
                 );
                 aiText = reply.text;
             } catch (err) {

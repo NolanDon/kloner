@@ -4,6 +4,7 @@ import { getAdminDb } from "../../../_lib/auth";
 import { requireSessionAndMaybeCsrf } from "../../../_lib/route-guard";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { captureCriticalEvent } from "@/lib/observability";
+import { recordGeminiUsage } from "@/lib/geminiUsage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -77,14 +78,27 @@ User request: ${prompt}
 
 Provide only the modified code, no explanations or markdown.`;
 
+        const startedAt = Date.now();
         try {
             const result = await model.generateContent(systemPrompt);
             const response = await result.response;
+            await recordGeminiUsage({
+                uid, appId, route: "/api/app-builder/[appId]/agent", action: "app_builder_agent",
+                model: "gemini-2.5-flash-lite", status: "success", statusCode: 200,
+                durationMs: Date.now() - startedAt, promptChars: systemPrompt.length,
+                usageMetadata: (response as any)?.usageMetadata || null,
+                candidates: (response as any)?.candidates || [],
+            });
             const modifiedCode = response.text().trim();
 
             return NextResponse.json({ modifiedCode });
         } catch (error) {
             const classified = classifyProviderError(error);
+            await recordGeminiUsage({
+                uid, appId, route: "/api/app-builder/[appId]/agent", action: "app_builder_agent",
+                model: "gemini-2.5-flash-lite", status: "failed", statusCode: classified.statusCode,
+                durationMs: Date.now() - startedAt, promptChars: systemPrompt.length,
+            });
 
             void captureCriticalEvent({
                 source: "internal",

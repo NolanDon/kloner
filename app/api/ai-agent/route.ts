@@ -11,6 +11,7 @@ import { classifyAppBuilderChatIntent } from "@/src/lib/appBuilderChatIntent";
 import type { RetrievedChunk } from "./messageHelpers";
 import crypto from "node:crypto";
 import { captureAuditEvent, captureCriticalEvent } from "@/lib/observability";
+import { recordGeminiUsage } from "@/lib/geminiUsage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -1244,8 +1245,11 @@ async function planAiFiles(params: {
     fileManifest?: unknown;
     htmlEditIndex?: unknown;
     retrievedChunks?: unknown;
+    uid?: string;
+    appId?: string;
+    requestId?: string;
 }): Promise<AiFileSearchPlan> {
-    const { model, message, currentFile, recentConversation, filePaths, files, fileManifest, htmlEditIndex, retrievedChunks } = params;
+    const { model, message, currentFile, recentConversation, filePaths, files, fileManifest, htmlEditIndex, retrievedChunks, uid, appId, requestId } = params;
     const manifestPaths = new Set<string>();
     collectPlannerPathHints(fileManifest, manifestPaths);
     collectPlannerPathHints(htmlEditIndex, manifestPaths);
@@ -1262,7 +1266,26 @@ async function planAiFiles(params: {
         fileCatalog: buildFileCatalog(catalogPaths, currentFile),
     });
 
-    const result = await model.generateContent(prompt);
+    const plannerStartedAt = Date.now();
+    let result: any;
+    try {
+        result = await model.generateContent(prompt);
+    } catch (error: any) {
+        await recordGeminiUsage({
+            uid, appId, requestId, route: "/api/ai-agent:planner", action: "ai_agent_planner",
+            model: "gemini-2.5-flash-lite", status: "failed",
+            statusCode: Number(error?.status || error?.statusCode) || 502,
+            durationMs: Date.now() - plannerStartedAt, promptChars: prompt.length,
+        });
+        throw error;
+    }
+    await recordGeminiUsage({
+        uid, appId, requestId, route: "/api/ai-agent:planner", action: "ai_agent_planner",
+        model: "gemini-2.5-flash-lite", status: "success", statusCode: 200,
+        durationMs: Date.now() - plannerStartedAt, promptChars: prompt.length,
+        usageMetadata: result.response?.usageMetadata || null,
+        candidates: result.response?.candidates || [],
+    });
     const raw = result.response?.text?.() || "";
     const parsed = parseJsonFromText<Partial<AiFileSearchPlan>>(raw, {});
 
@@ -1440,7 +1463,26 @@ export async function POST(req: NextRequest) {
                 aiSlackFileContextPreview = "";
                 aiSlackFinalPromptPreview = buildPromptPreview(quickPrompt);
 
-                const result = await model.generateContent(quickPrompt);
+                const quickStartedAt = Date.now();
+                let result: any;
+                try {
+                    result = await model.generateContent(quickPrompt);
+                } catch (error: any) {
+                    await recordGeminiUsage({
+                        uid, appId, requestId, route: "/api/ai-agent:quick-question", action: "ai_agent_quick_question",
+                        model: "gemini-2.5-flash-lite", status: "failed",
+                        statusCode: Number(error?.status || error?.statusCode) || 502,
+                        durationMs: Date.now() - quickStartedAt, promptChars: quickPrompt.length,
+                    });
+                    throw error;
+                }
+                await recordGeminiUsage({
+                    uid, appId, requestId, route: "/api/ai-agent:quick-question", action: "ai_agent_quick_question",
+                    model: "gemini-2.5-flash-lite", status: "success", statusCode: 200,
+                    durationMs: Date.now() - quickStartedAt, promptChars: quickPrompt.length,
+                    usageMetadata: result.response?.usageMetadata || null,
+                    candidates: result.response?.candidates || [],
+                });
                 const geminiResponse = result.response as any;
                 const raw = safeString(geminiResponse?.text?.() || "", 20_000).trim();
                 const usage = summarizeAiUsage(geminiResponse?.usageMetadata || null, estimateTokens(quickPrompt), estimateTokens(raw));
@@ -1562,6 +1604,9 @@ export async function POST(req: NextRequest) {
                 files: allFiles,
                 fileManifest: appData?.fileManifest || null,
                 htmlEditIndex: appData?.htmlEditIndex,
+                uid,
+                appId,
+                requestId,
             });
             const selectedPaths = Array.from(new Set([
                 ...(currentFile ? [currentFile] : []),
@@ -1842,7 +1887,26 @@ export async function POST(req: NextRequest) {
                     );
                 }
 
-                const result = await model.generateContent(systemPrompt);
+                const editStartedAt = Date.now();
+                let result: any;
+                try {
+                    result = await model.generateContent(systemPrompt);
+                } catch (error: any) {
+                    await recordGeminiUsage({
+                        uid, appId, requestId, route: "/api/ai-agent:edit", action: `ai_agent_edit_attempt_${attempt}`,
+                        model: "gemini-2.5-flash-lite", status: "failed",
+                        statusCode: Number(error?.status || error?.statusCode) || 502,
+                        durationMs: Date.now() - editStartedAt, promptChars: systemPrompt.length,
+                    });
+                    throw error;
+                }
+                await recordGeminiUsage({
+                    uid, appId, requestId, route: "/api/ai-agent:edit", action: `ai_agent_edit_attempt_${attempt}`,
+                    model: "gemini-2.5-flash-lite", status: "success", statusCode: 200,
+                    durationMs: Date.now() - editStartedAt, promptChars: systemPrompt.length,
+                    usageMetadata: result.response?.usageMetadata || null,
+                    candidates: result.response?.candidates || [],
+                });
                 const geminiResponse = result.response as any;
                 const raw = geminiResponse.text().trim();
                 const usage = summarizeAiUsage(geminiResponse?.usageMetadata || null, preflightPromptTokens, estimateTokens(raw));
