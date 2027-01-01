@@ -740,12 +740,14 @@ async function handler({ req, uid }: { req: NextRequest; uid: string }) {
             // can be attempted off-session. Leave 3DS decisions to Stripe/Radar
             // instead of forcing authentication on every subscription checkout.
             payment_method_collection: "always",
+            payment_method_options: { card: { request_three_d_secure: "automatic" } },
 
             ...(discounts?.length ? { discounts } : { allow_promotion_codes: true }),
 
             subscription_data: {
                 ...(includeTrial ? { trial_period_days: STRIPE_TRIAL_DAYS } : {}),
                 metadata: baseMeta,
+                payment_settings: { payment_method_options: { card: { request_three_d_secure: "automatic" } } },
             },
         });
 

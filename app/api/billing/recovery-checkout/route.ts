@@ -313,10 +313,12 @@ export async function GET(req: NextRequest) {
         // Collect the card for future off-session invoices, but let Stripe/Radar
         // request 3DS dynamically when the issuer or risk engine requires it.
         payment_method_collection: "always",
+        payment_method_options: { card: { request_three_d_secure: "automatic" } },
         discounts,
         subscription_data: {
             ...(includeTrial ? { trial_period_days: STRIPE_TRIAL_DAYS } : {}),
             metadata: baseMeta,
+            payment_settings: { payment_method_options: { card: { request_three_d_secure: "automatic" } } },
         },
     });
 
