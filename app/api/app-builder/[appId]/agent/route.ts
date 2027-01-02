@@ -73,15 +73,15 @@ export async function POST(req: NextRequest, { params }: any) {
         if (!reservation.ok) return NextResponse.json(aiEditCreditErrorResponse(reservation), { status: reservation.status, headers: { "x-observability-skip-status-alert": "1" } });
         const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash-lite" });
 
-        const systemPrompt = `You are an expert Next.js developer. Modify the provided code based on the user's request.
+        // Static instruction first (byte-stable prefix for Gemini implicit
+        // caching), dynamic file/code/request after.
+        const systemPrompt = `You are an expert Next.js developer. Modify the provided code based on the user's request. Provide only the modified code, no explanations or markdown.
 
 Current file: ${currentFile || 'unknown'}
 Current code:
 ${currentCode || 'No code provided'}
 
-User request: ${prompt}
-
-Provide only the modified code, no explanations or markdown.`;
+User request: ${prompt}`;
 
         const startedAt = Date.now();
         try {
