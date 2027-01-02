@@ -101,6 +101,20 @@
           "order": "ASCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "integrations",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        {
+          "fieldPath": "vercelTeamId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "vercelUserId",
+          "order": "ASCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": [
@@ -131,6 +145,166 @@
           "queryScope": "COLLECTION_GROUP"
         }
       ]
+    },
+    {
+      "collectionGroup": "file_blobs",
+      "fieldPath": "content",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "file_blobs",
+      "fieldPath": "storagePath",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "file_blobs",
+      "fieldPath": "path",
+      "indexes": [
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "kloner_apps",
+      "fieldPath": "files",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "kloner_apps",
+      "fieldPath": "fileManifest",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "kloner_apps",
+      "fieldPath": "htmlEditIndex",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "embedding_chunks",
+      "fieldPath": "vector",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "embedding_chunks",
+      "fieldPath": "chunkText",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "embedding_file_states",
+      "fieldPath": "path",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "embedding_file_states",
+      "fieldPath": "fileHash",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "embedding_file_states",
+      "fieldPath": "chunkCount",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "embedding_file_states",
+      "fieldPath": "embeddingModel",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "embedding_file_states",
+      "fieldPath": "embeddingModelVersion",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "kloner_renders",
+      "fieldPath": "html",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "kloner_renders",
+      "fieldPath": "renderedHtml",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "kloner_renders",
+      "fieldPath": "sanitizedHtml",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "kloner_renders",
+      "fieldPath": "finalHtml",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "kloner_renders",
+      "fieldPath": "docHtml",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "kloner_renders",
+      "fieldPath": "pageHtml",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "kloner_renders",
+      "fieldPath": "contentHtml",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "kloner_renders",
+      "fieldPath": "htmlEditIndex",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "kloner_renders",
+      "fieldPath": "seoMetaByPage",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "ai_edits",
+      "fieldPath": "beforeHtml",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "ai_edits",
+      "fieldPath": "afterHtml",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "restore_points",
+      "fieldPath": "before",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "restore_points",
+      "fieldPath": "after",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "files",
+      "fieldPath": "content",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "files",
+      "fieldPath": "afterContent",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "files",
+      "fieldPath": "storagePath",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "files",
+      "fieldPath": "afterStoragePath",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "workspace_agent_v3_restore_points",
+      "fieldPath": "afterHashes",
+      "indexes": []
     }
   ]
 }
