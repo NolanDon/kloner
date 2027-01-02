@@ -141,7 +141,7 @@ export async function POST(req: NextRequest) {
             }
 
             const enrichedMessage = [
-                previewTimeout ? "A user could not open their preview before the connection timed out." : editorFailure ? message.replace(/^URL capture failed for /, "Editor opening failed for ") : message,
+                previewTimeout ? `A user could not open their preview before the connection timed out. ${message}` : editorFailure ? message.replace(/^URL capture failed for /, "Editor opening failed for ") : message,
                 action === "url_capture_stalled" && typeof ageMs === "number"
                     ? `elapsed=${Math.round(ageMs / 1000)}s`
                     : "",

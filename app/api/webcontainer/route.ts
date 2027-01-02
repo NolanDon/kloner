@@ -17,6 +17,13 @@ import { hydrateAppBuilderFiles } from '../_lib/htmlStorage';
 // durable fix is async hydrate (return the code first, poll status).
 export const maxDuration = 60;
 
+// Server-hydrated explicit files travel route-to-backend, not through the
+// browser/Vercel request-body limit. Keep them under the same 25 MB cap
+// enforced below instead of the 4 MB legacy browser-upload limit: an
+// 11.03 MiB / 318-file app timed out when this forced duplicate backend
+// hydration inside the 60s function budget (Jan 1 18:43 CST).
+const MAX_PREVIEW_FILES_BYTES = 25_000_000;
+
 function backendConfigHint() {
   const origin = process.env.BACKEND_ORIGIN || process.env.BACKEND_URL || process.env.PUBLIC_ORIGIN || '';
   const prefix = process.env.BACKEND_PREFIX || '/api/v1';
@@ -98,6 +105,7 @@ function ensureNextConfigFiles(files: Record<string, any>): Record<string, any> 
 }
 
 async function handleWebcontainerPost(body: any, uid?: string) {
+  const startedAt = Date.now();
   const { appId, files, mode } = body || {};
   const startupStrategy =
     typeof body?.startupStrategy === 'string' ? String(body.startupStrategy).trim() : '';
@@ -123,7 +131,7 @@ async function handleWebcontainerPost(body: any, uid?: string) {
   // (stale htmlStoragePath blob / duplicate entry copy) than the
   // editor saved to, so AI preview kept pre-edit HTML while Custom
   // showed the edit (Dec 13 2026). Large projects keep backend
-  // hydration: explicit files are capped at the legacy limit.
+  // hydration: explicit files use the 25 MB preview cap above.
   let hydratedFiles: Record<string, any> | null = null;
   let hydratedTotalBytes = 0;
   if (isStrategyStartup && startupStrategy === 'hydrate_server_files' && uid) {
@@ -151,7 +159,7 @@ async function handleWebcontainerPost(body: any, uid?: string) {
           totalBytes += Buffer.byteLength(String((record as any)?.content || ''), 'utf8');
         }
         hydratedTotalBytes = totalBytes;
-        if (entries.length > 0 && entries.length <= 500 && totalBytes <= 4 * 1024 * 1024) {
+        if (entries.length > 0 && entries.length <= 500 && totalBytes <= MAX_PREVIEW_FILES_BYTES) {
           hydratedFiles = hydrated as Record<string, any>;
           isStrategyStartup = false;
         }
@@ -182,7 +190,7 @@ async function handleWebcontainerPost(body: any, uid?: string) {
         return NextResponse.json({ error: 'Invalid file content' }, { status: 400 });
       }
       totalBytes += Buffer.byteLength(content, 'utf8');
-      if (totalBytes > 25_000_000) {
+      if (totalBytes > MAX_PREVIEW_FILES_BYTES) {
         void captureCriticalEvent({
           source: 'internal',
           severity: 'critical',
@@ -199,7 +207,7 @@ async function handleWebcontainerPost(body: any, uid?: string) {
             mode: mode || null,
             fileCount: paths.length,
             totalBytes,
-            limitBytes: 25_000_000,
+            limitBytes: MAX_PREVIEW_FILES_BYTES,
           },
         }).catch((err) => {
           console.warn('[webcontainer] failed to report oversize payload', err);
@@ -210,7 +218,7 @@ async function handleWebcontainerPost(body: any, uid?: string) {
             error: `Preview payload too large (${(totalBytes / (1024 * 1024)).toFixed(2)} MB). Remove large assets or split content before retrying.`,
             code: 'PREVIEW_PAYLOAD_TOO_LARGE',
             totalBytes,
-            limitBytes: 25_000_000,
+            limitBytes: MAX_PREVIEW_FILES_BYTES,
           },
           { status: 413 },
         );
@@ -249,7 +257,9 @@ async function handleWebcontainerPost(body: any, uid?: string) {
       // Startup can legitimately take longer than the default callBackend timeout.
       // 55s fits inside the 60s maxDuration above; a cold backend boot can
       // still exceed it, in which case the durable fix is async hydrate.
-      timeoutMs: 55_000,
+      // Reserve time already spent hydrating so the platform does not kill
+      // the function at 60s before this route can return a structured error.
+      timeoutMs: Math.max(10_000, 55_000 - (Date.now() - startedAt)),
       noPrefix: true,
     });
 
