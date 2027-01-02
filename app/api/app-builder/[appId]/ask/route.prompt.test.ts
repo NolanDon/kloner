@@ -1,17 +1,7 @@
 /**
  * @jest-environment node
  */
-jest.mock("../../../_lib/auth", () => ({ getAdminDb: jest.fn() }));
-jest.mock("../../../_lib/route-guard", () => ({ requireSessionAndMaybeCsrf: jest.fn() }));
-jest.mock("../../../_lib/appBuilderScope", () => ({ assertAppBuilderScope: jest.fn() }));
-jest.mock("@/src/lib/supportRag", () => ({
-    buildSupportDocsContext: jest.fn(),
-    buildSupportPolicyContext: jest.fn(),
-    loadSupportDocs: jest.fn(),
-}));
-jest.mock("@/lib/geminiUsage", () => ({ recordGeminiUsage: jest.fn() }));
-
-import { buildAskPrompt } from "./route";
+import { buildAskPrompt } from "./prompt";
 
 describe("buildAskPrompt cache-shaped ordering", () => {
     it("keeps a byte-stable static prefix before dynamic context", () => {
