@@ -26,8 +26,8 @@ const drafts: Draft[] = [
     sections: [
       ["What the file should contain", "A good result includes desktop and mobile frames, editable text, separate image layers, reusable components for buttons and cards, color and type styles, and notes for interactions that cannot be represented by a static frame. Automatic imports often create too many nested groups, duplicate styles, and absolute positions. Cleanup is part of the work."],
       ["A reliable process", "Start with one important page. Identify the header, hero, content sections, forms, footer, and responsive changes. Rebuild repeated pieces as components, then create a small inventory of colors, font families, spacing, radii, shadows, and container widths. The file should describe design logic, not only one screenshot."],
-      ["What does not transfer", "Figma cannot infer a complete backend. Login, search, checkout, permissions, server rendering, loading states, validation errors, and keyboard behavior need explicit design and implementation. If you need a working prototype, start from a permitted URL in [Kloner](/) and use the editable preview as a bridge to your design file."],
-      ["Final checks", "Compare the file with the reference at matching viewport sizes. Check wrapping, image crops, mobile navigation, and long content. Replace copied content and assets with approved material before sharing the file externally. The best workflow saves measurement time while leaving ownership and creative decisions clear."],
+      ["What does not transfer", "Figma cannot infer a complete backend. Login, search, checkout, permissions, server rendering, loading states, validation errors, and keyboard behavior need explicit design and implementation. If you need a working prototype, start from a permitted URL in Kloner’s [website cloner](/) and use the editable preview as a bridge to your design file."],
+      ["Final checks", "Compare the file with the reference at matching viewport sizes. Check wrapping, image crops, mobile navigation, and long content. Replace copied content and assets with approved material before sharing the file externally. The best workflow saves measurement time while leaving ownership and creative decisions clear. For the implementation side, read [how to copy a website’s design](/blog/clone-website-design)."],
       ["Frequently asked questions", "### Can I copy any website to Figma?\nOnly copy a site and assets you own or have permission to reproduce.\n\n### Does Kloner create editable Figma layers?\nKloner creates an editable website baseline; use it as a reference while importing or rebuilding the design in Figma.\n\n### What should I clean up after import?\nNormalize components, text styles, colors, spacing, image layers, and responsive frames before sharing the file."],
     ],
     faqs: [
@@ -48,7 +48,7 @@ const drafts: Draft[] = [
       ["When Webflow fits", "Webflow is well suited to marketing sites, landing pages, portfolios, and editorial pages where visual editing and content management matter. It is less direct when the source depends on private application logic, complex permissions, or custom server behavior. List the pages and behaviors you actually need before you start."],
       ["Map the structure", "Break the reference into meaningful sections such as navigation, hero, proof, feature grid, pricing, FAQ, and footer. Decide which repeated items belong in a Collection. Use classes for repeated design decisions instead of a page-specific class on every element."],
       ["Rebuild responsiveness", "A desktop screenshot does not reveal mobile behavior. Check navigation collapse, column stacking, text wrapping, image crops, and long labels. Build mobile as a deliberate state. If an AI cloner makes the first draft, simplify wrappers and establish your Webflow classes before polishing."],
-      ["Assets and integrations", "Use images, fonts, logos, and copy only when approved. Replace source links and verify forms submit to your own destination. Webflow can recreate the front end, but it cannot infer the original analytics, membership, or ecommerce configuration. Start with a permitted page in [Kloner](/), then adapt the result to your own site."],
+      ["Assets and integrations", "Use images, fonts, logos, and copy only when approved. Replace source links and verify forms submit to your own destination. Webflow can recreate the front end, but it cannot infer the original analytics, membership, or ecommerce configuration. Start with a permitted page in Kloner’s [website cloner](/), then adapt the result to your own site. Compare that with [clone a website to Framer](/blog/clone-website-to-framer)."],
     ],
   },
   {
@@ -62,7 +62,7 @@ const drafts: Draft[] = [
       ["Start with the page's job", "Write down whether the page collects an email, sells a plan, books a call, or explains a product. Inventory the page into header, hero, proof, feature sections, conversion block, FAQ, and footer. Mark repeated pieces and mobile changes before building."],
       ["Build components first", "Create shared components for navigation, buttons, badges, cards, and repeated content. Use variants for hover, active, disabled, and mobile states. Establish type and color variables early so a later brand change does not require hunting through individual layers."],
       ["Treat interactions separately", "A static reference may hide menus, accordions, carousels, forms, loading states, and errors. Recreate only the behavior your project needs, using your own data and routes. A visual match does not create authentication, checkout, or a working contact form."],
-      ["Test every viewport", "Compare mobile, tablet, and desktop widths. Look for overflow, tall headings, awkward button wrapping, and bad image crops. If you want an editable code-based baseline, paste a permitted URL into [Kloner](/), then replace the source content and assets before publishing."],
+      ["Test every viewport", "Compare mobile, tablet, and desktop widths. Look for overflow, tall headings, awkward button wrapping, and bad image crops. If you want an editable code-based baseline, paste a permitted URL into Kloner’s [website cloner](/), then replace the source content and assets before publishing. For a CMS-heavy destination, compare [clone a website to Webflow](/blog/clone-website-to-webflow)."],
     ],
   },
   {
@@ -106,7 +106,7 @@ const drafts: Draft[] = [
       ["Analyze the path", "Identify the audience, primary promise, proof, objections, and next step. Keep one primary action for your experiment. A shorter page with one measurable CTA often teaches more than a complete visual replica with several competing links."],
       ["Build editable sections", "Start with hero, proof, offer, objection handling, and final CTA. Use reusable buttons, logos, feature cards, testimonials, and FAQ items. Keep copy editable so you can test a different audience without redesigning the whole page."],
       ["Use honest evidence", "Do not invent testimonials, customer counts, or performance claims. If the product is early, use a waitlist, transparent beta note, or clear demo language. Track one meaningful event such as signup, booked call, or completed demo."],
-      ["Start quickly", "An AI website cloner can reduce repetitive layout work. Paste a permitted reference into [Kloner](/), replace identity and content, then test the page with your own audience. The clone is a hypothesis, not evidence that the source conversion rate transfers."],
+      ["Start quickly", "An AI website cloner can reduce repetitive layout work. Use Kloner to [clone a landing page](/) from a permitted reference, replace identity and content, then test the page with your own audience. Then apply the [clone a website design](/blog/clone-website-design) process. The clone is a hypothesis, not evidence that the source conversion rate transfers."],
     ],
   },
   {
@@ -120,7 +120,7 @@ const drafts: Draft[] = [
       ["Choose the smallest scope", "For a marketing site, start with home, pricing, use cases, and one feature page. For a product demo, choose one journey such as creating a project, filtering data, or exporting a report. A narrow path is easier to make believable and test."],
       ["Separate knowns from assumptions", "A public page can show labels, navigation, screenshots, public copy, and apparent states. Authentication, billing, permissions, background jobs, APIs, and customer data need your own design. Make that boundary explicit in the prototype."],
       ["Build the demo honestly", "Mock data is fine when it is clearly a demo. Include realistic empty, loading, error, and success states. Do not collect payment details in a fake checkout or imply that an action completed when it did not. Replace mock services one feature at a time when real demand is proven."],
-      ["Start from a reference", "Kloner can create an editable first pass from a permitted URL. Start at [Kloner](/), customize the project around your own audience, and connect your own database, authentication, analytics, and billing."],
+      ["Start from a reference", "Kloner can create an editable first pass from a permitted URL. Start with Kloner’s [AI website cloner](/), customize the project around your own audience, and connect your own database, authentication, analytics, and billing. For the marketing-page version, see [landing page cloning](/blog/clone-landing-page)."],
     ],
   },
   {
@@ -161,7 +161,7 @@ const drafts: Draft[] = [
       ["Map the shopping journey", "Record collection filters, product options, galleries, cart states, shipping messages, and promotional blocks. If you own the source store, use Shopify's approved theme and product export tools. If you use a public reference, recreate the structure with your own products, imagery, policies, and brand."],
       ["Use theme sections", "Expose useful settings for hero banners, featured collections, product cards, announcement bars, and FAQs. Keep product data in Shopify instead of hard-coding it. Test no inventory, many images, long titles, unavailable variants, and multiple options."],
       ["Connect services deliberately", "URL-based generation can accelerate the visual first pass, but ecommerce integrations require configuration. Confirm cart, checkout, analytics, email, and inventory behavior in a test store. Never send a customer's information to the source site."],
-      ["Start with structure", "Provide a permitted reference to [Kloner](/), review the editable layout, and then connect your own catalog and Shopify services. Replace every unapproved asset before publishing."],
+      ["Start with structure", "Provide a permitted reference to Kloner’s [website cloner](/), review the editable layout, and then connect your own catalog and Shopify services. Replace every unapproved asset before publishing. For the editable-project versus snapshot distinction, read [website cloner vs website downloader](/blog/website-cloner-vs-website-downloader)."],
       ["Frequently asked questions", "### Can I clone a Shopify store I do not own?\nOnly use a store and assets you own or have permission to reproduce.\n\n### Does cloning copy Shopify checkout and apps?\nNo. Reconnect checkout, apps, analytics, inventory, and other services in the destination store.\n\n### Is a Shopify theme export enough for migration?\nIt can preserve theme code, but products, content, settings, apps, and operational workflows still need review and migration."],
     ],
     faqs: [
@@ -183,7 +183,7 @@ const drafts: Draft[] = [
       ["Extract principles", "Look for container width, type scale, color roles, spacing rhythm, border treatment, image ratios, and component states. Ask why the hero has its hierarchy and why the CTA appears where it does. Write a design brief for your own audience and promise."],
       ["Build reusable pieces", "Use components for buttons, cards, navigation, badges, and form controls. Keep copy and images separate from layout. A component that only works with the source site's exact headline lengths is not reusable yet."],
       ["Keep the boundary clear", "Do not reuse logos, names, distinctive illustrations, proprietary copy, customer quotes, or licensed imagery without permission. Do not send visitor data to the source domain. Similar UX patterns are common; confusing brand identity is avoidable."],
-      ["Make it your system", "Kloner can turn a permitted public URL into an editable starting point at [Kloner](/). Replace content, imagery, and design tokens so the finished result serves your audience rather than impersonating the reference."],
+      ["Make it your system", "Use Kloner to [clone a website design](/) from a permitted public URL into an editable starting point. Replace content, imagery, and design tokens so the finished result serves your audience rather than impersonating the reference."],
       ["Frequently asked questions", "### What does it mean to copy a website's design?\nIt means studying and rebuilding layout, styles, hierarchy, and interaction patterns while creating original content and identity.\n\n### Can I copy another site's images and text?\nOnly when you own them or have permission to use them; public availability is not permission.\n\n### How is this different from duplicating a website?\nDesign copying focuses on visual structure for a new project, while duplication may mean making a full environment copy for staging or migration."],
     ],
     faqs: [
@@ -218,7 +218,7 @@ const drafts: Draft[] = [
       ["What a URL provides", "A crawler may observe rendered text, images, links, styles, and client-visible states. Login-protected pages, blocked pages, client-side data, and unusual rendering systems may provide less usable information. The result is an interpretation, not a backup of the original project."],
       ["Use a review loop", "Check purpose and major sections first. Then test mobile and desktop widths, replace source content, repair links, and add your own forms and integrations. Try longer headings and empty states before polishing details."],
       ["Know the limits", "Generated code does not contain the original API, database, auth, billing, or analytics. Those systems must be designed for your project. This is why a visual first pass is valuable: it reduces repetitive front-end work while keeping product decisions visible."],
-      ["Try the workflow", "Paste a permitted URL into [Kloner](/) to see an editable starting point, then treat the preview as a draft that needs review. Use it to accelerate original work, not to claim access to systems the URL never exposed."],
+      ["Try the workflow", "[Clone a website from a URL](/) with Kloner to see an editable starting point, then treat the preview as a draft that needs review. Use it to accelerate original work, not to claim access to systems the URL never exposed."],
     ],
   },
   {
@@ -233,7 +233,7 @@ const drafts: Draft[] = [
       ["Choose the right site", "No-code cloning fits marketing pages, portfolios, directories, and early demos. It is less suitable when the core experience depends on complex permissions, real-time data, custom calculations, or regulated workflows that a visual builder cannot configure safely."],
       ["Follow a short workflow", "Choose a page you own or are authorized to reference. Identify its sections and primary action. Generate or build the draft, replace the brand and content, add needed interactions, and connect forms to services you control."],
       ["Review the result", "Test phone and desktop widths, buttons, menus, errors, keyboard focus, titles, and image loading. No-code tools make the first version fast, but they do not know whether your claim is true or whether your privacy notice is adequate."],
-      ["Start from a URL", "Kloner is designed for the URL-to-editable-preview part of this workflow. Start at [Kloner](/), customize the result, and deploy only when content, integrations, and permissions have been reviewed."],
+      ["Start from a URL", "Kloner is designed for the URL-to-editable-preview part of this workflow. Start by using Kloner to [clone a website without coding](/), customize the result, and deploy only when content, integrations, and permissions have been reviewed."],
     ],
   },
   {
@@ -463,7 +463,7 @@ const drafts: Draft[] = [
     description: "Kloner vs HTTrack compared — AI editable clones vs static file downloads. See which website cloner fits your workflow.",
     publishedAt: "2026-10-01",
     tags: ["Kloner vs HTTrack", "website cloner", "HTTrack"],
-    intro: "Kloner and HTTrack solve different website-copying problems. HTTrack downloads files for an offline snapshot, while Kloner is designed to help create an editable starting point from a permitted public URL.",
+    intro: "Kloner and HTTrack solve different website-copying problems. HTTrack downloads files for an offline snapshot, while Kloner’s [website cloner](/) is designed to help create an editable starting point from a permitted public URL.",
     sections: [
       ["Step 1: Decide what output you need", "Choose an archive, offline reference, static snapshot, editable prototype, or deployable project. The desired output matters more than the word clone."],
       ["Step 2: Understand HTTrack", "HTTrack is useful for downloading reachable files from sites you own or are authorized to archive. The result can include source-specific paths, scripts, and assumptions that require cleanup."],
@@ -486,9 +486,9 @@ const drafts: Draft[] = [
     intro: "To clone a Wix website for migration, separate the visible design and content from Wix-specific hosting, CMS, forms, and integrations. Kloner can help establish an editable visual baseline, while the destination project needs its own content model and services.",
     sections: [
       ["Step 1: Audit the Wix site", "Inventory pages, collections, blog posts, forms, redirects, media, SEO metadata, analytics, member areas, and integrations. Mark anything that cannot be exported as ordinary page content."],
-      ["Step 2: Capture the permitted design", "Use a page you own or are authorized to migrate as the visual reference. Generate an editable starting point with Kloner, then compare the navigation, sections, content hierarchy, and responsive layout."],
+      ["Step 2: Capture the permitted design", "Use a page you own or are authorized to migrate as the visual reference. Generate an editable starting point with Kloner’s [website cloner](/), then compare the navigation, sections, content hierarchy, and responsive layout."],
       ["Step 3: Rebuild content and integrations", "Move approved copy and assets into the destination's content model. Recreate forms, search, payments, bookings, authentication, analytics, and automations with services you control."],
-      ["Step 4: Test the migration", "Check every route, internal link, redirect, metadata field, image, mobile state, form submission, and accessibility requirement. Keep Wix live until the new project is verified and DNS can change safely."],
+      ["Step 4: Test the migration", "Check every route, internal link, redirect, metadata field, image, mobile state, form submission, and accessibility requirement. Keep Wix live until the new project is verified and DNS can change safely. If Webflow is the destination, see [how to clone a website to Webflow](/blog/clone-website-to-webflow)."],
       ["Frequently asked questions", "**Can Wix be copied one-to-one?** A visual baseline can accelerate the rebuild, but Wix-specific CMS and application behavior must be recreated.\n\n**Will Wix SEO settings transfer automatically?** No. Recreate titles, descriptions, canonicals, redirects, structured data, and sitemap rules in the destination.\n\n**Can I migrate someone else's Wix site?** Only with the owner's authorization and approved content and assets."],
     ],
     faqs: [

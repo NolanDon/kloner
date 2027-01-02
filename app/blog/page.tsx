@@ -81,6 +81,14 @@ export default function BlogIndexPage() {
             </div>
           </header>
 
+          <nav aria-label="Start here" className="mt-8 flex flex-col gap-2 rounded-2xl border border-neutral-200 bg-white px-5 py-4 shadow-sm sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-6">
+            <span className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Start here</span>
+            <Link href="/" className="text-sm font-medium underline underline-offset-4">Website cloner</Link>
+            <Link href="/blog/how-to-clone-a-website" className="text-sm font-medium underline underline-offset-4">How to clone a website</Link>
+            <Link href="/blog/app-cloner" className="text-sm font-medium underline underline-offset-4">App cloner</Link>
+            <Link href="/blog/best-ai-website-builder-for-cloning" className="text-sm font-medium underline underline-offset-4">Best AI website cloners compared</Link>
+          </nav>
+
           <div className="mt-8 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {posts.map((p) => {
               const minutes = getReadingTimeMinutes(p.markdown);

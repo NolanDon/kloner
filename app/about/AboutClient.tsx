@@ -125,7 +125,7 @@ export default function AboutClient(): JSX.Element {
                                 What Kloner does
                             </h2>
                             <p className="mt-3 text-sm leading-relaxed text-neutral-700">
-                                Kloner is a website cloner and builder in one.
+                                Kloner is a <a href="/" className="font-medium underline underline-offset-4">website cloner</a> and builder in one.
                             </p>
                             <p className="mt-3 text-sm leading-relaxed text-neutral-700">
                                 It starts from a live website URL, not a prompt and not a template. It reads the page, rebuilds it as an editable project, and hands it to you in a visual editor with an AI agent beside you. You can edit text, colors, images, and sections directly, or tell the agent what to change in plain words.

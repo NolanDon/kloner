@@ -45,7 +45,15 @@ export function getReadingTimeMinutes(markdown: string): number {
   return Math.max(1, Math.round(words / wpm));
 }
 
-function withKlonerCta(markdown: string): string {
+const CTA_BY_SLUG: Record<string, { heading: string; anchor: string }> = Object.fromEntries([
+  ...["clone-wix-website","clone-wordpress-website","clone-shopify-store-design","clone-website-to-webflow","clone-website-to-framer","clone-website-to-wordpress","clone-website-migration-checklist"].map((s) => [s, { heading: "Clone your site to a new platform", anchor: "clone your site to a new platform" }]),
+  ...["clone-website-design","clone-website-to-figma","clone-website-for-redesign"].map((s) => [s, { heading: "Clone a website design", anchor: "clone a website design" }]),
+  ...["website-cloner-vs-httrack","website-cloner-vs-website-downloader","best-ai-website-builder-for-cloning"].map((s) => [s, { heading: "Try the editable website cloner", anchor: "editable website cloner" }]),
+  ...["ai-website-cloner","clone-website-ai","ai-website-builder","free-ai-website-builder"].map((s) => [s, { heading: "Start with the AI website cloner", anchor: "AI website cloner" }]),
+  ...["clone-landing-page","clone-saas-website","clone-website-for-mvp","clone-your-next-saas-in-minutes"].map((s) => [s, { heading: "Clone a landing page from a URL", anchor: "clone a landing page from a URL" }]),
+]);
+
+function withKlonerCta(markdown: string, slug?: string): string {
   const md = String(markdown || "");
   if (!md.trim()) return md;
 
@@ -64,13 +72,14 @@ function withKlonerCta(markdown: string): string {
 
   if (alreadyHasCta) return cleaned;
 
+  const variant = (slug && CTA_BY_SLUG[slug]) || { heading: "Start with Kloner’s website cloner", anchor: "Kloner’s website cloner" };
   const cta = `
 
 ---
 
-## Start with Kloner’s website cloner
+## ${variant.heading}
 
-Use [Kloner’s website cloner](/) with a supported public URL to generate a preview. Review and customize your website before deployment. Editing and publishing depend on your plan.
+Use [${variant.anchor}](/) with a supported public URL to generate a preview. Review and customize your website before deployment. Editing and publishing depend on your plan.
 `;
 
   return cleaned + cta;
@@ -322,9 +331,9 @@ When you’re ready to ship, check pricing and export options on [Pricing](/pric
 
 If you’re reading this because you want the fastest path to a working prototype, these are the three links that matter:
 
-- [Create an account](/login?mode=signup)
-- [How it works](/#how-it-works)
-- [See pricing](/price)
+- [website cloner](/)
+- [how to clone a website](/blog/how-to-clone-a-website)
+- [Kloner pricing](/price)
 
 That’s the core loop: clone, customize, preview, and iterate.
 `,
@@ -3310,7 +3319,7 @@ A site copier is useful when it gives you momentum without locking you into the 
     tags: ["website cloner", "website downloader", "website cloning", "web development"],
     markdown: `# Website Cloner vs Website Downloader: What’s the Difference?
 
-The terms **website cloner** and **website downloader** are often used interchangeably, but they describe different outcomes. A downloader usually gives you a local snapshot of a page. A cloner is intended to give you a starting point that you can inspect, change, and continue building.
+The terms [**website cloner**](/) and **website downloader** are often used interchangeably, but they describe different outcomes. A downloader usually gives you a local snapshot of a page. A cloner is intended to give you a starting point that you can inspect, change, and continue building.
 
 That distinction matters before you choose a tool. If you only need an offline reference, downloading may be enough. If you want to recreate a page, change its content, and deploy a new website, an editable cloning workflow is usually a better fit.
 
@@ -3611,7 +3620,7 @@ The most reliable process is simple: choose a permitted reference, inspect the g
     tags: ["AI website cloner", "website cloner", "AI website cloning"],
     markdown: `# AI Website Cloner: What It Recreates and What You Still Control
 
-An AI website cloner uses a public web page as a visual and structural reference, then helps generate an editable project from it. The useful output is not just a downloaded snapshot. It is a starting point that can be reviewed, rewritten, customized, and deployed.
+[AI website cloner](/) uses a public web page as a visual and structural reference, then helps generate an editable project from it. The useful output is not just a downloaded snapshot. It is a starting point that can be reviewed, rewritten, customized, and deployed.
 
 AI speeds up the first draft, but it does not remove the decisions that make a website accurate, usable, secure, and appropriate to publish. You still control the content, identity, integrations, and final release.
 
@@ -3732,7 +3741,7 @@ export function getAllBlogPosts(): BlogPost[] {
   return [...BLOG_POSTS]
     .filter((post) => !RETIRED_BLOG_SLUGS.has(post.slug))
     .sort((a, b) => (a.publishedAt < b.publishedAt ? 1 : -1))
-    .map((p) => ({ ...p, markdown: withKlonerCta(p.markdown) }));
+    .map((p) => ({ ...p, markdown: withKlonerCta(p.markdown, p.slug) }));
 }
 
 export function getBlogPostBySlug(slug: string): BlogPost | null {
@@ -3740,7 +3749,7 @@ export function getBlogPostBySlug(slug: string): BlogPost | null {
   if (!s) return null;
   const post = BLOG_POSTS.find((p) => p.slug === s && !RETIRED_BLOG_SLUGS.has(p.slug)) || null;
   if (!post) return null;
-  return { ...post, markdown: withKlonerCta(post.markdown) };
+  return { ...post, markdown: withKlonerCta(post.markdown, post.slug) };
 }
 
 // Related-posts selection (board #105, unblocks #107 orphan fix).

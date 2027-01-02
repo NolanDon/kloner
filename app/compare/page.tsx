@@ -155,9 +155,9 @@ export default function ComparePage(): JSX.Element {
                             </h2>
                             <p className="mt-3 text-sm leading-relaxed text-neutral-700">
                                 UX Pilot&apos;s website-cloner page names around 20 tools in this
-                                space, and the four closest comparisons are in the table on the{" "}
-                                <a href="/#compare" className="font-medium underline underline-offset-4" style={{ color: ACCENT }}>
-                                    Kloner homepage
+                                space, and the four closest comparisons are in the table for Kloner&apos;s{" "}
+                                <a href="/" className="font-medium underline underline-offset-4" style={{ color: ACCENT }}>
+                                    website cloner
                                 </a>
                                 . Most of the field starts from a prompt or a design file. Kloner
                                 starts from the live website you want to clone, crawls multiple
